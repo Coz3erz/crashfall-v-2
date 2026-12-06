@@ -444,7 +444,10 @@ func reveal() -> void:
 	if is_instance_valid(_intro_card):
 		_intro_card.queue_free()
 
+var timer_starts := 0   ## diagnostics: must be exactly 1 per day
+
 func start_timer() -> void:
+	timer_starts += 1
 	_play(sfx_timer_start)
 	running = true
 	panel.visible = true

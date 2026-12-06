@@ -147,6 +147,9 @@ class SupplyCrate extends Node2D:
 		is_airborne = false
 		is_sliding = false
 		is_landed = true
+		box_scale = Vector2.ONE
+		box_rot = 0.0
+		landed.emit()   # releases any launch_from_rover waiter (it then sees a stale generation)
 
 	func launch_from_rover(rover_ground_pos: Vector2, head_height: float, target_pos: Vector2, p: CharacterBody2D) -> void:
 		player_ref = p
@@ -1599,90 +1602,221 @@ func _play_rover_turn_animation() -> void:
 		tw.tween_property(rover, "scale", base_scale, 0.06)
 		await SceneDelay.timer(self, 0.11, false).timeout
 
-func _start_rover_transition() -> void:
-	GameManager.current_phase = GameManager.Phase.ROVER
-	var has_supplies: bool = GameManager.stage_for_rover_drop()
-	_rover_stable = true
-	SaveManager.flush_checkpoint()   # one authoritative "order shipped, crate on the ground" point
-	var trans = get_node_or_null("/root/Transition")
+# ---------------------------------------------------------------- rover sequence
+## Presentation only. Skipping never changes cargo: the order is staged once, and a
+## reachable landed crate exists until it is collected. Every await is guarded by
+## _rover_gen so an interrupted path can never reopen shutters or finish twice.
+var _rover_gen := 0
+var _rover_active := false
+var _rover_skipped := false
+var _rover_finished := false
+var _rover_setup_done := false
+var _rover_tweens: Array[Tween] = []
+var _rover_skip_ui: RoverSkip
 
-	if trans != null:
-		await trans.shutter_close(0.6, Color(1.0, 0.82, 0.35))
+class RoverSkip extends CanvasLayer:
+	## Mouse/touch hit-test happens in _input so banners and the shutter cannot swallow it.
+	signal skip_requested
+	var button: Button
+	func _ready() -> void:
+		layer = 210   # above the Transition shutter (200)
+		button = Button.new()
+		button.flat = true
+		button.focus_mode = Control.FOCUS_NONE
+		button.add_theme_font_override("font", GameFont.get_font())
+		button.add_theme_font_size_override("font_size", 18)
+		for k in ["font_color", "font_hover_color", "font_pressed_color"]:
+			button.add_theme_color_override(k, Color(0.93, 0.9, 0.86, 0.8))
+		button.custom_minimum_size = Vector2(150, 48)
+		button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+		button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		button.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		button.offset_right = -24
+		button.offset_bottom = -20
+		button.pressed.connect(func() -> void: skip_requested.emit())
+		add_child(button)
+		_relabel()
+	func _relabel() -> void:
+		button.text = "Skip  %s" % InputSupport.label("cycle_module")
+	func _process(_d: float) -> void:
+		_relabel()
+	func _input(event: InputEvent) -> void:
+		if get_tree().paused:
+			return
+		var hit := false
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			hit = button.get_global_rect().has_point(event.position)
+		elif event is InputEventScreenTouch and event.pressed:
+			hit = button.get_global_rect().has_point(event.position)
+		elif event.is_action_pressed("cycle_module") and not event.is_echo():
+			hit = true   # Tab / RB
+		if hit:
+			get_viewport().set_input_as_handled()
+			skip_requested.emit()
 
+func _rover_alive(gen: int) -> bool:
+	return gen == _rover_gen and not _rover_finished and day_loop != null and not day_loop._leaving and is_inside_tree()
+
+func _rover_tween() -> Tween:
+	var tw := create_tween()
+	_rover_tweens.append(tw)
+	return tw
+
+func _rover_points() -> Dictionary:
+	var out := _outside_spawn()
+	return {"player": out, "box": out + Vector2(0.0, 220.0), "stop": out + Vector2(0.0, 290.0), "start": out + Vector2(0.0, 560.0)}
+
+## Idempotent: puts the player, wind and camera outside. Shared by the normal and skipped paths.
+func _rover_setup() -> void:
+	if _rover_setup_done:
+		return
+	_rover_setup_done = true
 	if shop_layer != null:
 		shop_layer.queue_free()
 		shop_layer = null
 		shop_terminal = null
-
-	var player_outside_pos := Vector2(320, 600)
-	if outside_mars_area != null:
-		var mars_rect: Rect2 = _get_area_global_rect(outside_mars_area)
-		player_outside_pos = Vector2(mars_rect.get_center().x, mars_rect.end.y + 48.0)
-
-	var box_drop_pos := player_outside_pos + Vector2(0.0, 220.0)
-	var rover_stop_pos := player_outside_pos + Vector2(0.0, 290.0)
-	var rover_start_pos := player_outside_pos + Vector2(0.0, 560.0)
-
+	var pts := _rover_points()
 	_ignore_mars_trigger = true
 	build_camera.enabled = false
 	if player != null:
-		if player.has_method("enable_player"):
-			player.enable_player()
-		player.global_position = player_outside_pos
-		if player.has_method("set_outside_mode"):
-			player.set_outside_mode(true, mars_bounds_rect)
-		if player.has_method("set_input_locked"):
-			player.set_input_locked(true)
-
+		player.enable_player()
+		player.global_position = pts.player
+		player.set_outside_mode(true, mars_bounds_rect)
+		player.set_input_locked(true)
 	wind_particles.active = true
 	if not wind_player.playing:
 		wind_player.play()
 	create_tween().tween_property(wind_player, "volume_db", wind_volume_db, 1.0)
+	SceneDelay.timer(self, 0.15, false).timeout.connect(func() -> void: _ignore_mars_trigger = false)
 
+func _start_rover_transition() -> void:
+	if _rover_active or _rover_finished:
+		return
+	GameManager.current_phase = GameManager.Phase.ROVER
+	var has_supplies: bool = GameManager.stage_for_rover_drop()   # staged exactly once
+	_rover_stable = true
+	SaveManager.flush_checkpoint()   # one authoritative "order shipped, crate on the ground" point
+	_rover_active = true
+	_rover_gen += 1
+	var gen := _rover_gen
+	_rover_skip_ui = RoverSkip.new()
+	_rover_skip_ui.skip_requested.connect(_skip_rover)
+	add_child(_rover_skip_ui)
+	var trans = get_node_or_null("/root/Transition")
+	var pts := _rover_points()
+
+	if trans != null:
+		await trans.shutter_close(0.6, Color(1.0, 0.82, 0.35))
+		if not _rover_alive(gen):
+			return
+	_rover_setup()
 	if rover != null:
 		rover.visible = true
-		rover.global_position = rover_start_pos
+		rover.global_position = pts.start
 		_set_rover_frame(0)
-
 	await SceneDelay.timer(self, 0.15, false).timeout
-	_ignore_mars_trigger = false
-
+	if not _rover_alive(gen):
+		return
 	if trans != null:
 		await trans.shutter_open(0.7, Color(1.0, 0.82, 0.35))
+		if not _rover_alive(gen):
+			return
 	await day_loop.banner("SUPPLIES ARRIVING", "The rover is bringing what you asked for", Color(1.0, 0.82, 0.35), 1.8)
-
+	if not _rover_alive(gen):
+		return
 	if rover != null:
-		var tw_in := create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		tw_in.tween_property(rover, "global_position", rover_stop_pos, 2.4)
+		var tw_in := _rover_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tw_in.tween_property(rover, "global_position", pts.stop, 2.4)
 		await tw_in.finished
-
-	crate = SupplyCrate.new()
-	add_child(crate)
-	var rover_ground_pos := rover.global_position if rover != null else rover_stop_pos
-	crate.tree_exited.connect(func() -> void: crate = null)   # don't keep a freed reference after pickup
-	await crate.launch_from_rover(rover_ground_pos, 32.0, box_drop_pos, player)
-
+		if not _rover_alive(gen):
+			return
+	_spawn_crate()
+	var rover_ground_pos: Vector2 = rover.global_position if rover != null else pts.stop
+	await crate.launch_from_rover(rover_ground_pos, 32.0, pts.box, player)
+	if not _rover_alive(gen):
+		return
 	if not has_supplies:
 		GameManager.deliver_pending_supplies()
-
 	await SceneDelay.timer(self, 0.25, false).timeout
-
+	if not _rover_alive(gen):
+		return
 	await _play_rover_turn_animation()
-
+	if not _rover_alive(gen):
+		return
 	if rover != null:
-		var tw_out := create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-		tw_out.tween_property(rover, "global_position", rover_start_pos, 2.0)
+		var tw_out := _rover_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		tw_out.tween_property(rover, "global_position", pts.start, 2.0)
 		await tw_out.finished
+		if not _rover_alive(gen):
+			return
 		rover.visible = false
 		_set_rover_frame(0)
-
 	if trans != null:
 		await trans.shutter_close(0.55, Color(1.0, 0.35, 0.3))
+		if not _rover_alive(gen):
+			return
 		await trans.shutter_open(0.6, Color(1.0, 0.35, 0.3))
+		if not _rover_alive(gen):
+			return
 	await day_loop.banner("HOLD THE BASE", day_loop.survive_sub(), Color(1.0, 0.35, 0.3), 2.2)
+	if not _rover_alive(gen):
+		return
+	_finish_rover()
 
+func _spawn_crate() -> void:
+	crate = SupplyCrate.new()
+	add_child(crate)
+	crate.tree_exited.connect(func() -> void: crate = null)   # don't keep a freed reference after pickup
+
+func _pending_cargo() -> bool:
+	for k in GameManager.pending_delivery:
+		if int(GameManager.pending_delivery[k]) > 0:
+			return true
+	return false
+
+## Skip the presentation from any point: fade, approach, crate flight, after pickup, or the last banner.
+func _skip_rover() -> void:
+	if not _rover_active or _rover_skipped or _rover_finished:
+		return
+	_rover_skipped = true
+	_rover_gen += 1   # every in-flight await of the old path now bails out
+	for tw in _rover_tweens:
+		if tw != null and tw.is_valid():
+			tw.kill()
+	_rover_tweens.clear()
+	if day_loop._banner_active:
+		day_loop.request_skip_banner()   # fast-dismiss a card that is on screen
+		day_loop._skip_banner_requested = true
+	_rover_setup()
+	var pts := _rover_points()
+	var c: Variant = crate
+	var crate_ok: bool = is_instance_valid(c) and not c.is_queued_for_deletion() and not c.is_collected
+	if crate_ok and not c.is_landed:
+		c.place_landed(pts.box, player)      # mid-flight: set it down where it was heading
+	elif not crate_ok and _pending_cargo():
+		_spawn_crate()                       # not launched yet: one reachable crate
+		crate.place_landed(pts.box, player)
+	# already landed: keep it; already collected: nothing to recreate
+	var trans = get_node_or_null("/root/Transition")
+	if trans != null and trans.shutter_progress > 0.0:
+		trans.shutter_open(0.25, Color(1.0, 0.35, 0.3))   # bumps its generation; the old waiter exits
+	_finish_rover()
+
+## The single place that ends the sequence: hides the rover, releases locks, enters SURVIVE, starts the timer once.
+func _finish_rover() -> void:
+	if _rover_finished:
+		return
+	_rover_finished = true
+	_rover_active = false
+	if is_instance_valid(_rover_skip_ui):
+		_rover_skip_ui.queue_free()
+	_rover_skip_ui = null
+	if rover != null:
+		rover.visible = false
+		_set_rover_frame(0)
+	_ignore_mars_trigger = false
 	GameManager.current_phase = GameManager.Phase.SURVIVE
 	day_loop.start_timer()
-	if player != null and player.has_method("set_input_locked"):
+	if player != null:
 		player.set_input_locked(false)
 	SaveManager.request_checkpoint("survive_start")
