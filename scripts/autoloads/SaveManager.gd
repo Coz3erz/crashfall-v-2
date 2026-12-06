@@ -181,9 +181,9 @@ func _status(s: String) -> void:
 
 # ---------------------------------------------------------------- run-level helpers
 ## Fresh BUILD checkpoint built from GameManager alone (day rollover / death retry).
-func snapshot_day_start(loadout: Dictionary = {}) -> RunSnapshot:
+func snapshot_day_start(loadout: Dictionary = {}, day := -1) -> RunSnapshot:
 	var s := RunSnapshot.new()
-	s.day = GameManager.current_sol
+	s.day = GameManager.current_sol if day < 1 else day
 	s.phase = "BUILD"
 	s.time_left = GameManager.day_length
 	s.mass_remaining = GameManager.budget_for_day(s.day)
@@ -191,9 +191,9 @@ func snapshot_day_start(loadout: Dictionary = {}) -> RunSnapshot:
 	s.equipped_loadout = loadout.duplicate()
 	return s
 
-func save_day_start(loadout: Dictionary = {}) -> void:
+func save_day_start(loadout: Dictionary = {}, day := -1) -> void:
 	write_pending = false
-	write_snapshot(snapshot_day_start(loadout), false)
+	write_snapshot(snapshot_day_start(loadout, day), false)
 
 func begin_new_run() -> void:
 	clear_slot()

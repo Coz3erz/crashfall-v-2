@@ -94,6 +94,7 @@ func pause_game() -> void:
 	if opened:
 		return
 	opened = true
+	SaveManager.flush_checkpoint()   # pausing is the most common "about to quit" moment
 	menu.show()
 	get_tree().paused = true
 	panel.get_child(0).get_child(1).grab_focus()
@@ -131,6 +132,7 @@ func quit_to_menu() -> void:
 	if _quitting:
 		return
 	_quitting = true
+	SaveManager.flush_checkpoint()   # before hazards/phase are torn down
 	resume()
 	Dialogue.hide_dialogue()
 	Hazards.clear()

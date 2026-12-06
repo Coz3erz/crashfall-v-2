@@ -111,6 +111,7 @@ var _panel_bad: StyleBoxFlat
 var _scene_cache: Dictionary = {}   # scene_path -> PackedScene
 var _ghost_pool: Dictionary = {}    # item id -> {node, half, center_off, shape}
 var _prewarm_timer := 0.0
+var _prewarm_key := ""
 
 func _ready() -> void:
 	add_to_group("player")
@@ -151,7 +152,8 @@ func _ensure_build_action() -> void:
 	ev.physical_keycode = KEY_SPACE
 	InputMap.action_add_event(BUILD_ACTION, ev)
 
-func enable_player() -> void:
+## `quiet` = save restore: no spawn burst / ring / squash.
+func enable_player(quiet := false) -> void:
 	is_active = true
 	visible = true
 	if _hint_panel != null:
@@ -162,9 +164,10 @@ func enable_player() -> void:
 	_move_vel = Vector2.ZERO
 	if player_camera != null:
 		player_camera.enabled = true
-	_pop(-0.3)
-	Fx.burst(get_parent(), global_position, Color(0.5, 1.4, 1.8, 0.9), 26, 60.0, 180.0, 0.7, 0.04, 0.1, true)
-	Ring.spawn(get_parent(), global_position, Color(0.4, 1.3, 1.6), 90.0, 0.55)
+	if not quiet:
+		_pop(-0.3)
+		Fx.burst(get_parent(), global_position, Color(0.5, 1.4, 1.8, 0.9), 26, 60.0, 180.0, 0.7, 0.04, 0.1, true)
+		Ring.spawn(get_parent(), global_position, Color(0.4, 1.3, 1.6), 90.0, 0.55)
 	_prewarm_build_assets()
 
 func set_input_locked(locked: bool) -> void:
@@ -316,6 +319,10 @@ func _physics_process(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
+	if current_wire != null and (not is_instance_valid(current_wire) or not is_instance_valid(current_wire.source_node)):
+		if is_instance_valid(current_wire) and not current_wire.is_plugged:
+			current_wire.drop(global_position)
+		current_wire = null
 	var d := minf(delta, 0.05)
 	_update_squash(d)
 	_update_camera(d)
@@ -327,7 +334,10 @@ func _process(delta: float) -> void:
 		_prewarm_timer -= delta
 		if _prewarm_timer <= 0.0:
 			_prewarm_timer = 0.5
-			_prewarm_build_assets()
+			var inv_key := str(GameManager.inventory)
+			if inv_key != _prewarm_key or not GameSettings.baseline_enabled():
+				if _prewarm_build_assets():
+					_prewarm_key = inv_key   # everything owned is warm; idle until inventory changes
 
 func _update_facing() -> void:
 	for i in range(held_dirs.size() - 1, -1, -1):
@@ -548,7 +558,8 @@ func _refresh_build_options() -> void:
 					selected_module_index = build_options.size() - 1
 
 ## Kicks off background loads for every buildable scene, and builds at most ONE pooled ghost per call.
-func _prewarm_build_assets() -> void:
+## Returns true when nothing is left to warm.
+func _prewarm_build_assets() -> bool:
 	for item_data in GameManager.catalog:
 		var path := str(item_data.get("scene_path", ""))
 		if path != "" and not _scene_cache.has(path):
@@ -563,7 +574,8 @@ func _prewarm_build_assets() -> void:
 		var scene := _get_scene(path)
 		if scene != null:
 			_get_pooled_ghost(id, scene)
-			return
+		return false
+	return true
 
 func _cycle_ghost(dir: int) -> void:
 	if build_options.size() < 2:

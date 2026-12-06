@@ -45,6 +45,8 @@ var time_lbl: Label
 var bar: ProgressBar
 var kit_lbl: Label
 var _t: float = 0.0
+var _shown_kits := -1
+var _shown_secs := -1
 
 func _ready() -> void:
 	layer = 30
@@ -462,22 +464,26 @@ func _process(delta: float) -> void:
 	_t += delta
 	if not is_instance_valid(kit_lbl) or not is_instance_valid(time_lbl) or not is_instance_valid(bar):
 		return
+	# Only touch Controls when the shown value changes (text/theme writes re-layout).
 	var kits := GameManager.get_item_count("Med Kit")
-	kit_lbl.visible = kits > 0
-	if kits > 0:
-		kit_lbl.text = "MED KITS %d  [H] USE" % kits
+	if kits != _shown_kits:
+		_shown_kits = kits
+		kit_lbl.visible = kits > 0
+		if kits > 0:
+			kit_lbl.text = "MED KITS %d  [H] USE" % kits
 	if not running or ended:
 		return
 	time_left = maxf(0.0, time_left - delta)
 	var secs := int(ceil(time_left))
-	time_lbl.text = "%02d:%02d" % [floori(secs / 60.0), secs % 60]
+	if secs != _shown_secs:
+		_shown_secs = secs
+		time_lbl.text = "%02d:%02d" % [floori(secs / 60.0), secs % 60]
 	bar.value = time_left / maxf(GameManager.day_length, 1.0) * 100.0
-	var low := time_left <= 30.0
-	var col := Color.WHITE
-	if low:
+	if time_left <= 30.0:
 		var p := 0.5 + 0.5 * sin(_t * 8.0)
-		col = Color.WHITE.lerp(RED, 0.5 + 0.5 * p)
-	time_lbl.add_theme_color_override("font_color", col)
+		time_lbl.add_theme_color_override("font_color", Color.WHITE.lerp(RED, 0.5 + 0.5 * p))
+	elif _shown_secs > 30 and time_lbl.has_theme_color_override("font_color"):
+		time_lbl.remove_theme_color_override("font_color")
 	if time_left <= 0.0:
 		_end_day()
 
@@ -494,7 +500,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			_popup("You are already healthy!", MUTED)
 			return
 		GameManager.remove_from_inventory("Med Kit")
+		if int(GameManager.equipped_loadout.get("Med Kit", 0)) > GameManager.get_item_count("Med Kit"):
+			GameManager.equipped_loadout["Med Kit"] = GameManager.get_item_count("Med Kit")   # spent kits never come back
 		BaseManager.health = minf(100.0, BaseManager.health + 45.0)
+		SaveManager.request_checkpoint("medkit")
 		_popup("+45 health", Color(1.0, 0.5, 0.55))
 
 func _popup(msg: String, col: Color) -> void:
@@ -518,6 +527,7 @@ func _end_day() -> void:
 	var day := GameManager.current_sol
 	var trans := get_node_or_null("/root/Transition")
 	if day >= GameManager.total_days:
+		SaveManager.end_run()   # run complete: nothing left to continue (even if quit mid-card)
 		await _card("RESCUE TEAM LANDED", "You held the base for all %d days" % day, AMBER, 3.2, false)
 		if _leaving:
 			return
@@ -532,6 +542,7 @@ func _end_day() -> void:
 		else:
 			get_tree().change_scene_to_file(path)
 		return
+	SaveManager.save_day_start({}, day + 1)   # single authoritative next-day checkpoint, written before the card
 	await _card("DAY %d CLEAR" % day, "Nice work! Tomorrow is harder.", CYAN, 2.4, false)
 	if _leaving:
 		return
@@ -545,6 +556,9 @@ func _on_failed(reason: String) -> void:
 		return
 	ended = true
 	running = false
+	# Equipped gear the player still owns; checkpointed before anything resets.
+	var loadout := GameManager.owned_loadout()
+	SaveManager.save_day_start(loadout)   # retry checkpoint first, so quitting mid-sequence is safe
 	GameManager.current_phase = GameManager.Phase.DEBRIEF
 	Hazards.clear()
 	for p in get_tree().get_nodes_in_group("player"):
@@ -553,7 +567,7 @@ func _on_failed(reason: String) -> void:
 	await _death_sequence(reason)
 	if _leaving:
 		return
-	GameManager.restart_day()
+	GameManager.restart_day(loadout)
 	await Transition.change_scene(get_tree().current_scene.scene_file_path, 0.5)
 	if _leaving:
 		return

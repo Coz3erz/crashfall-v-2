@@ -187,6 +187,9 @@ func plug_in(receiver_node: Node2D) -> void:
 	if not already_connected:
 		GameAudio.play_plug()
 		EventBus.wire_connected.emit(self, receiver_node)
+		var sm := get_node_or_null("/root/SaveManager")
+		if sm != null and not sm.restoring:
+			sm.request_checkpoint("plug")
 
 ## Restore-only: lay the cable straight from its socket to `pos` without physics settling, sound or signals.
 func restore_dropped(pos: Vector2, keep_held := false) -> void:

@@ -40,6 +40,10 @@ var mars_bounds_rect: Rect2 = Rect2(-1000, -1000, 2000, 2000)
 var is_teleporting: bool = false
 var _ignore_outside_trigger: bool = false
 var _ignore_mars_trigger: bool = false
+var crate: Node2D = null              ## the current SupplyCrate, if one is on the map
+var _rover_stable := false            ## true once the ROVER phase has a landed-crate checkpoint
+static var _music_cache: AudioStreamWAV   ## synthesized fallback music survives day reloads
+static var _wind_cache: AudioStreamWAV
 
 class SupplyCrate extends Node2D:
 	signal landed
@@ -72,6 +76,8 @@ class SupplyCrate extends Node2D:
 
 	var pickup_sfx: AudioStreamPlayer
 	var thud_sfx: AudioStreamPlayer
+	static var _pickup_wav: AudioStreamWAV   ## synthesized once per session, not per crate
+	static var _thud_wav: AudioStreamWAV
 
 	var body_style: StyleBoxFlat
 	var lid_style: StyleBoxFlat
@@ -87,7 +93,9 @@ class SupplyCrate extends Node2D:
 		pickup_sfx.volume_db = -6.0
 		if AudioServer.get_bus_index("SFX") != -1:
 			pickup_sfx.bus = &"SFX"
-		pickup_sfx.stream = _make_pickup_wav()
+		if _pickup_wav == null:
+			_pickup_wav = _make_pickup_wav()
+		pickup_sfx.stream = _pickup_wav
 		add_child(pickup_sfx)
 
 		thud_sfx = AudioStreamPlayer.new()
@@ -95,7 +103,9 @@ class SupplyCrate extends Node2D:
 		thud_sfx.volume_db = -5.0
 		if AudioServer.get_bus_index("SFX") != -1:
 			thud_sfx.bus = &"SFX"
-		thud_sfx.stream = _make_thud_wav()
+		if _thud_wav == null:
+			_thud_wav = _make_thud_wav()
+		thud_sfx.stream = _thud_wav
 		add_child(thud_sfx)
 
 	func _init_styles() -> void:
@@ -128,6 +138,15 @@ class SupplyCrate extends Node2D:
 		tag_style_far.border_color = Color(1.0, 0.85, 0.32, 0.85)
 		tag_style_far.set_border_width_all(2)
 		tag_style_far.set_corner_radius_all(8)
+
+	## Restore-only: a crate already sitting on the ground (no flight, no thud).
+	func place_landed(pos: Vector2, p: CharacterBody2D) -> void:
+		player_ref = p
+		global_position = pos
+		z_height = 0.0
+		is_airborne = false
+		is_sliding = false
+		is_landed = true
 
 	func launch_from_rover(rover_ground_pos: Vector2, head_height: float, target_pos: Vector2, p: CharacterBody2D) -> void:
 		player_ref = p
@@ -283,6 +302,7 @@ class SupplyCrate extends Node2D:
 			return
 		is_collected = true
 		GameManager.deliver_pending_supplies()
+		SaveManager.request_checkpoint("crate")
 		if pickup_sfx != null:
 			pickup_sfx.play()
 		if player_ref.has_method("_flash_hint"):
@@ -851,7 +871,11 @@ void fragment() {
 		draw_string(font, Vector2(b2_rect.position.x + 10.0, b_text_y), badge_2, HORIZONTAL_ALIGNMENT_LEFT, -1, body_size, soft_sky)
 
 		ty += badge_h + 32.0
-		var wrapped := _wrap_line(InputSupport.expand(str(item["desc"])), card_rect.size.x - pad * 2.0, body_size)
+		var wrap_key := [idx, int(card_rect.size.x), body_size, InputSupport.device_kind, InputSupport.labels_revision]
+		if wrap_key != _wrap_key:
+			_wrap_key = wrap_key
+			_wrap_cache = _wrap_line(InputSupport.expand(str(item["desc"])), card_rect.size.x - pad * 2.0, body_size)
+		var wrapped: Array[String] = _wrap_cache
 		for line in wrapped:
 			if ty > card_rect.end.y - pad:
 				break
@@ -865,6 +889,9 @@ void fragment() {
 
 			draw_string(font, Vector2(tx, ty), line, HORIZONTAL_ALIGNMENT_LEFT, -1, current_size, line_col)
 			ty += current_size * 1.5
+
+	var _wrap_key: Array = []
+	var _wrap_cache: Array[String] = []
 
 	func _wrap_line(text: String, max_w: float, f_size: int) -> Array[String]:
 		var out: Array[String] = []
@@ -1044,12 +1071,14 @@ void fragment() {
 			elif GameManager.mass_budget >= cost:
 				GameManager.mass_budget -= cost
 				GameManager.add_to_inventory(id)
+				SaveManager.request_checkpoint("shop")
 				_beep(1.35)
 			else:
 				_beep(0.6)
 		else:
-			if GameManager.remove_from_inventory(id):
+			if GameManager.refundable(id) > 0 and GameManager.remove_from_inventory(id):
 				GameManager.mass_budget += cost
+				SaveManager.request_checkpoint("shop")
 				_beep(0.9)
 			else:
 				_beep(0.6)
@@ -1062,7 +1091,7 @@ void fragment() {
 		elif idx == 1:
 			for item in GameManager.catalog:
 				var id: String = item["id"]
-				while GameManager.remove_from_inventory(id):
+				while GameManager.refundable(id) > 0 and GameManager.remove_from_inventory(id):
 					GameManager.mass_budget += float(item["mass"])
 			_beep(0.8)
 
@@ -1201,6 +1230,13 @@ func _ready() -> void:
 	_setup_background_music()
 	_setup_mars_zones_and_walls()
 	_setup_wind_effects()
+	var snap: RunSnapshot = SaveManager.pending_resume
+	SaveManager.pending_resume = null
+	SaveManager.attach_world(self)
+	if snap != null and snap.phase != "BUILD":
+		await _resume_run(snap)
+		return
+	SaveManager.request_checkpoint("day_start")
 	await day_loop.play_intro()
 	if day_loop._leaving:
 		return
@@ -1208,6 +1244,79 @@ func _ready() -> void:
 	await day_loop.reveal()
 	if day_loop._leaving:
 		return
+
+func _exit_tree() -> void:
+	SaveManager.detach_world(self)
+
+# ---------------------------------------------------------------- save / resume
+## Phase name for SaveManager, or "" when the world is mid-transition and must not be captured.
+func checkpoint_phase() -> String:
+	if day_loop == null or day_loop.ended or day_loop._leaving:
+		return ""
+	match GameManager.current_phase:
+		GameManager.Phase.BUILD:
+			return "BUILD"
+		GameManager.Phase.ROVER:
+			return "ROVER" if _rover_stable else ""
+		GameManager.Phase.SURVIVE:
+			return "SURVIVE" if day_loop.running and day_loop.time_left > 0.5 else ""
+	return ""
+
+func _outside_spawn() -> Vector2:
+	if outside_mars_area != null:
+		var mars_rect: Rect2 = _get_area_global_rect(outside_mars_area)
+		return Vector2(mars_rect.get_center().x, mars_rect.end.y + 48.0)
+	return Vector2(320, 600)
+
+func crate_drop_pos() -> Vector2:
+	return _outside_spawn() + Vector2(0.0, 220.0)
+
+## Restore-only player placement: no spawn burst, input stays locked until the reveal ends.
+func restore_player(pos: Vector2, outside: bool) -> void:
+	build_camera.enabled = false
+	_ignore_mars_trigger = true
+	_ignore_outside_trigger = true
+	player.enable_player(true)
+	player.set_input_locked(true)
+	player.global_position = pos
+	player.set_outside_mode(outside, mars_bounds_rect if outside else Rect2())
+	if player.player_camera != null:
+		player.player_camera.reset_smoothing()
+	wind_particles.active = outside
+	if outside:
+		wind_player.volume_db = wind_volume_db
+		wind_player.play()
+	SceneDelay.timer(self, 0.3, false).timeout.connect(func() -> void:
+		_ignore_mars_trigger = false
+		_ignore_outside_trigger = false)
+
+func _resume_run(snap: RunSnapshot) -> void:
+	if snap.phase == "ROVER":
+		snap.player_state = {"pos": RunSnapshot.arr(_outside_spawn()), "outside": true}
+	SaveManager.restore_run(self, snap)
+	if str(snap.delivery_state.get("crate", "none")) == "landed":
+		crate = SupplyCrate.new()
+		add_child(crate)
+		crate.place_landed(RunSnapshot.vec(snap.delivery_state.get("pos"), crate_drop_pos()), player)
+	day_loop.time_left = clampf(snap.time_left, 1.0, GameManager.day_length) if snap.phase == "SURVIVE" else GameManager.day_length
+	_rover_stable = true
+	await day_loop.play_intro()
+	if day_loop._leaving:
+		return
+	await day_loop.reveal()
+	if day_loop._leaving:
+		return
+	if snap.phase == "SURVIVE":
+		var secs := int(ceil(day_loop.time_left))
+		await day_loop.banner("WELCOME BACK", "%d:%02d left until sunrise. Pick up where you left off." % [secs / 60, secs % 60], Color(0.4, 0.92, 1.0), 2.0)
+	else:
+		await day_loop.banner("HOLD THE BASE", day_loop.survive_sub(), Color(1.0, 0.35, 0.3), 2.2)
+	if day_loop._leaving:
+		return
+	GameManager.current_phase = GameManager.Phase.SURVIVE
+	day_loop.start_timer()
+	player.set_input_locked(false)
+	SaveManager.request_checkpoint("resumed")
 
 func _setup_background_music() -> void:
 	music_player = AudioStreamPlayer.new()
@@ -1226,7 +1335,9 @@ func _setup_background_music() -> void:
 		music_player.stream = st
 	else:
 		# Fallback is slow to generate (esp. on web). Assign background_music in the Inspector to skip it.
-		music_player.stream = _generate_space_music_loop_wav()
+		if _music_cache == null:
+			_music_cache = _generate_space_music_loop_wav()
+		music_player.stream = _music_cache
 
 	music_player.finished.connect(func():
 		if is_instance_valid(music_player):
@@ -1344,7 +1455,9 @@ func _setup_wind_effects() -> void:
 	wind_player = AudioStreamPlayer.new()
 	wind_player.bus = &"Ambient"
 	wind_player.volume_db = -60.0
-	wind_player.stream = wind_sfx if wind_sfx != null else _generate_wind_loop_wav()
+	if wind_sfx == null and _wind_cache == null:
+		_wind_cache = _generate_wind_loop_wav()
+	wind_player.stream = wind_sfx if wind_sfx != null else _wind_cache
 	add_child(wind_player)
 
 func _on_outside_trigger_entered(body: Node2D) -> void:
@@ -1488,6 +1601,8 @@ func _play_rover_turn_animation() -> void:
 func _start_rover_transition() -> void:
 	GameManager.current_phase = GameManager.Phase.ROVER
 	var has_supplies: bool = GameManager.stage_for_rover_drop()
+	_rover_stable = true
+	SaveManager.flush_checkpoint()   # one authoritative "order shipped, crate on the ground" point
 	var trans = get_node_or_null("/root/Transition")
 
 	if trans != null:
@@ -1540,7 +1655,7 @@ func _start_rover_transition() -> void:
 		tw_in.tween_property(rover, "global_position", rover_stop_pos, 2.4)
 		await tw_in.finished
 
-	var crate := SupplyCrate.new()
+	crate = SupplyCrate.new()
 	add_child(crate)
 	var rover_ground_pos := rover.global_position if rover != null else rover_stop_pos
 	await crate.launch_from_rover(rover_ground_pos, 32.0, box_drop_pos, player)
@@ -1568,3 +1683,4 @@ func _start_rover_transition() -> void:
 	day_loop.start_timer()
 	if player != null and player.has_method("set_input_locked"):
 		player.set_input_locked(false)
+	SaveManager.request_checkpoint("survive_start")
