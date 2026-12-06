@@ -157,10 +157,17 @@ func _draw() -> void:
 	if _in_options:
 		return
 	var vs := size
+	# Clip: stars never draw over the planet disc (+ a little for the atmosphere rim).
+	var pc := _planet.position + _planet.size * 0.5
+	var pr := _planet.size.x * 0.5 * 0.84 + 3.0
+	var pr2 := pr * pr
 	for s in _stars:
+		var sp := Vector2(s.x * vs.x, s.y * vs.y)
+		if sp.distance_squared_to(pc) < pr2:
+			continue
 		var tw := 0.55 + 0.45 * sin(_t * (0.6 + s.z) + s.x * 40.0)
 		var c := Color(1.0, 0.96, 0.92, (0.25 + 0.5 * tw) * minf(s.z, 1.4) / 1.4)
-		draw_circle(Vector2(s.x * vs.x, s.y * vs.y), s.z * 0.6, c)
+		draw_circle(sp, s.z * 0.6, c)
 
 	var intro := clampf(_t / 1.1, 0.0, 1.0)
 	intro = 1.0 - pow(1.0 - intro, 3.0)
