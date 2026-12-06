@@ -39,6 +39,42 @@ var _failure_timer: float = 0.01
 var _life_support_commissioned := false
 var _thermal_commissioned := false
 static var _fx_tex: GradientTexture2D = null
+var _batch_depth := 0
+var _batch_dirty := false
+
+## Defer calculate_power() during restores / storm disconnect bursts; one recalculation at the end.
+func begin_batch() -> void:
+	_batch_depth += 1
+
+func end_batch() -> void:
+	_batch_depth = maxi(0, _batch_depth - 1)
+	if _batch_depth == 0 and _batch_dirty:
+		_batch_dirty = false
+		calculate_power()
+
+## Every placed module under `world` (including ones still under construction).
+func modules_in(world: Node) -> Array:
+	var out: Array = []
+	for m in get_tree().get_nodes_in_group("modules"):
+		if m is BaseModule and is_instance_valid(m) and world.is_ancestor_of(m) and not m.has_meta("is_ghost"):
+			out.append(m)
+	return out
+
+## Power numbers are display/diagnostic only; authoritative power is recomputed after restore.
+func capture_vitals() -> Dictionary:
+	return {"energy": reactor_energy, "o2": oxygen_level, "warmth": temp_level, "health": health,
+		"ls_commissioned": _life_support_commissioned, "th_commissioned": _thermal_commissioned,
+		"draw": current_power_draw, "supply": total_power, "failure_timer": _failure_timer}
+
+func restore_vitals(v: Dictionary) -> void:
+	reactor_energy = clampf(float(v.get("energy", reactor_energy)), 0.0, 100.0)
+	oxygen_level = clampf(float(v.get("o2", oxygen_level)), 0.0, 100.0)
+	temp_level = clampf(float(v.get("warmth", temp_level)), 0.0, 100.0)
+	health = clampf(float(v.get("health", health)), 1.0, 100.0)
+	_life_support_commissioned = bool(v.get("ls_commissioned", false))
+	_thermal_commissioned = bool(v.get("th_commissioned", false))
+	_failure_timer = clampf(float(v.get("failure_timer", 0.0)), 0.0, failure_roll_interval)
+	calculate_power()
 
 func has_module(module_name: String) -> bool:
 	for module in active_modules:
@@ -55,6 +91,9 @@ func _process(delta: float) -> void:
 	_tick_random_failures(delta)
 
 func calculate_power() -> void:
+	if _batch_depth > 0:
+		_batch_dirty = true
+		return
 	for i in range(active_modules.size() - 1, -1, -1):
 		if not is_instance_valid(active_modules[i]):
 			active_modules.remove_at(i)

@@ -31,6 +31,10 @@ var pending_delivery: Dictionary = {
 	"Med Kit": 0
 }
 
+## Owned gear carried into a same-day retry (seeded free; cannot be refunded in the shop).
+## Cleared on a new day / new run. See SaveManager.
+var equipped_loadout: Dictionary = {}
+
 var catalog: Array[Dictionary] = [
 	{
 		"id": "Solar Panel",
@@ -113,15 +117,29 @@ func max_for(item_id: String) -> int:
 func at_max(item_id: String) -> bool:
 	return get_item_count(item_id) >= max_for(item_id)
 
+## How many of an item the shop may refund (seeded loadout units were never paid for).
+func refundable(item_id: String) -> int:
+	return maxi(0, get_item_count(item_id) - int(equipped_loadout.get(item_id, 0)))
+
+## The cargo order ships in the crate; equipped loadout stays on the player.
 func stage_for_rover_drop() -> bool:
 	var has_any := false
 	for k in inventory.keys():
-		var count: int = inventory[k]
+		var keep: int = mini(int(inventory[k]), int(equipped_loadout.get(k, 0)))
+		var count: int = int(inventory[k]) - keep
 		pending_delivery[k] = count
 		if count > 0:
 			has_any = true
-		inventory[k] = 0
+		inventory[k] = keep
 	return has_any
+
+## Gear the player still owns and carries (not placed machines, not uncollected cargo).
+func owned_loadout() -> Dictionary:
+	var out := {}
+	for k in inventory.keys():
+		if int(inventory[k]) > 0:
+			out[k] = int(inventory[k])
+	return out
 
 func deliver_pending_supplies() -> void:
 	for k in pending_delivery.keys():
@@ -132,6 +150,7 @@ func budget_for_day(day: int) -> float:
 	return 2400.0 + 600.0 * float(mini(day, RESOURCE_CAP_DAY) - 1)
 
 func begin_day() -> void:
+	equipped_loadout = {}
 	for k in inventory.keys():
 		inventory[k] = 0
 	for k in pending_delivery.keys():
@@ -144,8 +163,26 @@ func advance_day() -> void:
 	current_sol += 1
 	begin_day()
 
-func restart_day() -> void:
+## Same-day retry. Seeds still-owned equipped gear exactly once (replaces, never adds).
+func restart_day(loadout: Dictionary = {}) -> void:
 	begin_day()
+	for k in loadout.keys():
+		if inventory.has(k):
+			inventory[k] = mini(maxi(0, int(loadout[k])), max_for(k))
+			if inventory[k] > 0:
+				equipped_loadout[k] = inventory[k]
+
+## Rebuild run state from a validated snapshot (phase is decided by the game scene).
+func apply_snapshot(snap: RunSnapshot) -> void:
+	current_sol = clampi(snap.day, 1, total_days)
+	begin_day()
+	for k in inventory.keys():
+		inventory[k] = int(snap.inventory.get(k, 0))
+		pending_delivery[k] = int(snap.pending_delivery.get(k, 0))
+	for k in snap.equipped_loadout.keys():
+		if inventory.has(k):
+			equipped_loadout[k] = int(snap.equipped_loadout[k])
+	mass_budget = clampf(snap.mass_remaining, 0.0, budget_for_day(current_sol))
 
 func restart_all() -> void:
 	current_sol = 1

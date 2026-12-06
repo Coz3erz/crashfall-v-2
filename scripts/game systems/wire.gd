@@ -41,6 +41,15 @@ var _collision_bounds := RectangleShape2D.new()
 var _bounds_query := PhysicsShapeQueryParameters2D.new()
 var _player_cache: Node2D
 
+## Rope sleeping: a settled cable whose endpoints are still skips the solver and redraw.
+const SLEEP_FRAMES := 20
+const SLEEP_MOTION_SQ := 0.0025   ## max per-point motion (px^2) that still counts as settled
+const WAKE_ENDPOINT_SQ := 0.25
+var sleeping := false
+var _still_frames := 0
+var _last_socket := Vector2.INF
+var _last_hand := Vector2.INF
+
 var plug_body_style: StyleBoxFlat
 var plug_boot_style: StyleBoxFlat
 var plug_shadow_style: StyleBoxFlat
@@ -125,6 +134,7 @@ func setup(start_pos: Vector2, custom_color: Color = Color(0.85, 0.15, 0.15), or
 		old_rope_points.append(start_pos)
 
 func pick_up(player_pos: Vector2) -> void:
+	_wake()
 	if is_plugged:
 		disconnect_wire(player_pos)
 	is_held = true
@@ -137,6 +147,7 @@ func pick_up(player_pos: Vector2) -> void:
 		wire.default_color = wire_color
 
 func drop(drop_pos: Vector2) -> void:
+	_wake()
 	if is_plugged:
 		disconnect_wire(drop_pos)
 		return
@@ -150,6 +161,7 @@ func drop(drop_pos: Vector2) -> void:
 		wire.default_color = wire_color
 
 func plug_in(receiver_node: Node2D) -> void:
+	_wake()
 	var already_connected := is_plugged and plugged_receiver == receiver_node
 	is_held = false
 	is_plugged = true
@@ -175,6 +187,37 @@ func plug_in(receiver_node: Node2D) -> void:
 	if not already_connected:
 		GameAudio.play_plug()
 		EventBus.wire_connected.emit(self, receiver_node)
+
+## Restore-only: lay the cable straight from its socket to `pos` without physics settling, sound or signals.
+func restore_dropped(pos: Vector2, keep_held := false) -> void:
+	if is_instance_valid(source_node):
+		socket_pos = source_node.global_position
+	if not keep_held:
+		is_held = false
+		is_plugged = false
+		is_dropped = true
+		plugged_receiver = null
+		target_module = null
+	hand_pos = pos
+	_elastic_length = maxf(max_length, socket_pos.distance_to(pos))
+	for i in range(rope_points.size()):
+		var p := socket_pos.lerp(pos, float(i) / float(maxi(rope_segments, 1)))
+		rope_points[i] = p
+		old_rope_points[i] = p
+	_wake()
+
+## Restore-only plug: commits the visual endpoint with no plug sound and no wire_connected emit.
+func restore_plugged(receiver_node: Node2D) -> void:
+	is_held = false
+	is_plugged = true
+	is_dropped = false
+	plugged_receiver = receiver_node
+	if receiver_node.get_parent() is BaseModule:
+		target_module = receiver_node.get_parent() as BaseModule
+	if receiver_node.has_method("get_rid"):
+		register_ignored_rid(receiver_node.call("get_rid"))
+	var pos: Vector2 = receiver_node.get_receiver_position() if receiver_node.has_method("get_receiver_position") else receiver_node.global_position
+	restore_dropped(pos, true)
 
 func get_total_rope_length() -> float:
 	if rope_points.size() < 2:
@@ -212,8 +255,21 @@ func _process(delta: float) -> void:
 		else:
 			hand_pos = plugged_receiver.global_position
 
+	# Held cables never sleep (tension feedback must stay live). Others wake on endpoint motion.
+	if is_held or socket_pos.distance_squared_to(_last_socket) > WAKE_ENDPOINT_SQ \
+			or (not is_dropped and hand_pos.distance_squared_to(_last_hand) > WAKE_ENDPOINT_SQ):
+		_wake()
+	_last_socket = socket_pos
+	_last_hand = hand_pos
+	if sleeping and GameSettings.baseline_enabled():
+		return
 	_simulate_rope(delta)
 	queue_redraw()
+
+## Resume simulation (endpoint moved, cable state changed, or nearby geometry changed).
+func _wake() -> void:
+	sleeping = false
+	_still_frames = 0
 
 func _simulate_rope(delta: float) -> void:
 	if rope_points.is_empty():
@@ -282,6 +338,17 @@ func _simulate_rope(delta: float) -> void:
 	var packed: PackedVector2Array = PackedVector2Array(rope_points)
 	wire.points = packed
 	shadow.points = packed
+
+	if not is_held:
+		var max_motion := 0.0
+		for i in range(1, rope_points.size()):
+			max_motion = maxf(max_motion, rope_points[i].distance_squared_to(old_rope_points[i]))
+		var recoiling := is_dropped and absf(_elastic_length - max_length) > 0.5
+		_still_frames = _still_frames + 1 if max_motion < SLEEP_MOTION_SQ and not recoiling else 0
+		if _still_frames >= SLEEP_FRAMES:
+			sleeping = true
+			for i in range(rope_points.size()):
+				old_rope_points[i] = rope_points[i]   # zero residual velocity so waking is seamless
 
 func _solve_collisions(space_state: PhysicsDirectSpaceState2D, end_locked: bool) -> void:
 	if GameSettings.baseline_enabled() and not _rope_bounds_overlap(space_state):
@@ -373,4 +440,8 @@ func disconnect_wire(drop_pos: Vector2) -> void:
 		receiver.remove_wire(self)
 	if was_plugged:
 		GameAudio.play_unplug()
+		var sm := get_node_or_null("/root/SaveManager")
+		if sm != null and not sm.restoring:
+			sm.request_checkpoint("unplug")
+	_wake()
 	queue_redraw()

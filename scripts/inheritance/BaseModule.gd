@@ -23,6 +23,7 @@ var base_visual_color: Color = Color.WHITE
 var flash_time: float = 0.0
 var _spark_timer: float = 0.0
 var _repair_bar: Node2D = null
+var _restored_ports: Array = []   ## set by SaveManager before _ready; replaces face_reactor tweening
 
 @onready var visual_rect: ColorRect = get_node_or_null("Visual")
 
@@ -41,11 +42,14 @@ func _ready() -> void:
 	if has_meta("is_ghost") and bool(get_meta("is_ghost")):
 		return
 	add_to_group("modules")
+	_wake_cables()
 	face_reactor.call_deferred()
 	if not is_constructing and get_node_or_null("/root/BaseManager") != null:
 		if not BaseManager.active_modules.has(self):
 			BaseManager.active_modules.append(self)
 		BaseManager.calculate_power()
+	if is_constructing or is_broken:
+		_report_activity()
 	visible = true
 	_update_visual_state(0.0)
 
@@ -98,6 +102,20 @@ func _finish_build() -> void:
 			BaseManager.active_modules.append(self)
 		BaseManager.calculate_power()
 	EventBus.module_built.emit(self)
+	_report_activity()
+
+func _wake_cables() -> void:
+	if is_inside_tree():
+		get_tree().call_group("wires", "_wake")
+
+func _exit_tree() -> void:
+	if not has_meta("is_ghost"):
+		_wake_cables()
+
+func _report_activity() -> void:
+	var sm := get_node_or_null("/root/SaveManager")
+	if sm != null and not sm.restoring:
+		sm.request_checkpoint("module")
 
 func _process(delta: float) -> void:
 	if has_meta("is_ghost") and bool(get_meta("is_ghost")):
@@ -187,6 +205,7 @@ func break_module() -> void:
 		BaseManager.calculate_power()
 	if get_node_or_null("/root/EventBus") != null:
 		EventBus.module_broken.emit(module_name)
+	_report_activity()
 
 func repair_module() -> void:
 	if not is_broken:
@@ -195,6 +214,7 @@ func repair_module() -> void:
 	fix_progress = 0.0
 	if get_node_or_null("/root/BaseManager") != null:
 		BaseManager.calculate_power()
+	_report_activity()
 
 func _update_visual_state(delta: float) -> void:
 	if visual_rect == null:
@@ -209,8 +229,93 @@ func _update_visual_state(delta: float) -> void:
 	else:
 		visual_rect.color = base_visual_color.darkened(0.55)
 
+# ---------------------------------------------------------------- save / restore
+static var _next_save_id := 1
+
+## Stable id: authored modules use their node path, placed ones get a persistent meta id.
+func get_save_id(world: Node) -> String:
+	if has_meta("save_id"):
+		return str(get_meta("save_id"))
+	if scene_file_path != "" and owner == world:
+		return "@" + str(world.get_path_to(self))
+	var id := "m%d_%d" % [Time.get_ticks_msec(), _next_save_id]
+	_next_save_id += 1
+	set_meta("save_id", id)
+	return id
+
+func _port_nodes() -> Array:
+	var out: Array = []
+	for c in get_children():
+		if c is WireReceiver or c.has_method("spawn_wire"):
+			out.append(c)
+	return out
+
+func capture_state(world: Node) -> Dictionary:
+	var ports: Array = []
+	for c in _port_nodes():
+		var n := c as Node2D
+		ports.append({"name": str(n.name), "pos": RunSnapshot.arr(n.position), "rot": snappedf(n.rotation, 0.0001)})
+	var art := get_node_or_null("ModuleArt") as Node2D
+	return {"id": get_save_id(world), "type": module_name, "scene": scene_file_path,
+		"authored": owner == world, "pos": RunSnapshot.arr(position), "rot": rotation,
+		"constructing": is_constructing, "build": build_progress, "broken": is_broken, "fix": fix_progress,
+		"ports": ports, "art": [art.rotation, art.scale.x, art.scale.y, art.position.x, art.position.y] if art != null else []}
+
+## Restore-only: no break/repair FX, no EventBus signals, no audio.
+func restore_state(d: Dictionary) -> void:
+	if is_constructing and not bool(d.get("constructing", false)):
+		_finish_build_quiet()
+	build_progress = clampf(float(d.get("build", build_progress)), 0.0, 100.0)
+	if is_constructing and progress_bar != null:
+		progress_bar.value = build_progress
+	is_broken = bool(d.get("broken", false)) and not has_failure_immunity_static()
+	fix_progress = clampf(float(d.get("fix", 0.0)), 0.0, 100.0) if is_broken else 0.0
+	if is_broken:
+		is_powered = false
+	_apply_ports(d.get("ports", []))
+	var art := get_node_or_null("ModuleArt") as Node2D
+	var a: Variant = d.get("art", [])
+	if art != null and a is Array and a.size() == 5:
+		art.rotation = float(a[0])
+		art.scale = Vector2(float(a[1]), float(a[2]))
+		art.position = Vector2(float(a[3]), float(a[4]))
+
+## Immunity by type only (wires are not restored yet when modules are).
+func has_failure_immunity_static() -> bool:
+	return module_name == "Reactor" or module_name == "Solar Panel"
+
+func _apply_ports(ports: Variant) -> void:
+	if not (ports is Array) or ports.is_empty():
+		return
+	_restored_ports = ports
+	for p in ports:
+		if not (p is Dictionary):
+			continue
+		var n := get_node_or_null(NodePath(str(p.get("name", "")))) as Node2D
+		if n == null:
+			continue
+		n.position = RunSnapshot.vec(p.get("pos"), n.position)
+		n.rotation = float(p.get("rot", n.rotation))
+		if n is WirePort:
+			(n as WirePort).sync_from_transform()
+
+func _finish_build_quiet() -> void:
+	is_constructing = false
+	build_progress = 100.0
+	if visual_rect != null:
+		visual_rect.modulate.a = 1.0
+	if progress_bar != null:
+		progress_bar.queue_free()
+		progress_bar = null
+	if not BaseManager.active_modules.has(self):
+		BaseManager.active_modules.append(self)
+	BaseManager.calculate_power()
+
 func face_reactor() -> void:
 	if module_name == "Reactor":
+		return
+	if not _restored_ports.is_empty():
+		_apply_ports(_restored_ports)   # a restored layout wins over the default facing
 		return
 	var reactor: BaseModule = null
 	for m in get_tree().get_nodes_in_group("modules"):

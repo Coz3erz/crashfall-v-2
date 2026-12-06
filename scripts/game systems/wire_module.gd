@@ -97,8 +97,13 @@ func can_spawn_wire() -> bool:
 			return false
 	return spawned_wire == null or not is_instance_valid(spawned_wire)
 
-func spawn_wire() -> Node2D:
-	if not can_spawn_wire() or wire_scene == null:
+## `restoring` lets a save restore re-attach cables to now-broken modules.
+func spawn_wire(restoring := false) -> Node2D:
+	if wire_scene == null:
+		return null
+	if not restoring and not can_spawn_wire():
+		return null
+	if restoring and spawned_wire != null and is_instance_valid(spawned_wire):
 		return null
 
 	var new_wire: Node2D = wire_scene.instantiate() as Node2D

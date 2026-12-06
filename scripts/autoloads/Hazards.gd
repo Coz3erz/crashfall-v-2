@@ -159,11 +159,14 @@ func _start_storm() -> void:
 	_storm_left = STORM_SECONDS
 	BaseManager.solar_efficiency = STORM_SOLAR_FACTOR
 	# Snapshot all wires, including immune solar links and the cable in the player hand.
+	# Batched: one power recalculation instead of one per cable.
+	BaseManager.begin_batch()
 	for cable in get_tree().get_nodes_in_group("wires"):
 		if is_instance_valid(cable) and cable.has_method("disconnect_wire"):
 			cable.disconnect_wire(cable.hand_pos)
 	for player in get_tree().get_nodes_in_group("player"):
 		player.current_wire = null
+	BaseManager.end_batch()
 	BaseManager.calculate_power()
 	_damage(STORM_DAMAGE, "CAUGHT IN THE DUST STORM")
 	_fx.toast("Dust storm! All cables disconnected. Solar output is halved for the storm. Reconnect manually.", ORANGE)

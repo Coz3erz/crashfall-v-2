@@ -25,6 +25,7 @@ GameAudio="*res://scripts/autoloads/GameAudio.gd"
 PauseMenu="*res://scripts/autoloads/PauseMenu.gd"
 MarsWeather="*res://scripts/autoloads/MarsWeather.gd"
 Hazards="*res://scripts/autoloads/Hazards.gd"
+SaveManager="*res://scripts/autoloads/SaveManager.gd"
 Fps="*uid://bmhoejrqsenkx"
 
 [display]

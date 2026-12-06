@@ -158,6 +158,21 @@ func accept_wire(wire_node: Node2D) -> void:
 	wire_node.plug_in(self) # emits only after both logical endpoints are committed
 	queue_redraw()
 
+## Restore-only: attaches even when the target is now broken; no sound, no signals, no capacity tests.
+func restore_wire(wire_node: Node2D) -> void:
+	if not is_instance_valid(wire_node):
+		return
+	if target_module == null and get_parent() is BaseModule:
+		target_module = get_parent() as BaseModule
+	if not connected_wires.has(wire_node):
+		connected_wires.append(wire_node)
+	connected_wire = wire_node
+	if target_module != null and not target_module.connected_wires.has(wire_node):
+		target_module.connected_wires.append(wire_node)
+	wire_node.restore_plugged(self)
+	BaseManager.calculate_power()
+	queue_redraw()
+
 func remove_wire(wire_node: Node2D) -> void:
 	if is_instance_valid(wire_node) and wire_node.is_plugged and wire_node.plugged_receiver == self:
 		wire_node.disconnect_wire(get_receiver_position())

@@ -44,6 +44,13 @@ func _ready() -> void:
 		visible = false      # no plugs on the blueprint preview; they show while it is being built
 	_snap_to_edge.call_deferred()
 
+## Re-derive orientation after a save restore wrote position/rotation directly.
+func sync_from_transform() -> void:
+	if _tween != null and _tween.is_valid():
+		_tween.kill()
+	_rot_target = rotation
+	side = posmod(roundi(rotation / (PI * 0.5)), 4)
+
 func _exit_tree() -> void:
 	if hovered:
 		hovered = false
