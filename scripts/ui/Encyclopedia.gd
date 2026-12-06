@@ -63,7 +63,7 @@ const PAPER := Color(0.93, 0.88, 0.78)
 const PAPER_EDGE := Color(0.72, 0.64, 0.5)
 const INK := Color(0.22, 0.16, 0.12)
 const INK_SOFT := Color(0.45, 0.38, 0.32)
-const LEATHER := Color(0.34, 0.11, 0.08)
+const LEATHER := Color(0.27, 0.25, 0.2)   ## olive canvas cover
 const GOLD := Color(0.86, 0.68, 0.36)
 const FLIP_TIME := 0.7
 const OPEN_TIME := 1.0
@@ -156,13 +156,24 @@ func _wrap(text: String, max_w: float, fs: int) -> Array:
 		out.append(cur)
 	return out
 
+## Written entries, then one page per supply-sheet item (from data/shop_items).
+func _entries() -> Array:
+	var out: Array = ENTRIES.duplicate()
+	for it in ShopCatalog.items():
+		var text := it.describe() + "\n\n" + it.stat_line()
+		if it.fact != "":
+			text += "\n\nWHY IT MATTERS\n" + it.fact
+		out.append({"title": it.name, "text": text, "diagram": it.diagram})
+	return out
+
 func _build_pages(ps: Vector2) -> void:
 	_page_size = ps
 	var m := _metrics(ps)
 	var width: float = ps.x - m.pad * 2.0
 	var body: Array = []
 	var first_body := []
-	for e in ENTRIES:
+	var entries := _entries()
+	for e in entries:
 		first_body.append(body.size())
 		var lines := _wrap(InputSupport.expand(str(e.get("text", ""))), width, m.bfs)
 		var diagram: Array = e.get("diagram", [])
@@ -179,16 +190,20 @@ func _build_pages(ps: Vector2) -> void:
 				lines.pop_front()   # no blank line at the top of a page
 			var chunk := lines.slice(0, cap)
 			lines = lines.slice(cap)
+			# a heading (or trailing blank) never sits alone at the foot of a page
+			while chunk.size() > 1 and not lines.is_empty() \
+					and (chunk[-1] == "" or chunk[-1] == "WHY IT MATTERS"):
+				lines.push_front(chunk.pop_back())
 			body.append({"kind": "entry", "title": str(e.get("title", "")), "cont": not first,
 				"diagram": diagram if first else [], "lines": chunk, "top": top})
 			first = false
 	var per_contents := maxi(1, int((ps.y - m.pad * 2.0 - m.hfs * 2.6) / (m.bfs * 1.75)))
-	var n_contents := maxi(1, ceili(float(ENTRIES.size()) / per_contents))
+	var n_contents := maxi(1, ceili(float(entries.size()) / per_contents))
 	_pages = [{"kind": "endpaper"}]
 	for c in n_contents:
 		var items: Array = []
-		for i in range(c * per_contents, mini((c + 1) * per_contents, ENTRIES.size())):
-			items.append([str(ENTRIES[i].title), 1 + n_contents + int(first_body[i])])
+		for i in range(c * per_contents, mini((c + 1) * per_contents, entries.size())):
+			items.append([str(entries[i].title), 1 + n_contents + int(first_body[i])])
 		_pages.append({"kind": "contents", "items": items, "first": c == 0})
 	_pages.append_array(body)
 	if _pages.size() % 2 == 1:
@@ -210,13 +225,13 @@ func _process(delta: float) -> void:
 		if cover_closes:
 			_open_t = maxf(0.0, _open_t - delta / OPEN_TIME)
 		if not cover_closes or _open_t <= 0.0:
-			_appear = maxf(0.0, _appear - delta * 4.0)
+			_appear = maxf(0.0, _appear - delta * 2.6)
 			if _appear <= 0.0:
 				closed.emit()
 				queue_free()
 				return
 	else:
-		_appear = minf(1.0, _appear + delta * 4.0)
+		_appear = minf(1.0, _appear + delta * 2.6)
 		if _open_t < 1.0:
 			_view_tex(0, -1, 1, ps)
 			_view_tex(1, 0, 0, ps)
@@ -268,20 +283,21 @@ func _draw() -> void:
 		return
 	var vs := size
 	var a := _smooth(_appear)
-	var mod := Color(1, 1, 1, a)
+	var mod := Color.WHITE   # the book is never translucent; it slides in/out as one object
+	var slide := pow(1.0 - clampf(_appear, 0.0, 1.0), 3.0) * (vs.y * 0.5 + ps.y)
 	_hits.clear()
 	draw_rect(Rect2(Vector2.ZERO, vs), Color(0.0, 0.0, 0.01, 0.72 * a))
 	var o := _ease_io(_open_t)
 	# Closed, the cover sits centered; it slides left as it opens so the spine ends up centered.
-	var spine := Vector2(roundf(vs.x * 0.5 - ps.x * 0.5 * (1.0 - o)), roundf((vs.y - ps.y) * 0.5 + (1.0 - a) * 24.0))
+	var spine := Vector2(roundf(vs.x * 0.5 - ps.x * 0.5 * (1.0 - o)), roundf((vs.y - ps.y) * 0.5 + slide))
 	var open_full := _open_t >= 1.0
 	# shadow on the table + boards + page block thickness
 	var left_w := ps.x if open_full or _flip > 0.0 else 0.0
-	draw_rect(Rect2(spine + Vector2(-left_w + 10.0, 14.0), Vector2(ps.x + left_w + 4.0, ps.y + 4.0)), Color(0, 0, 0, 0.35 * a))
+	draw_rect(Rect2(spine + Vector2(-left_w + 10.0, 14.0), Vector2(ps.x + left_w + 4.0, ps.y + 4.0)), Color(0, 0, 0, 0.35))
 	draw_rect(Rect2(spine + Vector2(-left_w - 6.0, -6.0), Vector2(ps.x + left_w + 12.0, ps.y + 12.0)), LEATHER.darkened(0.3) * mod)
 	for i in 3:
 		var d := 3.0 - i
-		draw_rect(Rect2(spine + Vector2(-left_w - d, d), Vector2(ps.x + left_w + d * 2.0, ps.y)), Color(PAPER_EDGE.darkened(0.1 * i), a))
+		draw_rect(Rect2(spine + Vector2(-left_w - d, d), Vector2(ps.x + left_w + d * 2.0, ps.y)), Color(PAPER_EDGE.darkened(0.1 * i), 1.0))
 	if not open_full:
 		var ang := o * PI
 		_face_at(1, spine, ps, 1, mod)
@@ -410,24 +426,59 @@ func _draw_face(ci: CanvasItem, face: int, ps: Vector2, side: int, mod: Color, s
 	var nw := _font.get_string_size(n, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 	ci.draw_string(_font, Vector2(ps.x * 0.5 - nw * 0.5, ps.y - m.pad * 0.4), n, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, INK_SOFT * mod)
 
+## A worn canvas field notebook: weave, rubbed corners, a taped paper label, an elastic strap.
 func _draw_cover(ci: CanvasItem, ps: Vector2, mod: Color) -> void:
+	var a := mod.a
 	ci.draw_rect(Rect2(Vector2.ZERO, ps), LEATHER * mod)
-	ci.draw_rect(Rect2(Vector2.ZERO, Vector2(ps.x * 0.06, ps.y)), LEATHER.darkened(0.35) * mod)
-	var inset := ps.x * 0.1
-	ci.draw_rect(Rect2(Vector2(inset + ps.x * 0.03, inset), ps - Vector2(inset * 2.0 + ps.x * 0.03, inset * 2.0)), Color(GOLD, 0.7 * mod.a), false, 1.5)
-	var c := Vector2(ps.x * 0.53, ps.y * 0.42)
-	var r := ps.x * 0.16
-	ci.draw_circle(c, r, Color(0.62, 0.24, 0.12, mod.a))
-	ci.draw_circle(c + Vector2(-r * 0.3, -r * 0.25), r * 0.35, Color(0.72, 0.32, 0.16, mod.a))
-	ci.draw_arc(c, r + 6.0, 0.0, TAU, 48, Color(GOLD, mod.a), 2.0, true)
-	var title := "ENCYCLOPEDIA"
-	var tfs := int(ps.x * 0.085)
-	var tw := _title_font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs).x
-	ci.draw_string(_title_font, Vector2(ps.x * 0.53 - tw * 0.5, ps.y * 0.72), title, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs, GOLD * mod)
-	var sub := "Crashfall field guide"
-	var sfs := int(ps.x * 0.045)
-	var sw := _font.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs).x
-	ci.draw_string(_font, Vector2(ps.x * 0.53 - sw * 0.5, ps.y * 0.72 + tfs * 0.9), sub, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs, Color(GOLD, 0.75 * mod.a))
+	var x := -ps.y
+	while x < ps.x:   # canvas weave
+		ci.draw_line(Vector2(maxf(x, 0.0), maxf(-x, 0.0)), Vector2(minf(x + ps.y, ps.x), minf(ps.y, ps.x - x)), Color(1, 1, 1, 0.022 * a), 1.0)
+		x += 5.0
+	var hx := ps.x * 0.055   # hinge crease
+	ci.draw_rect(Rect2(Vector2(hx, 0), Vector2(2, ps.y)), Color(0, 0, 0, 0.28 * a))
+	ci.draw_rect(Rect2(Vector2(hx + 2.0, 0), Vector2(1, ps.y)), Color(1, 1, 1, 0.06 * a))
+	ci.draw_rect(Rect2(Vector2(1, 1), ps - Vector2(2, 2)), Color(1, 1, 1, 0.07 * a), false, 2.0)
+	var k := ps.x * 0.07   # rubbed corners
+	var wear := Color(0.42, 0.39, 0.32, 0.55 * a)
+	ci.draw_colored_polygon(PackedVector2Array([Vector2(ps.x, 0), Vector2(ps.x - k, 0), Vector2(ps.x, k)]), wear)
+	ci.draw_colored_polygon(PackedVector2Array([Vector2(ps.x, ps.y), Vector2(ps.x - k, ps.y), Vector2(ps.x, ps.y - k)]), wear)
+	# coffee ring
+	ci.draw_arc(Vector2(ps.x * 0.64, ps.y * 0.72), ps.x * 0.11, 0.4, 5.3, 40, Color(0.16, 0.1, 0.05, 0.28 * a), 3.0, true)
+	ci.draw_arc(Vector2(ps.x * 0.64, ps.y * 0.72), ps.x * 0.105, 5.6, 6.1, 8, Color(0.16, 0.1, 0.05, 0.18 * a), 2.0, true)
+	# paper label
+	var lab := Rect2(ps.x * 0.17, ps.y * 0.22, ps.x * 0.64, ps.y * 0.3)
+	ci.draw_rect(Rect2(lab.position + Vector2(3, 4), lab.size), Color(0, 0, 0, 0.3 * a))
+	ci.draw_rect(lab, Color(0.9, 0.86, 0.76, a))
+	ci.draw_line(lab.position + Vector2(0, lab.size.y * 0.3), lab.position + Vector2(lab.size.x, lab.size.y * 0.3), Color(0.8, 0.35, 0.3, 0.45 * a), 1.0)
+	for i in 3:
+		var ly := lab.position.y + lab.size.y * (0.52 + 0.17 * i)
+		ci.draw_line(Vector2(lab.position.x + 6.0, ly), Vector2(lab.end.x - 6.0, ly), Color(0.45, 0.6, 0.78, 0.35 * a), 1.0)
+	var pad := lab.size.x * 0.07
+	var tfs := Diagram.fit_size(_font, "FIELD NOTES", lab.size.x - pad * 2.0, lab.size.y * 0.3, int(ps.x * 0.085), 12)
+	ci.draw_string(_font, lab.position + Vector2(pad, lab.size.y * 0.24), "FIELD NOTES", HORIZONTAL_ALIGNMENT_LEFT, -1, tfs, INK * Color(1, 1, 1, a))
+	var hfs := int(lab.size.y * 0.12)
+	var pen := Color(0.16, 0.2, 0.34, 0.9 * a)
+	ci.draw_string(_font, Vector2(lab.position.x + pad, lab.position.y + lab.size.y * 0.5), "HELLAS BASIN", HORIZONTAL_ALIGNMENT_LEFT, -1, hfs, pen)
+	ci.draw_string(_font, Vector2(lab.position.x + pad, lab.position.y + lab.size.y * 0.67), "SOLS 1 - 7", HORIZONTAL_ALIGNMENT_LEFT, -1, hfs, pen)
+	Diagram.stroke(ci, Vector2(lab.position.x + pad, lab.position.y + lab.size.y * 0.72), _font.get_string_size("SOLS 1 - 7", HORIZONTAL_ALIGNMENT_LEFT, -1, hfs).x, pen, 4, 1.5)
+	ci.draw_arc(Vector2(lab.end.x - lab.size.x * 0.17, lab.position.y + lab.size.y * 0.66), lab.size.y * 0.15, 0.2, TAU + 0.5, 28, pen, 1.5, true)   # doodled planet
+	ci.draw_arc(Vector2(lab.end.x - lab.size.x * 0.17, lab.position.y + lab.size.y * 0.66), lab.size.y * 0.24, 3.4, 5.9, 18, pen, 1.2, true)
+	var tape := Color(0.94, 0.9, 0.74, 0.7 * a)   # tape strips
+	var tw := lab.size.x * 0.16
+	ci.draw_colored_polygon(PackedVector2Array([lab.position + Vector2(-tw * 0.3, 2), lab.position + Vector2(tw * 0.55, -10), lab.position + Vector2(tw * 0.68, 6), lab.position + Vector2(-tw * 0.17, 18)]), tape)
+	ci.draw_colored_polygon(PackedVector2Array([Vector2(lab.end.x - tw * 0.6, lab.position.y - 9), Vector2(lab.end.x + tw * 0.3, lab.position.y + 3), Vector2(lab.end.x + tw * 0.18, lab.position.y + 19), Vector2(lab.end.x - tw * 0.72, lab.position.y + 7)]), tape)
+	# stamp
+	var st := "PROPERTY OF HELLAS BASE"
+	var sfs := clampi(int(ps.x * 0.026), 9, 13)
+	var sw := _font.get_string_size(st, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs).x
+	var sp := Vector2(ps.x * 0.14, ps.y * 0.88)
+	var red := Color(0.62, 0.2, 0.16, 0.55 * a)
+	Diagram.hand_rect(ci, Rect2(sp + Vector2(-6, -sfs - 5), Vector2(sw + 12, sfs + 12)), red, 9, 1.5)
+	ci.draw_string(_font, sp, st, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs, red)
+	# elastic strap
+	var bx := ps.x * 0.86
+	ci.draw_rect(Rect2(Vector2(bx, 0), Vector2(ps.x * 0.035, ps.y)), Color(0.1, 0.09, 0.085, a))
+	ci.draw_line(Vector2(bx + 2.0, 0), Vector2(bx + 2.0, ps.y), Color(1, 1, 1, 0.08 * a), 1.0)
 
 func _draw_contents(ci: CanvasItem, page: Dictionary, ps: Vector2, m: Dictionary, mod: Color, origin: Vector2) -> void:
 	var pad: float = m.pad
@@ -462,7 +513,7 @@ func _draw_entry(ci: CanvasItem, page: Dictionary, ps: Vector2, m: Dictionary, m
 		_stroke(ci, Vector2(pad, pad + m.hfs * 1.35), tw, Color(INK, 0.6 * mod.a), page.title.length())
 	if not page.diagram.is_empty():
 		var box := Rect2(Vector2(pad, pad + m.hfs * 2.1), Vector2(ps.x - pad * 2.0, m.diag_h))
-		ci.draw_rect(box, Color(INK_SOFT, 0.45 * mod.a), false, 1.0)
+		Diagram.hand_rect(ci, box, Color(INK_SOFT, 0.45 * mod.a), page.title.length(), 1.2)
 		_draw_diagram(ci, page.diagram, box, mod)
 	var y: float = page.top + m.bfs
 	for line in page.lines:
@@ -472,31 +523,15 @@ func _draw_entry(ci: CanvasItem, page: Dictionary, ps: Vector2, m: Dictionary, m
 		y += m.lh
 
 func _draw_diagram(ci: CanvasItem, shapes: Array, box: Rect2, mod: Color) -> void:
-	var col := Color(INK, 0.85 * mod.a)
-	var lfs := int(box.size.x * 0.05)
+	var expanded: Array = []
 	for sh in shapes:
-		if not (sh is Dictionary):
-			continue
-		var p0 := box.position + RunSnapshot.vec(sh.get("pos", sh.get("from"))) * box.size
-		match str(sh.get("shape", "")):
-			"rect":
-				var r := Rect2(p0, RunSnapshot.vec(sh.get("size")) * box.size)
-				if sh.get("fill", false):
-					ci.draw_rect(r, Color(INK, 0.18 * mod.a))
-				ci.draw_rect(r, col, false, 2.0)
-			"circle":
-				ci.draw_arc(p0, float(sh.get("r", 0.1)) * box.size.x, 0.0, TAU, 40, col, 2.0, true)
-			"line", "arrow":
-				var b := box.position + RunSnapshot.vec(sh.get("to")) * box.size
-				ci.draw_line(p0, b, col, 2.0, true)
-				if sh.shape == "arrow":
-					var d := (b - p0).normalized() * 9.0
-					ci.draw_line(b, b - d.rotated(0.5), col, 2.0, true)
-					ci.draw_line(b, b - d.rotated(-0.5), col, 2.0, true)
-			"label":
-				var t := InputSupport.expand(str(sh.get("text", "")))
-				var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, lfs).x
-				ci.draw_string(_font, p0 - Vector2(w * 0.5, 0.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, lfs, col)
+		if sh is Dictionary and str(sh.get("shape", "")) == "label":
+			var d: Dictionary = sh.duplicate()
+			d["text"] = InputSupport.expand(str(sh.get("text", "")))
+			expanded.append(d)
+		else:
+			expanded.append(sh)
+	Diagram.draw(ci, expanded, box.grow(-6.0), Color(INK, 0.85 * mod.a), _font)
 
 func _draw_nav(spine: Vector2, ps: Vector2, mod: Color) -> void:
 	var count := _pages.size() / 2
