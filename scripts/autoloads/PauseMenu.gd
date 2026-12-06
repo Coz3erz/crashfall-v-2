@@ -8,6 +8,7 @@ var opened := false
 var _quitting := false
 var _fullscreen_down := false
 var _quit_button: Button
+var _book: Control
 
 func _ready() -> void:
 	layer = 150
@@ -35,7 +36,7 @@ func _ready() -> void:
 	title.add_theme_font_override("font", GameFont.get_font())
 	title.add_theme_font_size_override("font_size", 24)
 	box.add_child(title)
-	for item in [["RESUME", resume], ["OPTIONS", open_options], ["SAVE & QUIT", quit_to_menu]]:
+	for item in [["RESUME", resume], ["OPTIONS", open_options], ["ENCYCLOPEDIA", open_book], ["SAVE & QUIT", quit_to_menu]]:
 		var button := Button.new()
 		button.text = item[0]
 		button.custom_minimum_size = Vector2(300, 50)
@@ -50,7 +51,9 @@ func _ready() -> void:
 func _input(event: InputEvent) -> void:
 	if event.is_action_pressed("pause_game") and not event.is_echo():
 		if opened:
-			if is_instance_valid(options):
+			if is_instance_valid(_book):
+				_book.close()
+			elif is_instance_valid(options):
 				options._exit_action()
 			else:
 				resume()
@@ -104,12 +107,27 @@ func pause_game() -> void:
 	panel.get_child(0).get_child(1).grab_focus()
 
 func resume() -> void:
+	if is_instance_valid(_book):
+		_book.queue_free()
+	_book = null
 	if is_instance_valid(options):
 		options.queue_free()
 	options = null
 	opened = false
 	menu.hide()
 	get_tree().paused = false
+
+func open_book() -> void:
+	if not opened or is_instance_valid(_book) or is_instance_valid(options):
+		return
+	menu.hide()
+	_book = Encyclopedia.new()
+	_book.closed.connect(func() -> void:
+		_book = null
+		if opened and not _quitting:
+			menu.show()
+			panel.get_child(0).get_child(1).grab_focus())
+	add_child(_book)
 
 func open_options() -> void:
 	if not opened or is_instance_valid(options):
@@ -136,7 +154,13 @@ func quit_to_menu() -> void:
 	if _quitting:
 		return
 	_quitting = true
-	SaveManager.flush_checkpoint()   # before hazards/phase are torn down
+	var scene := get_tree().current_scene
+	if scene != null and scene.has_method("cancel_tutorial"):
+		scene.cancel_tutorial()          # tutorial: stop waits, release touch holds; never checkpoint
+	else:
+		SaveManager.flush_checkpoint()   # before hazards/phase are torn down
+	if is_instance_valid(_book):
+		_book.queue_free()
 	resume()
 	Dialogue.hide_dialogue()
 	Hazards.clear()

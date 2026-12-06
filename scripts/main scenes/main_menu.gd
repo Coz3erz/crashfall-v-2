@@ -68,6 +68,7 @@ var _hover: Array[float] = []               ## per-item eased highlight 0..1
 var _t := 0.0
 var _busy := false
 var _in_options := false
+var _book: Encyclopedia
 var _options: Control
 var _planet: ColorRect
 var _stars: Array[Vector3] = []            ## x, y (0..1), size
@@ -124,6 +125,7 @@ func _build_items() -> void:
 		_items.append({"label": "Continue", "act": "continue", "note": "Day %d" % _snap.day})
 	_items.append({"label": "New Game", "act": "new"})
 	_items.append({"label": "How to Play", "act": "how"})
+	_items.append({"label": "Encyclopedia", "act": "book"})
 	_items.append({"label": "Options", "act": "options"})
 	if not OS.has_feature("web"):
 		_items.append({"label": "Quit", "act": "quit"})
@@ -246,7 +248,7 @@ func _draw_confirm(vs: Vector2, fs: int) -> void:
 
 # ------------------------------------------------------------------ input
 func _input(event: InputEvent) -> void:
-	if _busy or _in_options or not GameAudio._web_audio_unlocked:
+	if _busy or _in_options or is_instance_valid(_book) or not GameAudio._web_audio_unlocked:
 		return
 	event = InputSupport.menu_event(event)
 	if _confirm:
@@ -323,12 +325,24 @@ func _activate() -> void:
 			else:
 				_new_game()
 		"how":
-			SaveManager.enter_sandbox()   # the tutorial never touches the run slot
-			_start(tutorial_scene)
+			_replay_tutorial()
+		"book":
+			_book = Encyclopedia.new()
+			add_child(_book)
 		"options":
 			_open_options()
 		"quit":
 			get_tree().quit()
+
+## How to Play replay: sandboxed, returns to this menu, never restarts or writes the saved run.
+func _replay_tutorial() -> void:
+	if _busy:
+		return
+	_busy = true
+	SaveManager.enter_sandbox()
+	SaveManager.tutorial_return = "menu"
+	GameAudio.set_menu_music(false)
+	Transition.change_scene(tutorial_scene)
 
 func _new_game() -> void:
 	if _busy:

@@ -21,6 +21,7 @@ var armed := false                ## a real run (New Game / Continue / first-run
 var last_valid_snapshot: RunSnapshot = null
 var last_status := ""
 var pending_resume: RunSnapshot = null   ## handed from the menu to game.gd
+var tutorial_return := "game"            ## "game" = story entry (crash choice), "menu" = How to Play replay
 
 var _world: Node = null
 var _since_request := 0.0
@@ -197,6 +198,7 @@ func save_day_start(loadout: Dictionary = {}, day := -1) -> void:
 
 func begin_new_run() -> void:
 	clear_slot()
+	tutorial_return = "game"
 	armed = true
 	suspended = false
 	pending_resume = null
