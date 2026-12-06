@@ -1,43 +1,102 @@
 extends Control
 class_name Encyclopedia
-## A small field guide drawn entirely in code: a leather cover that swings open,
-## paper pages, and page turns. Add entries to ENTRIES; each entry is one page.
+## Crashfall field guide, drawn in code. One real sheet turns at a time: it is rendered
+## to a texture and drawn as perspective strips hinged at the spine, so it lifts toward
+## you, bends, and lands on the other side. The cover opens the same way (stiff board).
 ##
-##   {"title": "Reactor", "text": "Plain words about it...", "diagram": [
-##       {"shape": "rect",   "pos": [0.10, 0.25], "size": [0.30, 0.40]},
-##       {"shape": "circle", "pos": [0.75, 0.45], "r": 0.12},
-##       {"shape": "arrow",  "from": [0.42, 0.45], "to": [0.60, 0.45]},
-##       {"shape": "line",   "from": [0.10, 0.85], "to": [0.90, 0.85]},
-##       {"shape": "label",  "pos": [0.75, 0.75], "text": "Panel"}]}
-##
-## Diagram coordinates are 0..1 inside the diagram box at the top of the page.
+## Entries auto-flow across pages. Diagram coordinates are 0..1 inside the diagram box:
+##   rect {pos,size,fill?}  circle {pos,r}  line/arrow {from,to}  label {pos,text}
 
 signal closed
 
-const ENTRIES: Array = []   # intentionally empty for now
+const ENTRIES: Array = [
+	{"title": "Your Goal", "text": "Rescue lands at the end of day 7. Until then, keep yourself alive.\n\nEach day has three parts. In the morning you send a supply request. The rover drops it outside, you build and wire everything, then you hold the base until sunrise (about 3 minutes and 20 seconds).\n\nThree bars matter: AIR, WARMTH and HEALTH. If air or warmth reaches zero, health starts falling. If health reaches zero, the day starts over.",
+		"diagram": [{"shape": "rect", "pos": [0.04, 0.3], "size": [0.24, 0.32]}, {"shape": "label", "pos": [0.16, 0.85], "text": "Order"},
+			{"shape": "arrow", "from": [0.3, 0.46], "to": [0.38, 0.46]},
+			{"shape": "rect", "pos": [0.4, 0.3], "size": [0.24, 0.32]}, {"shape": "label", "pos": [0.52, 0.85], "text": "Build"},
+			{"shape": "arrow", "from": [0.66, 0.46], "to": [0.74, 0.46]},
+			{"shape": "rect", "pos": [0.76, 0.3], "size": [0.2, 0.32], "fill": true}, {"shape": "label", "pos": [0.86, 0.85], "text": "Survive"}]},
+	{"title": "Controls", "text": "Move: {move}\nGrab, plug, drop, fix: {interact}\nBuild mode: {build_mode}\nNext machine in build mode: {cycle_module}\nRotate a socket: {rotate_port}\nMed kit: {use_medkit}\nPause and Encyclopedia: {pause_game}\n\nHold {interact} next to a broken machine to repair it.\n\nTab or RB skips the rover drop-off."},
+	{"title": "Supply Requests", "text": "Every morning you pick what the rover brings. Everything has a weight, and the rover has a limit: 2400 kg on day 1, then 600 kg more each day up to 4800 kg on day 5.\n\nWeights: Solar Panel 350, Oxygen Maker 900, Space Heater 700, Shield 600, Comms Dish 450, Med Kit 150.\n\nLimits per request: 2 Solar Panels, 5 Med Kits.\n\nThe base is rebuilt from scratch each morning, so order what you need every day.\n\nIf you die, gear you were still carrying comes back free for the retry. Spent med kits don't.",
+		"diagram": [{"shape": "rect", "pos": [0.05, 0.35], "size": [0.9, 0.25]}, {"shape": "rect", "pos": [0.05, 0.35], "size": [0.58, 0.25], "fill": true},
+			{"shape": "label", "pos": [0.34, 0.85], "text": "Used"}, {"shape": "label", "pos": [0.8, 0.85], "text": "Left"}]},
+	{"title": "Building", "text": "Press {build_mode}, aim, and press {interact} to place a machine. You can't build too close to the reactor or in front of the exit.\n\nA placed machine is only a blueprint. Stand inside its ring and it builds itself. Walk out and the work pauses.\n\nBuild times: Solar Panel 6 s, Oxygen Maker and Space Heater 7 s, Shield and Comms Dish 10 s.",
+		"diagram": [{"shape": "circle", "pos": [0.5, 0.5], "r": 0.2}, {"shape": "rect", "pos": [0.42, 0.34], "size": [0.16, 0.32], "fill": true},
+			{"shape": "label", "pos": [0.5, 0.97], "text": "Stay in the ring"}]},
+	{"title": "Cables", "text": "Every power output has one cable. Walk up to it and press {interact} to grab it, carry it to a socket and press {interact} again.\n\nCables stretch as far as you like, but you slow down the farther you pull.\n\nThe reactor's input only takes Solar Panel cables, and as many as you have. Every other socket holds one cable.\n\nThe reactor has 3 outputs, so it can run at most 3 machines.\n\nIn build mode you can click a socket to rotate it to another side.",
+		"diagram": [{"shape": "rect", "pos": [0.04, 0.3], "size": [0.22, 0.34]}, {"shape": "label", "pos": [0.15, 0.88], "text": "Panel"},
+			{"shape": "arrow", "from": [0.28, 0.47], "to": [0.38, 0.47]},
+			{"shape": "circle", "pos": [0.5, 0.47], "r": 0.1}, {"shape": "label", "pos": [0.5, 0.88], "text": "Reactor"},
+			{"shape": "arrow", "from": [0.62, 0.47], "to": [0.72, 0.47]},
+			{"shape": "rect", "pos": [0.74, 0.3], "size": [0.22, 0.34]}, {"shape": "label", "pos": [0.85, 0.88], "text": "Machine"}]},
+	{"title": "The Reactor", "text": "The reactor makes no power by itself. It collects it from Solar Panels and shares it.\n\n1 panel: 50 kW\n2 panels: 100 kW\nEach extra panel doubles the output.\n\nMachines on the reactor get power one at a time until it runs out. A machine that doesn't fit stays off.\n\nThe reactor has an energy bar that drains faster the more power you use. When it's empty, everything on the reactor shuts down.\n\nThe reactor never breaks down.",
+		"diagram": [{"shape": "rect", "pos": [0.05, 0.12], "size": [0.2, 0.3]}, {"shape": "rect", "pos": [0.05, 0.56], "size": [0.2, 0.3]},
+			{"shape": "arrow", "from": [0.27, 0.27], "to": [0.47, 0.44]}, {"shape": "arrow", "from": [0.27, 0.71], "to": [0.47, 0.54]},
+			{"shape": "circle", "pos": [0.62, 0.49], "r": 0.13}, {"shape": "label", "pos": [0.62, 0.57], "text": "100"},
+			{"shape": "label", "pos": [0.88, 0.57], "text": "kW"}]},
+	{"title": "Solar Panels", "text": "Panels work in two ways.\n\nPANEL TO REACTOR\nAdds to the reactor and doubles its output. This is how you power several machines.\n\nPANEL STRAIGHT TO A MACHINE\nThat machine runs off the panel alone. It uses no reactor power and it can never break down. The catch: the panel now feeds only that one machine.\n\nPanels never break and are never hurt by flares. A dust storm halves their output, but a direct link still carries 25 kW, enough for any one machine.\n\nGood trick: plug the Oxygen Maker straight into a panel so your air can't fail.",
+		"diagram": [{"shape": "rect", "pos": [0.04, 0.32], "size": [0.24, 0.34]}, {"shape": "label", "pos": [0.16, 0.9], "text": "Panel"},
+			{"shape": "arrow", "from": [0.3, 0.4], "to": [0.58, 0.18]}, {"shape": "circle", "pos": [0.72, 0.18], "r": 0.09}, {"shape": "label", "pos": [0.72, 0.42], "text": "x2"},
+			{"shape": "arrow", "from": [0.3, 0.58], "to": [0.58, 0.78]}, {"shape": "rect", "pos": [0.6, 0.64], "size": [0.22, 0.28], "fill": true}, {"shape": "label", "pos": [0.9, 0.84], "text": "safe"}]},
+	{"title": "Power Budget", "text": "What each machine uses:\n\nOxygen Maker: 20 kW\nSpace Heater: 20 kW\nShield: 25 kW\nComms Dish: 15 kW\n\nOne panel (50 kW) runs the Oxygen Maker and the heater with 10 kW to spare.\n\nTwo panels (100 kW) run everything at once.\n\nA dust storm halves reactor output, so 100 kW becomes 50 until it passes.",
+		"diagram": [{"shape": "rect", "pos": [0.08, 0.5], "size": [0.14, 0.4], "fill": true}, {"shape": "label", "pos": [0.15, 0.4], "text": "O2"},
+			{"shape": "rect", "pos": [0.3, 0.5], "size": [0.14, 0.4], "fill": true}, {"shape": "label", "pos": [0.37, 0.4], "text": "Heat"},
+			{"shape": "rect", "pos": [0.52, 0.4], "size": [0.14, 0.5], "fill": true}, {"shape": "label", "pos": [0.59, 0.3], "text": "Shld"},
+			{"shape": "rect", "pos": [0.74, 0.6], "size": [0.14, 0.3], "fill": true}, {"shape": "label", "pos": [0.81, 0.5], "text": "Com"},
+			{"shape": "line", "from": [0.04, 0.9], "to": [0.96, 0.9]}]},
+	{"title": "Air and Warmth", "text": "A powered Oxygen Maker refills AIR. A powered Space Heater refills WARMTH.\n\nBefore you build your first one, its bar drains slowly. Once it's built, it drains three times faster whenever it isn't running.\n\nOn day 1, air lasts about 16 seconds with no working Oxygen Maker. Both bars drain 20% faster each day.\n\nIf either bar hits zero, health drains. Health never comes back by itself. A Med Kit restores 45 health ({use_medkit}).",
+		"diagram": [{"shape": "rect", "pos": [0.04, 0.12], "size": [0.3, 0.3]}, {"shape": "arrow", "from": [0.36, 0.27], "to": [0.6, 0.27]}, {"shape": "label", "pos": [0.8, 0.32], "text": "Air"},
+			{"shape": "rect", "pos": [0.04, 0.58], "size": [0.3, 0.3]}, {"shape": "arrow", "from": [0.36, 0.73], "to": [0.6, 0.73]}, {"shape": "label", "pos": [0.8, 0.78], "text": "Warmth"}]},
+	{"title": "Breakdowns", "text": "Every few seconds, running machines have a chance to break.\n\nDay 1: a check every 18 s, 18% chance.\nDay 7: a check every 5 s, 60% chance, up to 3 machines at once.\n\nThe Oxygen Maker breaks a bit more often than the rest.\n\nTo repair, stand close and hold {interact}. Oxygen Maker and heater take 2 s, others 4 s. Let go and progress slowly drains.\n\nNever breaks: the reactor, solar panels, and anything plugged straight into a panel.",
+		"diagram": [{"shape": "rect", "pos": [0.32, 0.18], "size": [0.36, 0.56]}, {"shape": "line", "from": [0.38, 0.26], "to": [0.62, 0.66]}, {"shape": "line", "from": [0.62, 0.26], "to": [0.38, 0.66]},
+			{"shape": "label", "pos": [0.5, 0.95], "text": "Hold to fix"}]},
+	{"title": "Dust Storms", "text": "Storms are the most common hazard. When one hits:\n\nEvery cable comes loose, even direct solar links and the one in your hand.\nYou take 25 damage.\nSolar output is halved for 20 seconds.\n\nCables stay loose after the storm ends, so plug everything back in fast. Do air first.\n\nHazards come about every 100 s on day 1, and as often as every 35 s later on.",
+		"diagram": [{"shape": "line", "from": [0.05, 0.2], "to": [0.45, 0.32]}, {"shape": "line", "from": [0.1, 0.5], "to": [0.55, 0.62]}, {"shape": "line", "from": [0.05, 0.8], "to": [0.4, 0.9]},
+			{"shape": "rect", "pos": [0.62, 0.3], "size": [0.3, 0.4]}, {"shape": "line", "from": [0.62, 0.5], "to": [0.52, 0.72]}]},
+	{"title": "Solar Flares", "text": "A flare does 15 damage and breaks every running machine that can break.\n\nThree defences:\n\nSHIELD: if it's powered when the flare hits, you take no damage and nothing breaks. It costs 25 kW the whole time.\n\nCOMMS DISH: while powered, it warns you 8 seconds before a flare.\n\nUNPLUG: machines with no power can't be hurt. Use the warning to pull their cables.\n\nMachines plugged straight into a panel are already safe.",
+		"diagram": [{"shape": "circle", "pos": [0.2, 0.5], "r": 0.11}, {"shape": "line", "from": [0.36, 0.3], "to": [0.6, 0.3]}, {"shape": "line", "from": [0.36, 0.5], "to": [0.6, 0.5]}, {"shape": "line", "from": [0.36, 0.7], "to": [0.6, 0.7]},
+			{"shape": "line", "from": [0.66, 0.15], "to": [0.66, 0.85]}, {"shape": "label", "pos": [0.84, 0.55], "text": "Shield"}]},
+	{"title": "Field Notes", "text": "Order 2 panels whenever you can. Doubling is the best deal in the game.\n\nPlug the Oxygen Maker straight into a panel. Air can't fail that way.\n\nBuild the heater next to the reactor so storm reconnects are short.\n\nOn tight weight days, a Comms Dish plus quick unplugging is cheaper than a Shield.\n\nAlways carry a med kit or two. They weigh almost nothing."},
+]
 
 const PAPER := Color(0.93, 0.88, 0.78)
-const PAPER_EDGE := Color(0.78, 0.71, 0.58)
+const PAPER_EDGE := Color(0.72, 0.64, 0.5)
 const INK := Color(0.22, 0.16, 0.12)
 const INK_SOFT := Color(0.45, 0.38, 0.32)
 const LEATHER := Color(0.34, 0.11, 0.08)
 const GOLD := Color(0.86, 0.68, 0.36)
-const FLIP_TIME := 0.55
-const OPEN_TIME := 0.8
+const FLIP_TIME := 0.7
+const OPEN_TIME := 1.0
+const OPEN_DELAY := 0.35
+const STRIPS := 18
+const CURL := 0.55          ## how far the free edge lags the spine (paper). Cover uses 0.
+const CAM_DIST := 4.0       ## camera distance in page widths; lower = stronger perspective
+const OVERSAMPLE := 1.5
 
 static var _rustle_wav: AudioStreamWAV
 
-var _pages: Array = []            # page dicts; index 0 is the contents page
-var _spread := 0                  # left page = _spread * 2
-var _target := 0                  # spread being turned to
-var _flip := 0.0                  # 0..1 progress of the current turn (0 = idle)
-var _open := 0.0                  # cover: 0 closed .. 1 open
+var _pages: Array = []      # faces: 0 = inside of the cover, then contents, then entries
+var _page_size := Vector2.ZERO
+var _spread := 0
+var _target := 0
+var _flip := 0.0            # 0 idle, else 0..1
+var _warm := 0              # frames to wait for offscreen pages to render
+var _open_t := -OPEN_DELAY / OPEN_TIME
 var _closing := false
 var _appear := 0.0
 var _font: Font
 var _title_font: Font
 var _rustle: AudioStreamPlayer
-var _hits: Array = []             # [Rect2, action:String, arg:int]
+var _hits: Array = []
+var _views: Array[SubViewport] = []
+
+class PageCanvas extends Control:
+	var book: Encyclopedia
+	var face := -99
+	var side := 0
+	func _draw() -> void:
+		if book != null and face != -99:
+			book._draw_face(self, face, size, side, Color.WHITE, Vector2.INF)
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -47,11 +106,17 @@ func _ready() -> void:
 	_title_font = load("res://resources/fonts/Cynatar.otf")
 	if _title_font == null:
 		_title_font = _font
-	_pages.append({"kind": "contents"})
-	for e in ENTRIES:
-		_pages.append({"kind": "entry", "data": e})
-	if _pages.size() % 2 == 1:
-		_pages.append({"kind": "blank"})
+	for i in 2:
+		var vp := SubViewport.new()
+		vp.transparent_bg = true
+		vp.disable_3d = true
+		vp.gui_disable_input = true
+		vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		var pc := PageCanvas.new()
+		pc.book = self
+		vp.add_child(pc)
+		add_child(vp)
+		_views.append(vp)
 	if _rustle_wav == null:
 		_rustle_wav = _make_rustle()
 	_rustle = AudioStreamPlayer.new()
@@ -59,244 +124,381 @@ func _ready() -> void:
 	_rustle.stream = _rustle_wav
 	_rustle.volume_db = -10.0
 	add_child(_rustle)
-	_rustle.play()
 
 func close() -> void:
 	if _closing:
 		return
 	_closing = true
-	_rustle.pitch_scale = 0.85
-	_rustle.play()
+	if _spread == 0 and _flip == 0.0 and _open_t > 0.0:
+		_rustle.pitch_scale = 0.8
+		_rustle.play()
+
+# ------------------------------------------------------------------ pagination
+func _metrics(ps: Vector2) -> Dictionary:
+	var bfs := int(ps.x * 0.04)
+	return {"pad": ps.x * 0.11, "hfs": int(ps.x * 0.062), "bfs": bfs, "lh": _font.get_height(bfs) * 1.2,
+		"diag_h": ps.y * 0.3, "bottom": ps.y - ps.x * 0.11 * 0.95}
+
+func _wrap(text: String, max_w: float, fs: int) -> Array:
+	var out: Array = []
+	for para in text.split("\n"):
+		if para.strip_edges() == "":
+			out.append("")
+			continue
+		var cur := ""
+		for w in para.split(" ", false):
+			var test := cur + (" " if cur != "" else "") + w
+			if cur != "" and _font.get_string_size(test, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > max_w:
+				out.append(cur)
+				cur = w
+			else:
+				cur = test
+		out.append(cur)
+	return out
+
+func _build_pages(ps: Vector2) -> void:
+	_page_size = ps
+	var m := _metrics(ps)
+	var width: float = ps.x - m.pad * 2.0
+	var body: Array = []
+	var first_body := []
+	for e in ENTRIES:
+		first_body.append(body.size())
+		var lines := _wrap(InputSupport.expand(str(e.get("text", ""))), width, m.bfs)
+		var diagram: Array = e.get("diagram", [])
+		var first := true
+		while first or not lines.is_empty():
+			var top: float = m.pad + (m.hfs * 2.1 if first else m.bfs * 2.2)
+			if first and not diagram.is_empty():
+				top += m.diag_h + m.pad * 0.45
+			var cap := maxi(1, int((m.bottom - top) / m.lh))
+			var rem := lines.size() - cap
+			if rem > 0 and rem < 3:
+				cap = maxi(1, cap - (3 - rem))   # never strand 1-2 lines on their own page
+			while not lines.is_empty() and lines[0] == "":
+				lines.pop_front()   # no blank line at the top of a page
+			var chunk := lines.slice(0, cap)
+			lines = lines.slice(cap)
+			body.append({"kind": "entry", "title": str(e.get("title", "")), "cont": not first,
+				"diagram": diagram if first else [], "lines": chunk, "top": top})
+			first = false
+	var per_contents := maxi(1, int((ps.y - m.pad * 2.0 - m.hfs * 2.6) / (m.bfs * 1.75)))
+	var n_contents := maxi(1, ceili(float(ENTRIES.size()) / per_contents))
+	_pages = [{"kind": "endpaper"}]
+	for c in n_contents:
+		var items: Array = []
+		for i in range(c * per_contents, mini((c + 1) * per_contents, ENTRIES.size())):
+			items.append([str(ENTRIES[i].title), 1 + n_contents + int(first_body[i])])
+		_pages.append({"kind": "contents", "items": items, "first": c == 0})
+	_pages.append_array(body)
+	if _pages.size() % 2 == 1:
+		_pages.append({"kind": "blank"})
+	_spread = clampi(_spread, 0, _pages.size() / 2 - 1)
+	_target = _spread
+	for vp in _views:
+		(vp.get_child(0) as PageCanvas).face = -99   # force re-render
 
 # ------------------------------------------------------------------ animation
 func _process(delta: float) -> void:
-	_appear = move_toward(_appear, 0.0 if (_closing and _open <= 0.0) else 1.0, delta * 4.0)
+	var ps := _calc_page_size()
+	if ps.x < 60.0:
+		return
+	if ps.distance_to(_page_size) > 1.0 and _flip == 0.0:
+		_build_pages(ps)
 	if _closing:
-		if _flip > 0.0:
-			_flip = 0.0
-			_spread = _target
-		_open = move_toward(_open, 0.0, delta / OPEN_TIME)
-		if _open <= 0.0 and _appear <= 0.0:
-			closed.emit()
-			queue_free()
+		var cover_closes := _spread == 0 and _flip == 0.0 and _open_t > 0.0
+		if cover_closes:
+			_open_t = maxf(0.0, _open_t - delta / OPEN_TIME)
+		if not cover_closes or _open_t <= 0.0:
+			_appear = maxf(0.0, _appear - delta * 4.0)
+			if _appear <= 0.0:
+				closed.emit()
+				queue_free()
+				return
 	else:
-		_open = move_toward(_open, 1.0, delta / OPEN_TIME)
-		if _target != _spread:
-			_flip += delta / FLIP_TIME
-			if _flip >= 1.0:
-				_flip = 0.0
-				_spread = _target
+		_appear = minf(1.0, _appear + delta * 4.0)
+		if _open_t < 1.0:
+			_view_tex(0, -1, 1, ps)
+			_view_tex(1, 0, 0, ps)
+			var was := _open_t
+			_open_t = minf(1.0, _open_t + delta / OPEN_TIME)
+			if was <= 0.0 and _open_t > 0.0:
+				_rustle.pitch_scale = 0.75   # heavier board
+				_rustle.play()
+		elif _target != _spread:
+			if _warm > 0:
+				_warm -= 1
+			else:
+				_flip += delta / FLIP_TIME
+				if _flip >= 1.0:
+					_flip = 0.0
+					_spread = _target
 	queue_redraw()
 
 func _turn_to(spread: int) -> void:
 	spread = clampi(spread, 0, _pages.size() / 2 - 1)
-	if spread == _spread or _flip > 0.0 or _open < 1.0 or _closing:
+	if spread == _spread or _flip > 0.0 or _target != _spread or _open_t < 1.0 or _closing:
 		return
 	_target = spread
-	_flip = 0.001
-	_rustle.pitch_scale = randf_range(0.9, 1.15)
+	var fwd := spread > _spread
+	var s: int = _spread if fwd else spread
+	var t: int = spread if fwd else _spread
+	_view_tex(0, s * 2 + 1, 1, _page_size)
+	_view_tex(1, t * 2, 0, _page_size)
+	_warm = 2
+	_rustle.pitch_scale = randf_range(0.95, 1.15)
 	_rustle.play()
 
-static func _ease(x: float) -> float:
+static func _smooth(x: float) -> float:
+	x = clampf(x, 0.0, 1.0)
 	return x * x * (3.0 - 2.0 * x)
 
-# ------------------------------------------------------------------ geometry
-func _page_size() -> Vector2:
-	var vs := size
-	var w := minf(vs.x * 0.4, vs.y * 0.78 / 1.32)
-	return Vector2(w, w * 1.32)
+static func _ease_io(x: float) -> float:
+	x = clampf(x, 0.0, 1.0)
+	return 4.0 * x * x * x if x < 0.5 else 1.0 - pow(-2.0 * x + 2.0, 3.0) * 0.5
+
+func _calc_page_size() -> Vector2:
+	var w := minf(size.x * 0.4, size.y * 0.78 / 1.32)
+	return Vector2(w, w * 1.32).floor()
 
 # ------------------------------------------------------------------ drawing
 func _draw() -> void:
+	var ps := _page_size
+	if ps.x < 60.0 or _pages.is_empty():
+		return
 	var vs := size
-	var ps := _page_size()
-	var a := _ease(_appear)
-	draw_rect(Rect2(Vector2.ZERO, vs), Color(0.0, 0.0, 0.01, 0.72 * a))
-	var o := _ease(_open)
-	# Closed, the book is just the cover, centered; opening slides it so the spine is centered.
-	var spine := Vector2(vs.x * 0.5 - ps.x * 0.5 * (1.0 - o), (vs.y - ps.y) * 0.5 + (1.0 - a) * 30.0)
-	_hits.clear()
+	var a := _smooth(_appear)
 	var mod := Color(1, 1, 1, a)
-	draw_set_transform(Vector2.ZERO)
-	# back cover under everything
-	var back_w := ps.x + ps.x * o
-	draw_rect(Rect2(spine + Vector2(-ps.x * o - 6.0, -6.0), Vector2(back_w + 12.0, ps.y + 12.0)), LEATHER.darkened(0.25) * mod)
-	if _open < 1.0 or _closing:
-		# cover swinging open/closed over the first spread
+	_hits.clear()
+	draw_rect(Rect2(Vector2.ZERO, vs), Color(0.0, 0.0, 0.01, 0.72 * a))
+	var o := _ease_io(_open_t)
+	# Closed, the cover sits centered; it slides left as it opens so the spine ends up centered.
+	var spine := Vector2(roundf(vs.x * 0.5 - ps.x * 0.5 * (1.0 - o)), roundf((vs.y - ps.y) * 0.5 + (1.0 - a) * 24.0))
+	var open_full := _open_t >= 1.0
+	# shadow on the table + boards + page block thickness
+	var left_w := ps.x if open_full or _flip > 0.0 else 0.0
+	draw_rect(Rect2(spine + Vector2(-left_w + 10.0, 14.0), Vector2(ps.x + left_w + 4.0, ps.y + 4.0)), Color(0, 0, 0, 0.35 * a))
+	draw_rect(Rect2(spine + Vector2(-left_w - 6.0, -6.0), Vector2(ps.x + left_w + 12.0, ps.y + 12.0)), LEATHER.darkened(0.3) * mod)
+	for i in 3:
+		var d := 3.0 - i
+		draw_rect(Rect2(spine + Vector2(-left_w - d, d), Vector2(ps.x + left_w + d * 2.0, ps.y)), Color(PAPER_EDGE.darkened(0.1 * i), a))
+	if not open_full:
+		var ang := o * PI
 		_face_at(1, spine, ps, 1, mod)
-		_sheet(spine, ps, o * PI, -1, 0, mod)
-	elif _flip > 0.0:
-		var f := _ease(_flip)
-		var s := _spread
-		var t := _target
-		if t > s:
-			_face_at(s * 2, spine, ps, 0, mod)
-			_face_at(t * 2 + 1, spine, ps, 1, mod)
-			_sheet(spine, ps, f * PI, s * 2 + 1, t * 2, mod)
+		if ang <= 0.0005:
+			_face_at(-1, spine, ps, 1, mod)
 		else:
-			_face_at(t * 2, spine, ps, 0, mod)
-			_face_at(s * 2 + 1, spine, ps, 1, mod)
-			_sheet(spine, ps, (1.0 - f) * PI, t * 2 + 1, s * 2, mod)
+			_sheet(spine, ps, ang, -1, 0, mod, 1.0, 0.0)
+	elif _flip > 0.0 or _target != _spread:
+		var f := _ease_io(_flip)
+		var fwd := _target > _spread
+		var s: int = _spread if fwd else _target
+		var t: int = _target if fwd else _spread
+		_face_at(s * 2, spine, ps, 0, mod)
+		_face_at(t * 2 + 1, spine, ps, 1, mod)
+		_sheet(spine, ps, (f if fwd else 1.0 - f) * PI, s * 2 + 1, t * 2, mod, 1.0 if fwd else -1.0, CURL)
 	else:
 		_face_at(_spread * 2, spine, ps, 0, mod, true)
 		_face_at(_spread * 2 + 1, spine, ps, 1, mod, true)
 		_draw_nav(spine, ps, mod)
-	draw_set_transform(Vector2.ZERO)
-	# close hint, bottom right (same corner as the version tag)
 	var txt := "Close  " + ({"gamepad": "B", "touch": ""}.get(InputSupport.device_kind, "Esc") as String)
 	var fs := 18
 	var tw := _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	var cp := Vector2(vs.x - tw - 28.0, vs.y - 52.0)   # clear of the v2.0 tag
+	var cp := Vector2(vs.x - tw - 28.0, vs.y - 52.0)
 	draw_string(_font, cp, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.93, 0.9, 0.86, 0.75 * a))
 	_hits.append([Rect2(cp + Vector2(-14, -fs - 10), Vector2(tw + 28, fs + 24)), "close", 0])
 
 ## A page lying flat on side 0 (left) or 1 (right).
 func _face_at(face: int, spine: Vector2, ps: Vector2, side: int, mod: Color, interactive := false) -> void:
-	if face < 0 or face >= _pages.size():
+	if face < -1 or face >= _pages.size():
 		return
 	var origin := spine + Vector2(-ps.x if side == 0 else 0.0, 0.0)
 	draw_set_transform(origin)
-	_draw_face(face, ps, side, mod, origin if interactive else Vector2.INF)
+	_draw_face(self, face, ps, side, mod, origin if interactive else Vector2.INF)
+	draw_set_transform(Vector2.ZERO)
 
-## The turning sheet: front face while angle < 90 deg (right side), back face after (left side).
-func _sheet(spine: Vector2, ps: Vector2, angle: float, front: int, back: int, mod: Color) -> void:
-	var c := cos(angle)
-	# soft shadow the sheet casts on the page beneath it
-	var sh := (1.0 - absf(c)) * 0.35
-	if c >= 0.0:
-		draw_set_transform(spine)
-		draw_rect(Rect2(Vector2(ps.x * c, 0), Vector2(ps.x * (1.0 - c) * 0.5, ps.y)), Color(0, 0, 0, sh * mod.a))
-		draw_set_transform(spine, 0.0, Vector2(maxf(c, 0.002), 1.0))
-		_draw_face(front, ps, 1, mod, Vector2.INF)
-		draw_rect(Rect2(Vector2.ZERO, ps), Color(0, 0, 0, (1.0 - c) * 0.16 * mod.a))
-	else:
-		var cc := -c
-		draw_set_transform(spine)
-		draw_rect(Rect2(Vector2(-ps.x * cc - ps.x * (1.0 - cc) * 0.5, 0), Vector2(ps.x * (1.0 - cc) * 0.5, ps.y)), Color(0, 0, 0, sh * mod.a))
-		draw_set_transform(spine - Vector2(ps.x * cc, 0), 0.0, Vector2(maxf(cc, 0.002), 1.0))
-		_draw_face(back, ps, 0, mod, Vector2.INF)
-		draw_rect(Rect2(Vector2.ZERO, ps), Color(0, 0, 0, (1.0 - cc) * 0.14 * mod.a))
+## Renders a face into an offscreen texture so the turning sheet can be drawn in perspective.
+func _view_tex(i: int, face: int, side: int, ps: Vector2) -> Texture2D:
+	var vp: SubViewport = _views[i]
+	var pc: PageCanvas = vp.get_child(0)
+	var px := Vector2i((ps * OVERSAMPLE).ceil())
+	if vp.size != px or pc.face != face or pc.side != side:
+		vp.size = px
+		vp.canvas_transform = Transform2D.IDENTITY.scaled(Vector2.ONE * OVERSAMPLE)
+		pc.size = ps
+		pc.face = face
+		pc.side = side
+		pc.queue_redraw()
+		vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	return vp.get_texture()
 
-## Draws one face in local page space (0,0)-(ps). face -1 = the front cover.
-func _draw_face(face: int, ps: Vector2, side: int, mod: Color, screen_origin: Vector2) -> void:
+## One physical sheet hinged at the spine. angle 0 = flat on the right, PI = flat on the left.
+## Each strip has real depth, so the lifted edge grows toward the camera; with curl the free
+## edge lags the spine and the paper bends. There is no point where the view "switches".
+func _sheet(spine: Vector2, ps: Vector2, angle: float, front: int, back: int, mod: Color, dir: float, curl: float) -> void:
+	var tf := _view_tex(0, front, 1, ps)
+	var tb := _view_tex(1, back, 0, ps)
+	var lift := sin(angle)
+	var cy := spine.y + ps.y * 0.5
+	var cam := ps.x * CAM_DIST
+	var xs := PackedFloat32Array([0.0])
+	var zs := PackedFloat32Array([0.0])
+	var ang := PackedFloat32Array([angle])
+	var x := 0.0
+	var z := 0.0
+	var du := 1.0 / STRIPS
+	for i in STRIPS:
+		var a := angle - dir * curl * lift * (i + 0.5) * du
+		x += cos(a) * du * ps.x
+		z += sin(a) * du * ps.x
+		xs.append(x)
+		zs.append(z)
+		ang.append(a)
+	# soft shadow the lifted sheet throws on the page below
+	var tip := xs[STRIPS]
+	var reach := clampf(absf(tip) + zs[STRIPS] * 0.35, 0.0, ps.x)
+	var sgn := 1.0 if tip >= 0.0 else -1.0
+	var sa := 0.3 * lift * mod.a
+	draw_polygon(PackedVector2Array([spine, spine + Vector2(sgn * reach, 0), spine + Vector2(sgn * reach, ps.y), spine + Vector2(0, ps.y)]),
+		PackedColorArray([Color(0, 0, 0, sa), Color(0, 0, 0, 0), Color(0, 0, 0, 0), Color(0, 0, 0, sa)]))
+	for i in STRIPS:
+		var s0 := cam / (cam - zs[i])
+		var s1 := cam / (cam - zs[i + 1])
+		var x0 := spine.x + xs[i] * s0
+		var x1 := spine.x + xs[i + 1] * s1
+		var h0 := ps.y * 0.5 * s0
+		var h1 := ps.y * 0.5 * s1
+		var pts := PackedVector2Array([Vector2(x0, cy - h0), Vector2(x1, cy - h1), Vector2(x1, cy + h1), Vector2(x0, cy + h0)])
+		var u0 := i * du
+		var u1 := u0 + du
+		var am := (ang[i] + ang[i + 1]) * 0.5
+		var lit := 0.8 + 0.2 * absf(cos(am))   # flat = full brightness, edge-on = dimmer
+		var col := Color(lit, lit * 0.99, lit * 0.97, mod.a)
+		var cols := PackedColorArray([col, col, col, col])
+		if x1 >= x0:
+			draw_primitive(pts, cols, PackedVector2Array([Vector2(u0, 0), Vector2(u1, 0), Vector2(u1, 1), Vector2(u0, 1)]), tf)
+		else:   # back face: its spine edge is the texture's right edge
+			draw_primitive(pts, cols, PackedVector2Array([Vector2(1.0 - u0, 0), Vector2(1.0 - u1, 0), Vector2(1.0 - u1, 1), Vector2(1.0 - u0, 1)]), tb)
+
+## Draws one face in local page space onto `ci`. face -1 = the front cover.
+func _draw_face(ci: CanvasItem, face: int, ps: Vector2, side: int, mod: Color, screen_origin: Vector2) -> void:
 	if face == -1:
-		_draw_cover(ps, mod)
+		_draw_cover(ci, ps, mod)
 		return
-	draw_rect(Rect2(Vector2.ZERO, ps), PAPER * mod)
-	# stacked page edges on the outer side and a gutter shadow by the spine
-	var outer := 0.0 if side == 0 else ps.x
-	for i in 3:
-		var x := outer + (2.0 + i * 2.0) * (1.0 if side == 0 else -1.0)
-		draw_line(Vector2(x, 4), Vector2(x, ps.y - 4), Color(PAPER_EDGE, 0.5 * mod.a), 1.0)
+	if face < 0 or face >= _pages.size():
+		return
+	var page: Dictionary = _pages[face]
+	if page.kind == "endpaper":
+		ci.draw_rect(Rect2(Vector2.ZERO, ps), LEATHER * mod)
+		ci.draw_rect(Rect2(Vector2(7, 7), ps - Vector2(14, 14)), PAPER.darkened(0.04) * mod)
+		_ornament(ci, ps * 0.5, mod)
+		return
+	ci.draw_rect(Rect2(Vector2.ZERO, ps), PAPER * mod)
 	var gx := ps.x if side == 0 else 0.0
 	for i in 6:
 		var w := 4.0 + i * 5.0
-		draw_rect(Rect2(Vector2(gx - (w if side == 0 else 0.0), 0), Vector2(w, ps.y)), Color(0.35, 0.25, 0.15, 0.035 * mod.a))
-	var page: Dictionary = _pages[face]
-	var pad := ps.x * 0.11
+		ci.draw_rect(Rect2(Vector2(gx - (w if side == 0 else 0.0), 0), Vector2(w, ps.y)), Color(0.35, 0.25, 0.15, 0.035 * mod.a))
+	var m := _metrics(ps)
 	match String(page.kind):
 		"contents":
-			_draw_contents(ps, pad, mod, screen_origin)
+			_draw_contents(ci, page, ps, m, mod, screen_origin)
 		"entry":
-			_draw_entry(page.data, ps, pad, mod)
+			_draw_entry(ci, page, ps, m, mod)
 		_:
-			_ornament(Vector2(ps.x * 0.5, ps.y * 0.5), mod)
-	if face > 0:
-		var n := str(face)
-		var nw := _font.get_string_size(n, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
-		draw_string(_font, Vector2(ps.x * 0.5 - nw * 0.5, ps.y - pad * 0.45), n, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, INK_SOFT * mod)
+			_ornament(ci, ps * 0.5, mod)
+	var n := str(face)
+	var nw := _font.get_string_size(n, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+	ci.draw_string(_font, Vector2(ps.x * 0.5 - nw * 0.5, ps.y - m.pad * 0.4), n, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, INK_SOFT * mod)
 
-func _draw_cover(ps: Vector2, mod: Color) -> void:
-	draw_rect(Rect2(Vector2.ZERO, ps), LEATHER * mod)
-	draw_rect(Rect2(Vector2.ZERO, Vector2(ps.x * 0.06, ps.y)), LEATHER.darkened(0.35) * mod)   # spine fold
-	for inset in [ps.x * 0.09, ps.x * 0.11]:
-		draw_rect(Rect2(Vector2(inset + ps.x * 0.03, inset), ps - Vector2(inset * 2.0 + ps.x * 0.03, inset * 2.0)), Color(GOLD, 0.7 * mod.a), false, 1.5)
+func _draw_cover(ci: CanvasItem, ps: Vector2, mod: Color) -> void:
+	ci.draw_rect(Rect2(Vector2.ZERO, ps), LEATHER * mod)
+	ci.draw_rect(Rect2(Vector2.ZERO, Vector2(ps.x * 0.06, ps.y)), LEATHER.darkened(0.35) * mod)
+	var inset := ps.x * 0.1
+	ci.draw_rect(Rect2(Vector2(inset + ps.x * 0.03, inset), ps - Vector2(inset * 2.0 + ps.x * 0.03, inset * 2.0)), Color(GOLD, 0.7 * mod.a), false, 1.5)
 	var c := Vector2(ps.x * 0.53, ps.y * 0.42)
 	var r := ps.x * 0.16
-	draw_circle(c, r, Color(0.62, 0.24, 0.12, mod.a))
-	draw_circle(c + Vector2(-r * 0.3, -r * 0.25), r * 0.35, Color(0.72, 0.32, 0.16, mod.a))
-	draw_arc(c, r + 6.0, 0.0, TAU, 48, Color(GOLD, mod.a), 2.0, true)
-	draw_arc(c, r * 1.55, -0.6, 0.9, 24, Color(GOLD, 0.6 * mod.a), 1.5, true)   # orbit line
+	ci.draw_circle(c, r, Color(0.62, 0.24, 0.12, mod.a))
+	ci.draw_circle(c + Vector2(-r * 0.3, -r * 0.25), r * 0.35, Color(0.72, 0.32, 0.16, mod.a))
+	ci.draw_arc(c, r + 6.0, 0.0, TAU, 48, Color(GOLD, mod.a), 2.0, true)
 	var title := "ENCYCLOPEDIA"
 	var tfs := int(ps.x * 0.085)
 	var tw := _title_font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs).x
-	draw_string(_title_font, Vector2(ps.x * 0.53 - tw * 0.5, ps.y * 0.72), title, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs, GOLD * mod)
+	ci.draw_string(_title_font, Vector2(ps.x * 0.53 - tw * 0.5, ps.y * 0.72), title, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs, GOLD * mod)
 	var sub := "Crashfall field guide"
 	var sfs := int(ps.x * 0.045)
 	var sw := _font.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs).x
-	draw_string(_font, Vector2(ps.x * 0.53 - sw * 0.5, ps.y * 0.72 + tfs * 0.9), sub, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs, Color(GOLD, 0.75 * mod.a))
+	ci.draw_string(_font, Vector2(ps.x * 0.53 - sw * 0.5, ps.y * 0.72 + tfs * 0.9), sub, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs, Color(GOLD, 0.75 * mod.a))
 
-func _draw_contents(ps: Vector2, pad: float, mod: Color, screen_origin: Vector2) -> void:
-	var hfs := int(ps.x * 0.07)
-	draw_string(_font, Vector2(pad, pad + hfs), "Contents", HORIZONTAL_ALIGNMENT_LEFT, -1, hfs, INK * mod)
-	_stroke(Vector2(pad, pad + hfs * 1.35), ps.x * 0.38, Color(INK, 0.6 * mod.a), 2)
-	var bfs := int(ps.x * 0.045)
-	var y := pad + hfs * 2.6
-	if ENTRIES.is_empty():
-		draw_multiline_string(_font, Vector2(pad, y), "Nothing written here yet.\n\nPages get added as the crew learns more about this place.", HORIZONTAL_ALIGNMENT_LEFT, ps.x - pad * 2.0, bfs, -1, INK_SOFT * mod)
-		_ornament(Vector2(ps.x * 0.5, ps.y * 0.72), mod)
-		return
-	for i in ENTRIES.size():
-		var title := str(ENTRIES[i].get("title", "Untitled"))
-		var num := str(i + 1)
+func _draw_contents(ci: CanvasItem, page: Dictionary, ps: Vector2, m: Dictionary, mod: Color, origin: Vector2) -> void:
+	var pad: float = m.pad
+	var bfs: int = m.bfs
+	var y: float = pad + m.hfs
+	if page.first:
+		ci.draw_string(_font, Vector2(pad, y), "Contents", HORIZONTAL_ALIGNMENT_LEFT, -1, m.hfs, INK * mod)
+		_stroke(ci, Vector2(pad, y + m.hfs * 0.35), ps.x * 0.38, Color(INK, 0.6 * mod.a), 2)
+	y += m.hfs * 1.6
+	for it in page.items:
+		var title: String = it[0]
+		var num := str(it[1])
 		var nw := _font.get_string_size(num, HORIZONTAL_ALIGNMENT_LEFT, -1, bfs).x
-		draw_string(_font, Vector2(pad, y), title, HORIZONTAL_ALIGNMENT_LEFT, -1, bfs, INK * mod)
-		draw_string(_font, Vector2(ps.x - pad - nw, y), num, HORIZONTAL_ALIGNMENT_LEFT, -1, bfs, INK_SOFT * mod)
 		var tw := _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, bfs).x
+		ci.draw_string(_font, Vector2(pad, y), title, HORIZONTAL_ALIGNMENT_LEFT, -1, bfs, INK * mod)
+		ci.draw_string(_font, Vector2(ps.x - pad - nw, y), num, HORIZONTAL_ALIGNMENT_LEFT, -1, bfs, INK_SOFT * mod)
 		var dx := pad + tw + 8.0
 		while dx < ps.x - pad - nw - 8.0:
-			draw_circle(Vector2(dx, y - 3.0), 1.0, Color(INK_SOFT, 0.6 * mod.a))
+			ci.draw_circle(Vector2(dx, y - 3.0), 1.0, Color(INK_SOFT, 0.55 * mod.a))
 			dx += 7.0
-		if screen_origin != Vector2.INF:
-			_hits.append([Rect2(screen_origin + Vector2(pad - 6.0, y - bfs - 4.0), Vector2(ps.x - pad * 2.0 + 12.0, bfs + 12.0)), "page", i + 1])
-		y += bfs * 1.9
-		if y > ps.y - pad * 1.5:
-			break
+		if origin != Vector2.INF:
+			_hits.append([Rect2(origin + Vector2(pad - 6.0, y - bfs - 4.0), Vector2(ps.x - pad * 2.0 + 12.0, bfs + 12.0)), "page", int(it[1])])
+		y += bfs * 1.75
 
-func _draw_entry(e: Dictionary, ps: Vector2, pad: float, mod: Color) -> void:
-	var hfs := int(ps.x * 0.065)
-	var title := str(e.get("title", ""))
-	draw_string(_font, Vector2(pad, pad + hfs), title, HORIZONTAL_ALIGNMENT_LEFT, ps.x - pad * 2.0, hfs, INK * mod)
-	_stroke(Vector2(pad, pad + hfs * 1.35), minf(_font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, hfs).x, ps.x - pad * 2.0), Color(INK, 0.6 * mod.a), title.length())
-	var y := pad + hfs * 2.1
-	var diagram: Variant = e.get("diagram", [])
-	if diagram is Array and not diagram.is_empty():
-		var box := Rect2(Vector2(pad, y), Vector2(ps.x - pad * 2.0, ps.y * 0.36))
-		draw_rect(box, Color(INK_SOFT, 0.5 * mod.a), false, 1.0)
-		_draw_diagram(diagram, box, mod)
-		y = box.end.y + pad * 0.5
-	var bfs := int(ps.x * 0.042)
-	draw_multiline_string(_font, Vector2(pad, y + bfs), InputSupport.expand(str(e.get("text", ""))), HORIZONTAL_ALIGNMENT_LEFT, ps.x - pad * 2.0, bfs, -1, INK * mod)
+func _draw_entry(ci: CanvasItem, page: Dictionary, ps: Vector2, m: Dictionary, mod: Color) -> void:
+	var pad: float = m.pad
+	if page.cont:
+		ci.draw_string(_font, Vector2(pad, pad + m.bfs), "%s, continued" % page.title, HORIZONTAL_ALIGNMENT_LEFT, ps.x - pad * 2.0, m.bfs, INK_SOFT * mod)
+	else:
+		ci.draw_string(_font, Vector2(pad, pad + m.hfs), page.title, HORIZONTAL_ALIGNMENT_LEFT, ps.x - pad * 2.0, m.hfs, INK * mod)
+		var tw := minf(_font.get_string_size(page.title, HORIZONTAL_ALIGNMENT_LEFT, -1, m.hfs).x, ps.x - pad * 2.0)
+		_stroke(ci, Vector2(pad, pad + m.hfs * 1.35), tw, Color(INK, 0.6 * mod.a), page.title.length())
+	if not page.diagram.is_empty():
+		var box := Rect2(Vector2(pad, pad + m.hfs * 2.1), Vector2(ps.x - pad * 2.0, m.diag_h))
+		ci.draw_rect(box, Color(INK_SOFT, 0.45 * mod.a), false, 1.0)
+		_draw_diagram(ci, page.diagram, box, mod)
+	var y: float = page.top + m.bfs
+	for line in page.lines:
+		if line != "":
+			var heading: bool = line == line.to_upper() and line.length() > 3 and not line.contains(":")
+			ci.draw_string(_font, Vector2(pad, y), line, HORIZONTAL_ALIGNMENT_LEFT, -1, m.bfs, (Color(0.55, 0.2, 0.1) if heading else INK) * mod)
+		y += m.lh
 
-func _draw_diagram(shapes: Array, box: Rect2, mod: Color) -> void:
+func _draw_diagram(ci: CanvasItem, shapes: Array, box: Rect2, mod: Color) -> void:
 	var col := Color(INK, 0.85 * mod.a)
-	var p := func(v: Variant) -> Vector2:
-		return box.position + RunSnapshot.vec(v) * box.size
+	var lfs := int(box.size.x * 0.05)
 	for sh in shapes:
 		if not (sh is Dictionary):
 			continue
+		var p0 := box.position + RunSnapshot.vec(sh.get("pos", sh.get("from"))) * box.size
 		match str(sh.get("shape", "")):
 			"rect":
-				draw_rect(Rect2(p.call(sh.get("pos")), RunSnapshot.vec(sh.get("size")) * box.size), col, false, 2.0)
+				var r := Rect2(p0, RunSnapshot.vec(sh.get("size")) * box.size)
+				if sh.get("fill", false):
+					ci.draw_rect(r, Color(INK, 0.18 * mod.a))
+				ci.draw_rect(r, col, false, 2.0)
 			"circle":
-				draw_arc(p.call(sh.get("pos")), float(sh.get("r", 0.1)) * box.size.x, 0.0, TAU, 40, col, 2.0, true)
-			"line":
-				draw_line(p.call(sh.get("from")), p.call(sh.get("to")), col, 2.0, true)
-			"arrow":
-				var a: Vector2 = p.call(sh.get("from"))
-				var b: Vector2 = p.call(sh.get("to"))
-				draw_line(a, b, col, 2.0, true)
-				var d := (b - a).normalized() * 10.0
-				draw_line(b, b - d.rotated(0.45), col, 2.0, true)
-				draw_line(b, b - d.rotated(-0.45), col, 2.0, true)
+				ci.draw_arc(p0, float(sh.get("r", 0.1)) * box.size.x, 0.0, TAU, 40, col, 2.0, true)
+			"line", "arrow":
+				var b := box.position + RunSnapshot.vec(sh.get("to")) * box.size
+				ci.draw_line(p0, b, col, 2.0, true)
+				if sh.shape == "arrow":
+					var d := (b - p0).normalized() * 9.0
+					ci.draw_line(b, b - d.rotated(0.5), col, 2.0, true)
+					ci.draw_line(b, b - d.rotated(-0.5), col, 2.0, true)
 			"label":
-				var t := str(sh.get("text", ""))
-				var lfs := int(box.size.x * 0.06)
+				var t := InputSupport.expand(str(sh.get("text", "")))
 				var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, lfs).x
-				draw_string(_font, p.call(sh.get("pos")) - Vector2(w * 0.5, 0.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, lfs, col)
+				ci.draw_string(_font, p0 - Vector2(w * 0.5, 0.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, lfs, col)
 
 func _draw_nav(spine: Vector2, ps: Vector2, mod: Color) -> void:
-	draw_set_transform(Vector2.ZERO)
 	var count := _pages.size() / 2
 	var cy := spine.y + ps.y * 0.5
 	for dir: int in [-1, 1]:
@@ -308,19 +510,18 @@ func _draw_nav(spine: Vector2, ps: Vector2, mod: Color) -> void:
 		if enabled:
 			_hits.append([Rect2(cx - 26.0, cy - 30.0, 52.0, 60.0), "turn", dir])
 
-## Slightly uneven pen stroke (seeded so it doesn't jitter between frames).
-func _stroke(from: Vector2, length: float, col: Color, seed_i: int) -> void:
+func _stroke(ci: CanvasItem, from: Vector2, length: float, col: Color, seed_i: int) -> void:
 	var pts := PackedVector2Array()
 	for k in 9:
 		var f := k / 8.0
 		pts.append(from + Vector2(f * length, sin(f * 5.0 + seed_i * 1.3) * 1.1 - f))
-	draw_polyline(pts, col, 2.0, true)
+	ci.draw_polyline(pts, col, 2.0, true)
 
-func _ornament(c: Vector2, mod: Color) -> void:
+func _ornament(ci: CanvasItem, c: Vector2, mod: Color) -> void:
 	var col := Color(INK_SOFT, 0.5 * mod.a)
-	draw_line(c + Vector2(-34, 0), c + Vector2(-8, 0), col, 1.5, true)
-	draw_line(c + Vector2(8, 0), c + Vector2(34, 0), col, 1.5, true)
-	draw_arc(c, 4.0, 0.0, TAU, 16, col, 1.5, true)
+	ci.draw_line(c + Vector2(-34, 0), c + Vector2(-8, 0), col, 1.5, true)
+	ci.draw_line(c + Vector2(8, 0), c + Vector2(34, 0), col, 1.5, true)
+	ci.draw_arc(c, 4.0, 0.0, TAU, 16, col, 1.5, true)
 
 # ------------------------------------------------------------------ input
 func _input(event: InputEvent) -> void:
@@ -332,14 +533,13 @@ func _input(event: InputEvent) -> void:
 	event = InputSupport.menu_event(event)
 	var pos := Vector2.INF
 	if event is InputEventMouseButton and event.pressed:
-		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			_turn_to(_spread + 1)
-			return
-		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			_turn_to(_spread - 1)
-			return
-		if event.button_index == MOUSE_BUTTON_LEFT:
-			pos = event.position
+		match event.button_index:
+			MOUSE_BUTTON_WHEEL_DOWN:
+				_turn_to(_spread + 1)
+			MOUSE_BUTTON_WHEEL_UP:
+				_turn_to(_spread - 1)
+			MOUSE_BUTTON_LEFT:
+				pos = event.position
 	elif event is InputEventScreenTouch and event.pressed:
 		pos = event.position
 	if pos != Vector2.INF:
@@ -353,7 +553,6 @@ func _input(event: InputEvent) -> void:
 					"page":
 						_turn_to(int(h[2]) / 2)
 				return
-		# tap on the left or right page also turns
 		_turn_to(_spread + (1 if pos.x > size.x * 0.5 else -1))
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -375,6 +574,6 @@ static func _make_rustle() -> AudioStreamWAV:
 	for i in n:
 		var t := float(i) / rate
 		var env := sin(clampf(t / 0.32, 0.0, 1.0) * PI) * (0.7 + 0.3 * sin(t * 90.0))
-		lp = lerpf(lp, randf_range(-1.0, 1.0), 0.35)   # soft, papery noise
+		lp = lerpf(lp, randf_range(-1.0, 1.0), 0.35)
 		s[i] = lp * env * 0.55
 	return SynthSfx._wav(s, rate)

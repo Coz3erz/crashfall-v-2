@@ -1,6 +1,6 @@
 extends Node2D
-## Bare-bones briefing: move, plug a panel into the reactor, power the Oxygen Maker.
-## Everything else lives in the Encyclopedia. Never saves; restores manager state on exit.
+## Hands-on briefing (~2-3 min): walk, order, build, wire, stack panels, bars, repair,
+## dust storm, solar flare, med kit. Advanced mechanics live in the Encyclopedia. Never saves; restores manager state on exit.
 ## Story entry (crash choice) continues into Day 1; How to Play replay returns to the menu.
 
 @export var enable_tutorial_dim: bool = true
@@ -12,6 +12,7 @@ const GAME_SCENE := "res://scenes/main scenes/game.tscn"
 const MENU_SCENE := "res://scenes/main scenes/main_menu.tscn"
 const CAPTAIN_FRAMES := "res://sprites/space station tileset/godot/spriteframes/captain.tres"
 const HUD_AREA := Rect2(0.0, 0.0, 0.3, 0.3)
+const GameScript := preload("res://scripts/main scenes/game.gd")
 
 signal _ev(kind: String)
 
@@ -25,9 +26,10 @@ var _objective_label: Label
 var _objective_panel: PanelContainer
 var _objective_source := ""
 var _poll: Timer
-var _solar: BaseModule
-var _oxygen: BaseModule
 var _reactor: BaseModule
+var _step := ""                 ## current hands-on step (for tests / debugging)
+var _shop_layer: CanvasLayer
+var _medkit_used := false
 var _done := false
 var _cancelled := false
 var _leaving := false
@@ -53,24 +55,34 @@ func _ready() -> void:
 	player.enable_player()
 	_speaker_texture = _find_portrait(player)
 	_reactor = $Reactor as BaseModule
-	_place_training_modules()
+	GameManager.mass_budget = GameManager.budget_for_day(1)
 	_build_objective_panel()
 	_build_skip_button()
 	EventBus.player_moved.connect(_on_player_moved)
 	_run()
 
 # ------------------------------------------------------------------ setup
-func _place_training_modules() -> void:
-	var rc := _reactor.get_center()
-	_solar = _spawn("res://scenes/modules/solar_panel.tscn", rc + Vector2(-330.0, 300.0))
-	_oxygen = _spawn("res://scenes/modules/life_support.tscn", rc + Vector2(330.0, 300.0))
+func _module(name: String, nth := 0) -> BaseModule:
+	var i := 0
+	for m in BaseManager.active_modules:
+		if is_instance_valid(m) and m.module_name == name and is_ancestor_of(m):
+			if i == nth:
+				return m
+			i += 1
+	return null
 
-func _spawn(path: String, center: Vector2) -> BaseModule:
-	var m := (load(path) as PackedScene).instantiate() as BaseModule
-	var col := m.get_node_or_null("CollisionShape2D") as CollisionShape2D
-	m.position = center - (col.position if col != null else Vector2.ZERO)
-	add_child(m)   # finished, ready to wire
-	return m
+func _built(name: String) -> int:
+	var n := 0
+	for m in BaseManager.active_modules:
+		if is_instance_valid(m) and m.module_name == name and not m.is_constructing and is_ancestor_of(m):
+			n += 1
+	return n
+
+func _top_up(item: String, need: int) -> bool:
+	if GameManager.get_item_count(item) >= need:
+		return false
+	GameManager.inventory[item] = need
+	return true
 
 func _find_portrait(player: Node2D) -> Texture2D:
 	if commander_sprite != null:
@@ -197,33 +209,212 @@ func _frac(r: Rect2) -> Rect2:
 	return Rect2(r.position * v, r.size * v)
 
 # ------------------------------------------------------------------ the briefing
+## About 2-3 minutes, all hands-on: walk, order, build, wire, stack panels, read the bars,
+## repair, survive a storm, dodge a flare, heal. Details live in the Encyclopedia.
 func _run() -> void:
 	await get_tree().process_frame
-	await _say("You made it down. I'll keep this quick: three things and you're ready.", true)
-	# 1. move
-	_objective("Walk around  ({move})")
-	await _wait_event("moved")
-	if _cancelled:
-		return
-	# 2. plug the panel into the reactor
-	await _say("That's a solar panel. Walk up to it and press {interact} to grab its cable. Carry it to the reactor and press {interact} again to plug it in.", false, _solar)
-	_objective("Plug the solar panel into the reactor")
-	await _wait_until(func() -> bool: return _reactor.get_connected_solar_count() > 0)
-	if _cancelled:
-		return
-	# 3. manage power: the reactor shares what the panels give it
-	await _say("Good. The reactor now has power to share. Grab a cable from the reactor and plug it into the Oxygen Maker.", false, _oxygen)
-	_objective("Power the Oxygen Maker")
-	await _wait_until(func() -> bool: return is_instance_valid(_oxygen) and _oxygen.is_powered)
+	await _say("You made it down in one piece. Rescue is seven days out, so let's get this base working. Follow my lead.", true)
+	await _chapter_walk()
+	await _chapter_order()
+	await _chapter_build()
+	await _chapter_wire()
+	await _chapter_stack()
+	await _chapter_bars()
+	await _chapter_repair()
+	await _chapter_storm()
+	await _chapter_flare()
+	await _chapter_medkit()
 	if _cancelled:
 		return
 	_objective("")
-	set_meta("show_hud", true)
-	await _say("It's running. Powered machines keep these bars up. If air or warmth hits zero, you start losing health.", true, Dialogue.SCREEN, _frac(HUD_AREA))
-	await _say("That's the basics. Heaters, shields, storms and flares are all in the Encyclopedia. Open it from the main menu or the pause menu whenever you like.", true)
+	await _say("That's everything you need to get through a day. The Encyclopedia has the rest: direct solar links, the shield, comms, power numbers. Open it from the main menu or the pause menu.", true)
 	if _cancelled:
 		return
 	_leave(true)
+
+func _do(step: String, objective: String) -> void:
+	_step = step
+	_objective(objective)
+
+func _chapter_walk() -> void:
+	if _cancelled:
+		return
+	_do("move", "Walk around  ({move})")
+	await _wait_event("moved")
+	await SceneDelay.timer(self, 1.2, false).timeout
+
+func _chapter_order() -> void:
+	if _cancelled:
+		return
+	await _say("Every morning you order supplies. The rover can only carry so much weight, so choose carefully.", true)
+	if _cancelled:
+		return
+	_shop_layer = CanvasLayer.new()
+	_shop_layer.layer = 10
+	add_child(_shop_layer)
+	var shop := GameScript.MarsGearManifest.new()
+	shop.deploy_confirmed.connect(func() -> void: _record_event("sent"))
+	_shop_layer.add_child(shop)
+	($Player as Node).call("set_input_locked", true)
+	_do("shop", "Order 1 Oxygen Maker and 2 Solar Panels, then send it")
+	await _wait_event("sent")
+	if _cancelled:
+		return
+	_shop_layer.queue_free()
+	_objective("")
+	var topped := _top_up("Life Support", 1)
+	topped = _top_up("Solar Panel", 2) or topped
+	await _say("The rover dropped your order outside." + (" I slipped in what you were missing." if topped else ""), false)
+
+func _chapter_build() -> void:
+	if _cancelled:
+		return
+	await _say("Press {build_mode} to open build mode. Aim, then press {interact} to place the Oxygen Maker. Keep some space from the reactor.")
+	_do("build_o2", "Place the Oxygen Maker  ({build_mode}, aim, {interact})")
+	await _wait_until(func() -> bool: return _module("Life Support") != null)
+	if _cancelled:
+		return
+	await _say("That's a blueprint. Stand inside the ring and it builds itself. Step out and the work stops.", false, _module("Life Support"))
+	_do("build_o2_wait", "Stay in the ring until it's built")
+	await _wait_until(func() -> bool: return _built("Life Support") > 0)
+	if _cancelled:
+		return
+	await _say("Now place a Solar Panel the same way, and stay with it until it's done.")
+	_do("build_panel", "Build a Solar Panel")
+	await _wait_until(func() -> bool: return _built("Solar Panel") > 0)
+
+func _chapter_wire() -> void:
+	if _cancelled:
+		return
+	await _say("The reactor makes no power on its own. Grab the panel's cable with {interact}, carry it to the reactor and press {interact} to plug it in.", false, _reactor)
+	_do("plug_panel", "Plug the Solar Panel into the reactor")
+	await _wait_until(func() -> bool: return _reactor.get_connected_solar_count() > 0)
+	if _cancelled:
+		return
+	await _say("The reactor has 50 kilowatts to share. Grab one of its cables and plug it into the Oxygen Maker.", false, _module("Life Support"))
+	_do("plug_o2", "Power the Oxygen Maker from the reactor")
+	await _wait_until(func() -> bool: var m := _module("Life Support"); return m != null and m.is_powered)
+
+func _chapter_stack() -> void:
+	if _cancelled:
+		return
+	await _say("Panels stack. Every extra panel on the reactor doubles its output. Build your second one and plug it into the reactor too.")
+	_do("panel2", "Build the second panel and plug it into the reactor")
+	await _wait_until(func() -> bool: return _reactor.get_connected_solar_count() >= 2)
+	if _cancelled:
+		return
+	_objective("")
+	await _say("100 kilowatts. Plenty for everything you'll build today.", true)
+
+func _chapter_bars() -> void:
+	if _cancelled:
+		return
+	set_meta("show_hud", true)
+	await _say("These bars keep you alive. A running Oxygen Maker fills AIR, a Space Heater fills WARMTH. If either hits zero, you start losing HEALTH.", true, Dialogue.SCREEN, _frac(HUD_AREA))
+
+func _chapter_repair() -> void:
+	if _cancelled:
+		return
+	await _say("Machines break down, more often each day. Watch this.", true)
+	if _cancelled:
+		return
+	var o2 := _module("Life Support")
+	if o2 != null:
+		BaseManager.break_module_with_fx(o2)
+	await _say("Stand next to it and hold {interact} until the bar fills.", false, o2)
+	_do("repair", "Hold {interact} next to the Oxygen Maker to fix it")
+	await _wait_until(func() -> bool: var m := _module("Life Support"); return m == null or not m.is_broken)
+	if _cancelled:
+		return
+	_objective("")
+	await _say("Good as new. Tip: a machine plugged straight into a panel never breaks. More on that in the Encyclopedia.")
+
+func _chapter_storm() -> void:
+	if _cancelled:
+		return
+	await _say("Now a dust storm. You can't stop one. It knocks every cable loose and hurts you.", true)
+	if _cancelled:
+		return
+	($Player as Node).call("set_input_locked", true)
+	Hazards.demo("storm")
+	await SceneDelay.timer(self, 2.0, false).timeout
+	if _cancelled:
+		return
+	BaseManager.begin_batch()
+	for cable in get_tree().get_nodes_in_group("wires"):
+		if is_ancestor_of(cable) or cable.get_parent() == get_tree().current_scene:
+			cable.disconnect_wire(cable.hand_pos)
+	($Player as Node).set("current_wire", null)
+	BaseManager.end_batch()
+	BaseManager.health = maxf(1.0, BaseManager.health - 25.0)
+	await SceneDelay.timer(self, 2.5, false).timeout
+	if _cancelled:
+		return
+	($Player as Node).call("set_input_locked", false)
+	await _say("Everything's unplugged. Plug both panels back into the reactor, then power the Oxygen Maker. Air first, always.")
+	_do("reconnect", "Reconnect both panels and the Oxygen Maker")
+	await _wait_until(func() -> bool:
+		var m := _module("Life Support")
+		return _reactor.get_connected_solar_count() >= 2 and m != null and m.is_powered)
+
+func _chapter_flare() -> void:
+	if _cancelled:
+		return
+	_objective("")
+	await _say("Last hazard: a solar flare. It breaks every machine that's running. A Comms Dish warns you a few seconds early, and unplugged machines are safe.", true)
+	await _say("Flare incoming! Unplug the Oxygen Maker before it hits. Grab its cable with {interact}.", false, _module("Life Support"))
+	if _cancelled:
+		return
+	_step = "unplug"
+	var left := 10.0
+	while left > 0.0 and not _cancelled:
+		var m := _module("Life Support")
+		if m == null or m.connected_wires.is_empty() or m.has_failure_immunity():
+			break
+		_objective("Unplug the Oxygen Maker!  %d" % ceili(left))
+		await _poll.timeout
+		left -= _poll.wait_time
+	if _cancelled:
+		return
+	_objective("")
+	($Player as Node).call("set_input_locked", true)
+	Hazards.demo("flare")
+	await SceneDelay.timer(self, 1.8, false).timeout
+	if _cancelled:
+		return
+	var o2 := _module("Life Support")
+	var safe := o2 == null or o2.connected_wires.is_empty() or o2.has_failure_immunity()
+	if not safe:
+		BaseManager.break_module_with_fx(o2)
+	BaseManager.health = maxf(1.0, BaseManager.health - 15.0)
+	await SceneDelay.timer(self, 3.0, false).timeout
+	if _cancelled:
+		return
+	($Player as Node).call("set_input_locked", false)
+	if safe:
+		await _say("Nicely done. Unplugged, it came through untouched. Plug it back in.")
+	else:
+		await _say("Too slow, so it broke. Fix it, then plug it back in. A powered Shield blocks flares completely, if you can spare the power.")
+	_do("replug", "Get the Oxygen Maker running again")
+	await _wait_until(func() -> bool: var m := _module("Life Support"); return m != null and not m.is_broken and m.is_powered)
+
+func _chapter_medkit() -> void:
+	if _cancelled:
+		return
+	_objective("")
+	GameManager.inventory["Med Kit"] = maxi(GameManager.get_item_count("Med Kit"), 1)
+	await _say("You took some hits. Health never comes back by itself. Press {use_medkit} to use a med kit. Each one heals 45.", true, Dialogue.SCREEN, _frac(HUD_AREA))
+	_do("medkit", "Use a med kit  ({use_medkit})")
+	await _wait_until(func() -> bool: return _medkit_used)
+
+func _unhandled_input(event: InputEvent) -> void:
+	if _step == "medkit" and not _medkit_used and event.is_action_pressed("use_medkit") and not event.is_echo():
+		_use_medkit()
+
+func _use_medkit() -> void:
+	if GameManager.remove_from_inventory("Med Kit"):
+		BaseManager.health = minf(100.0, BaseManager.health + 45.0)
+		_medkit_used = true
 
 # ------------------------------------------------------------------ exit
 ## completed=true marks the tutorial done; skipping never does.
@@ -256,6 +447,7 @@ func cancel_tutorial() -> void:
 func _exit_tree() -> void:
 	cancel_tutorial()
 	Hazards.clear()
+	BaseManager._batch_depth = 0
 	GameManager.inventory = _saved_inventory
 	GameManager.pending_delivery = _saved_pending
 	GameManager.current_phase = _saved_phase
