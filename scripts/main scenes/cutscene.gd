@@ -731,7 +731,7 @@ var ship_node: ShipRenderer
 var engine_glow: EngineGlow
 var embers: EmberField
 var sol_label: Label
-var skip_label: Label
+var skip_label: Button   ## real Button: mouse, touch, keyboard focus and controller (ui_accept)
 var skip_armed_timer: float = 0.0
 var post_layer: ColorRect
 var audio_player: AudioStreamPlayer
@@ -887,16 +887,19 @@ func _build_sol_text() -> void:
 	sol_label.text = ""
 	add_child(sol_label)
 
-	skip_label = Label.new()
-	skip_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sls := LabelSettings.new()
-	sls.font = font
-	sls.font_color = sol_color
-	sls.font_size = 16
-	skip_label.label_settings = sls
-	skip_label.text = "[ %s TO SKIP ]" % InputSupport.label("ui_accept")
+	skip_label = Button.new()
+	skip_label.flat = true
+	skip_label.focus_mode = Control.FOCUS_ALL
+	skip_label.add_theme_font_override("font", font)
+	skip_label.add_theme_font_size_override("font_size", 18)
+	for k in ["font_color", "font_focus_color", "font_hover_color", "font_pressed_color"]:
+		skip_label.add_theme_color_override(k, sol_color)
+	skip_label.text = "Skip  %s" % InputSupport.label("ui_accept")
+	skip_label.custom_minimum_size = Vector2(120, 44)   # comfortable touch target
 	skip_label.modulate.a = 0.7
+	skip_label.pressed.connect(_end_cutscene)
 	add_child(skip_label)
+	skip_label.grab_focus.call_deferred()   # Enter / Space / controller A press it
 
 func _build_post() -> void:
 	post_layer = ColorRect.new()
@@ -998,10 +1001,13 @@ func _on_resize() -> void:
 func _input(event: InputEvent) -> void:
 	if scene_ending:
 		return
-	var pressed: bool = (event is InputEventKey and event.pressed and not event.echo and event.keycode != KEY_F11) or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT) or (event is InputEventJoypadButton and event.pressed)
-	if pressed:
+	# Only the Skip button (focused, so ui_accept / controller A press it) or Esc / controller B leave.
+	# Unrelated clicks and navigation no longer end the scene.
+	if event.is_action_pressed("ui_cancel") and not event.is_echo():
 		get_viewport().set_input_as_handled()
 		_end_cutscene()
+	elif is_instance_valid(skip_label) and not skip_label.has_focus() and (event is InputEventKey or event is InputEventJoypadButton):
+		skip_label.grab_focus()
 
 func _schedule_end() -> void:
 	await SceneDelay.timer(self, total_duration).timeout
@@ -1013,6 +1019,8 @@ func _end_cutscene() -> void:
 	if scene_ending:
 		return
 	scene_ending = true
+	if is_instance_valid(skip_label):
+		skip_label.disabled = true   # one transition even if Skip and the timeout race
 
 	if audio_player and audio_player.playing:
 		var at := create_tween()
@@ -1191,7 +1199,7 @@ func _update_audio() -> void:
 
 func _process(delta: float) -> void:
 	if is_instance_valid(skip_label):
-		skip_label.text = "[ %s TO SKIP ]" % InputSupport.label("ui_accept")
+		skip_label.text = "Skip  %s" % InputSupport.label("ui_accept")
 	if not scene_ending and float(Time.get_ticks_msec() - _started_ms) / 1000.0 > maxf(total_duration, 0.1) + 5.0:
 		_end_cutscene()
 	time += delta
