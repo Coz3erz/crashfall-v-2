@@ -7,6 +7,7 @@ var options: Control
 var opened := false
 var _quitting := false
 var _fullscreen_down := false
+var _quit_button: Button
 
 func _ready() -> void:
 	layer = 150
@@ -34,7 +35,7 @@ func _ready() -> void:
 	title.add_theme_font_override("font", GameFont.get_font())
 	title.add_theme_font_size_override("font_size", 24)
 	box.add_child(title)
-	for item in [["RESUME", resume], ["OPTIONS", open_options], ["QUIT TO MAIN MENU", quit_to_menu]]:
+	for item in [["RESUME", resume], ["OPTIONS", open_options], ["SAVE & QUIT", quit_to_menu]]:
 		var button := Button.new()
 		button.text = item[0]
 		button.custom_minimum_size = Vector2(300, 50)
@@ -43,6 +44,7 @@ func _ready() -> void:
 		button.pressed.connect(item[1])
 		button.mouse_entered.connect(button.grab_focus)
 		box.add_child(button)
+		_quit_button = button
 	menu.hide()
 
 func _input(event: InputEvent) -> void:
@@ -95,6 +97,8 @@ func pause_game() -> void:
 		return
 	opened = true
 	SaveManager.flush_checkpoint()   # pausing is the most common "about to quit" moment
+	# Only a real run saves; the tutorial just leaves.
+	_quit_button.text = "SAVE & QUIT" if SaveManager.can_write() else "QUIT TO MENU"
 	menu.show()
 	get_tree().paused = true
 	panel.get_child(0).get_child(1).grab_focus()

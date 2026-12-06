@@ -1,37 +1,84 @@
-# CHANGELOG (2026-11-15): Persistent nonspatial menu music including embedded options, with offline synthesized fallback.
 extends Control
-## CRASHFALL title screen. Same space background as the options menu, floating text, digital look.
-## CONTINUE appears when a run is saved; NEW GAME asks before replacing it.
-const OptionsScript := preload("res://scripts/main scenes/options.gd")
+## CRASHFALL title screen: a quiet star field, Mars hanging off the right edge,
+## the title, and a short list of plain text buttons.
+
 @export var game_title: String = "CRASHFALL"
+@export var version_text: String = "v2.0"
 @export_file("*.tscn") var play_scene: String = "res://scenes/main scenes/cutscene.tscn"
 @export_file("*.tscn") var tutorial_scene: String = "res://scenes/main scenes/tutorial.tscn"
 @export var options_scene: String = "res://scenes/main scenes/options.tscn"
 
-const RED := Color(0.95, 0.12, 0.2)
-const CYAN := Color(0.4, 0.92, 1.0)
+const INK := Color(0.93, 0.9, 0.86)        ## warm off-white for text
+const DIM := Color(0.62, 0.6, 0.6)
+const ACCENT := Color(0.98, 0.45, 0.28)    ## Mars orange
+
+const PLANET_SHADER := """
+shader_type canvas_item;
+uniform float time = 0.0;
+uniform vec3 light_dir = vec3(-0.75, -0.35, 0.55);
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+	vec2 i = floor(p); vec2 f = fract(p);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
+}
+float fbm(vec2 p) {
+	float v = 0.0; float a = 0.5;
+	for (int i = 0; i < 5; i++) { v += a * noise(p); p *= 2.03; a *= 0.5; }
+	return v;
+}
+void fragment() {
+	// UV spans a square a bit larger than the planet so the atmosphere has room.
+	vec2 p = (UV - 0.5) * 2.0 / 0.84;
+	float r2 = dot(p, p);
+	vec3 L = normalize(light_dir);
+	if (r2 > 1.0) {
+		// thin atmosphere glow on the lit edge only
+		float d = sqrt(r2) - 1.0;
+		float lit = clamp(dot(normalize(vec3(p, 0.0)), L) * 0.8 + 0.35, 0.0, 1.0);
+		float glow = exp(-d * 22.0) * lit;
+		COLOR = vec4(vec3(1.0, 0.55, 0.35) * glow, glow * 0.85);
+	} else {
+		vec3 n = vec3(p, sqrt(1.0 - r2));
+		// slowly spinning surface: longitude shifts with time
+		vec2 sp = vec2(atan(n.x, n.z) + time * 0.02, asin(n.y)) * vec2(1.6, 2.2);
+		float h = fbm(sp * 2.2);
+		float craters = smoothstep(0.62, 0.68, fbm(sp * 6.0 + 9.0)) * 0.25;
+		vec3 low = vec3(0.42, 0.14, 0.07);
+		vec3 high = vec3(0.86, 0.43, 0.22);
+		vec3 col = mix(low, high, smoothstep(0.3, 0.75, h)) - craters * 0.3;
+		float cap = smoothstep(0.86, 0.95, abs(n.y) + (h - 0.5) * 0.12);   // polar ice
+		col = mix(col, vec3(0.95, 0.9, 0.86), cap * 0.8);
+		float diff = clamp(dot(n, L), 0.0, 1.0);
+		float shade = smoothstep(-0.05, 0.6, diff);
+		vec3 lit = col * (0.04 + 1.05 * shade);
+		float rim = pow(1.0 - n.z, 3.0) * clamp(dot(normalize(vec3(p, 0.0)), L) + 0.3, 0.0, 1.0);
+		lit += vec3(1.0, 0.5, 0.3) * rim * 0.45;
+		float edge = smoothstep(1.0, 0.985, r2);
+		COLOR = vec4(lit, edge);
+	}
+}
+"""
 
 var _items: Array[Dictionary] = []
-var _rects: Array[Rect2] = []
-var _hits: Array[Rect2] = []          ## steady hit areas (no float / slide / selection offset)
-var _confirm := false                 ## "start over?" dialog open
-var _confirm_sel := 0                 ## 0 = keep my run (safe default), 1 = start over
-var _confirm_hits: Array[Rect2] = []
-var _confirm_t := 0.0
-var _snap: RunSnapshot
+var _hits: Array[Rect2] = []
 var _sel := 0
+var _hover: Array[float] = []               ## per-item eased highlight 0..1
 var _t := 0.0
 var _busy := false
 var _in_options := false
 var _options: Control
-var _bg: ColorRect
-var _glow: ColorRect
-var _glow_pts: Array[Vector2] = []
-var _glitch := 0.0
-var _glitch_next := 2.5
+var _planet: ColorRect
+var _stars: Array[Vector3] = []            ## x, y (0..1), size
 var _blip: AudioStreamPlayer
 var _font: Font
 var _logo_font: Font
+var _snap: RunSnapshot
+var _confirm := false
+var _confirm_sel := 0                       ## 0 = cancel (safe default)
+var _confirm_hits: Array[Rect2] = []
+var _confirm_t := 0.0
 
 func _ready() -> void:
 	GameAudio.set_menu_music(true)
@@ -42,29 +89,31 @@ func _ready() -> void:
 	_logo_font = load("res://resources/fonts/Cynatar.otf")
 	if _logo_font == null:
 		_logo_font = _font
-	_bg = ColorRect.new()
-	_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_bg.color = Color(0.005, 0.008, 0.02, 0.98)
-	_bg.z_index = -3
-	add_child(_bg)
-	_glow = ColorRect.new()
-	_glow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_glow.color = Color(0, 0, 0, 0)
-	_glow.z_index = -1
-	var sh := Shader.new()
-	sh.code = OptionsScript.SPACE_MENU_SHADER
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7   # same sky every launch
+	for i in 170:
+		_stars.append(Vector3(rng.randf(), rng.randf(), rng.randf_range(0.6, 1.9) if rng.randf() < 0.9 else 2.4))
+	var sky := ColorRect.new()
+	sky.color = Color(0.012, 0.012, 0.025)
+	sky.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sky.show_behind_parent = true
+	sky.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(sky)
+	_planet = ColorRect.new()
+	_planet.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var mat := ShaderMaterial.new()
+	var sh := Shader.new()
+	sh.code = PLANET_SHADER
 	mat.shader = sh
-	_glow.material = mat
-	add_child(_glow)
-	GameSettings.quality_changed.connect(_apply_quality)
-	_apply_quality()
+	_planet.material = mat
+	_planet.show_behind_parent = true   # stars/text/overlay draw on top of it, not under it
+	add_child(_planet)
+	resized.connect(_layout)
+	_layout()
 	_blip = AudioStreamPlayer.new()
 	_blip.bus = &"SFX"
 	_blip.stream = SynthSfx.beep_wav()
-	_blip.volume_db = -14.0
+	_blip.volume_db = -16.0
 	add_child(_blip)
 	_build_items()
 
@@ -72,212 +121,121 @@ func _build_items() -> void:
 	_items.clear()
 	_snap = SaveManager.last_valid_snapshot
 	if _snap != null:
-		_items.append({"label": "CONTINUE", "act": "continue", "sub": _continue_sub()})
-		_items.append({"label": "NEW GAME", "act": "new", "sub": "Start again from Day 1"})
-	else:
-		var sub := "Seven days. One base. Keep it running." if SaveManager.last_status != "corrupt" \
-			else "Your old save couldn't be read, so you're starting fresh"
-		_items.append({"label": "NEW GAME", "act": "new", "sub": sub})
-	_items.append({"label": "HOW TO PLAY", "act": "how", "sub": "A short guided tour of the base" if not SaveFlags.get_flag("tutorial_done") else "Run through the basics again"})
-	_items.append({"label": "OPTIONS", "act": "options", "sub": "Sound, picture and controls"})
-	_sel = clampi(_sel, 0, _items.size() - 1)
+		_items.append({"label": "Continue", "act": "continue", "note": "Day %d" % _snap.day})
+	_items.append({"label": "New Game", "act": "new"})
+	_items.append({"label": "How to Play", "act": "how"})
+	_items.append({"label": "Options", "act": "options"})
+	if not OS.has_feature("web"):
+		_items.append({"label": "Quit", "act": "quit"})
+	_hover.resize(_items.size())
+	_hover.fill(0.0)
+	_sel = 0
 
-func _continue_sub() -> String:
-	var where := "building the base"
-	match _snap.phase:
-		"ROVER":
-			where = "supplies just landed"
-		"SURVIVE":
-			var secs := int(ceil(_snap.time_left))
-			where = "%d:%02d until sunrise" % [secs / 60, secs % 60]
-	var txt := "Day %d of %d  -  %s" % [_snap.day, GameManager.total_days, where]
-	var ago := _ago(_snap.saved_unix)
-	return txt + ("  -  saved " + ago if ago != "" else "")
-
-func _ago(unix: int) -> String:
-	if unix <= 0:
-		return ""
-	var d := int(Time.get_unix_time_from_system()) - unix
-	if d < 60:
-		return "just now"
-	if d < 3600:
-		return "%d min ago" % (d / 60)
-	if d < 86400:
-		return "%d hr ago" % (d / 3600)
-	var days := d / 86400
-	return "yesterday" if days == 1 else "%d days ago" % days
-
-# ------------------------------------------------------------------ float (same maths as the options menu)
-func _float(phase: float) -> Vector2:
-	var y := sin(_t * 0.18 * TAU + phase) * 4.5 + sin(_t * 0.18 * 1.7 + phase * 2.0) * 1.8
-	var x := sin(_t * 0.13 * TAU + phase * 0.7) * 2.2 + cos(_t * 0.13 * 1.3 + phase) * 1.1
-	return Vector2(x, y)
+func _layout() -> void:
+	if _planet == null:
+		return
+	var vs := size
+	var d := maxf(vs.y * 1.25, 520.0)
+	# Mostly off the right edge, so it frames the menu instead of competing with it.
+	_planet.size = Vector2(d, d)
+	_planet.position = Vector2(vs.x - d * 0.52, vs.y * 0.5 - d * 0.42)
 
 func _process(delta: float) -> void:
 	_t += delta
-	_glitch = maxf(0.0, _glitch - delta)
-	_glitch_next -= delta
-	if _glitch_next <= 0.0:
-		_glitch = 0.22
-		_glitch_next = randf_range(2.0, 5.0)
 	if _in_options:
 		return
+	for i in _hover.size():
+		var target := 1.0 if i == _sel else 0.0
+		_hover[i] = lerpf(_hover[i], target, 1.0 - exp(-14.0 * delta))
 	if _confirm:
-		_confirm_t = minf(1.0, _confirm_t + delta * 6.0)
-	_push_shader()
+		_confirm_t = minf(1.0, _confirm_t + delta * 5.0)
+	(_planet.material as ShaderMaterial).set_shader_parameter("time", _t)
 	queue_redraw()
-
-func _push_shader() -> void:
-	if not _glow.visible:
-		return
-	var mat := _glow.material as ShaderMaterial
-	var vs := get_viewport_rect().size
-	var count := mini(_glow_pts.size(), 32)
-	var arr := []
-	for i in count:
-		arr.append(Vector2(_glow_pts[i].x / maxf(vs.x, 1.0), _glow_pts[i].y / maxf(vs.y, 1.0)))
-	for i in range(count, 32):
-		arr.append(Vector2.ZERO)
-	mat.set_shader_parameter("glow_count", count)
-	mat.set_shader_parameter("glow_positions", arr)
-	mat.set_shader_parameter("time", _t)
-	mat.set_shader_parameter("base_glow_color", Color(0.01, 0.04, 0.10, 1.0))
-	mat.set_shader_parameter("ring_color", Color(0.0268, 0.2236, 0.4553, 1.0))
-	mat.set_shader_parameter("secondary_ring_color", Color(0.0954, 0.2607, 0.389, 1.0))
-	mat.set_shader_parameter("foam_color", Color(0.0, 0.1938, 0.2316, 0.85))
-	mat.set_shader_parameter("nebula_a", Color(0.006, 0.004, 0.018, 1.0))
-	mat.set_shader_parameter("nebula_b", Color(0.004, 0.014, 0.032, 1.0))
-	mat.set_shader_parameter("bleed", 18.0)
-	mat.set_shader_parameter("ring_speed", 0.045)
-	mat.set_shader_parameter("secondary_ring_speed", 0.028)
-	mat.set_shader_parameter("foam_speed", 0.065)
-	mat.set_shader_parameter("foam_width", 0.012)
-	mat.set_shader_parameter("foam_wave_freq", 5.0)
-	mat.set_shader_parameter("foam_wave_amp", 0.014)
-	mat.set_shader_parameter("circle_correction", 1.0)
-	mat.set_shader_parameter("glow_strength", 0.28)
-	mat.set_shader_parameter("inv_aspect", vs.y / maxf(vs.x, 1.0))
 
 # ------------------------------------------------------------------ drawing
 func _draw() -> void:
 	if _in_options:
 		return
 	var vs := size
-	var base := minf(vs.x, vs.y)
-	var fs := clampi(int(base * 0.06), 26, 52)
-	var tfs := clampi(int(base * 0.19), 60, 170)
-	var lx := vs.x * 0.09
-	_glow_pts.clear()
-	_rects.clear()
+	for s in _stars:
+		var tw := 0.55 + 0.45 * sin(_t * (0.6 + s.z) + s.x * 40.0)
+		var c := Color(1.0, 0.96, 0.92, (0.25 + 0.5 * tw) * minf(s.z, 1.4) / 1.4)
+		draw_circle(Vector2(s.x * vs.x, s.y * vs.y), s.z * 0.6, c)
 
-	# corner brackets
-	var m := 28.0
-	var bl := 46.0
-	for c in [Vector2(m, m), Vector2(vs.x - m, m), Vector2(m, vs.y - m), Vector2(vs.x - m, vs.y - m)]:
-		var sx: float = 1.0 if c.x < vs.x * 0.5 else -1.0
-		var sy: float = 1.0 if c.y < vs.y * 0.5 else -1.0
-		draw_line(c, c + Vector2(bl * sx, 0), Color(CYAN, 0.55), 2.0)
-		draw_line(c, c + Vector2(0, bl * sy), Color(CYAN, 0.55), 2.0)
+	var intro := clampf(_t / 1.1, 0.0, 1.0)
+	intro = 1.0 - pow(1.0 - intro, 3.0)
+	var lx := maxf(vs.x * 0.08, 48.0)
 
 	# title
-	var tf := _float(0.0) * 1.8
-	tfs = maxi(1, mini(tfs, int((vs.x - lx * 2.0) / maxf(_logo_font.get_string_size(game_title, HORIZONTAL_ALIGNMENT_LEFT, -1, 1).x, 0.01))))
-	var tsize := _logo_font.get_string_size(game_title, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs)
-	var tpos := Vector2(lx, vs.y * 0.37) + tf
-	var g := _glitch / 0.22
-	var jitter := Vector2(randf_range(-9.0, 9.0) * g, 0.0)
-	draw_string(_logo_font, tpos + Vector2(6, 5), game_title, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs, Color(0, 0, 0, 0.75))
-	draw_string(_logo_font, tpos + Vector2(-5.0 - 8.0 * g, 2.0), game_title, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs, Color(RED, 0.8))
-	draw_string(_logo_font, tpos + Vector2(5.0 + 8.0 * g, -2.0), game_title, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs, Color(CYAN, 0.8))
-	draw_string(_logo_font, tpos + jitter, game_title, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs, Color(0.97, 0.99, 1.0))
-	if g > 0.0:
-		for i in 3:
-			var sy := tpos.y - tsize.y * randf_range(0.2, 0.9)
-			draw_rect(Rect2(tpos.x + randf_range(-20.0, tsize.x * 0.8), sy, randf_range(60.0, 240.0), randf_range(3.0, 8.0)), Color(CYAN if i % 2 == 0 else RED, 0.55))
-	_glow_pts.append(tpos + Vector2(tsize.x * 0.5, -tsize.y * 0.35))
-	# bar under the title
-	var uy := tpos.y + 18.0
-	draw_rect(Rect2(lx + tf.x, uy + tf.y, 90, 6), RED)
-	draw_rect(Rect2(lx + 100.0 + tf.x, uy + 2.0 + tf.y, tsize.x - 100.0, 2), Color(CYAN, 0.7))
+	var tfs := clampi(int(minf(vs.x * 0.11, vs.y * 0.17)), 54, 150)
+	var ty := vs.y * 0.36
+	draw_string(_logo_font, Vector2(lx + 3, ty + 4), game_title, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs, Color(0, 0, 0, 0.6 * intro))
+	draw_string(_logo_font, Vector2(lx, ty), game_title, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs, Color(INK, intro))
 
-	# items
-	var top := vs.y * 0.49
-	var sfs := clampi(int(fs * 0.46), 15, 22)
-	var step := fs * 1.5 + sfs * 1.9
+	# buttons
+	var fs := clampi(int(vs.y * 0.042), 22, 36)
+	var step := fs * 1.75
+	var top := ty + tfs * 0.55 + fs
 	_hits.clear()
 	for i in _items.size():
-		var e := clampf((_t - 0.35 - i * 0.14) * 3.2, 0.0, 1.0)
+		var e := clampf((_t - 0.25 - i * 0.07) * 3.0, 0.0, 1.0)
 		e = 1.0 - pow(1.0 - e, 3.0)
-		var f := _float(1.0 + i * 0.5)
+		var h: float = _hover[i]
 		var label: String = _items[i].label
-		var tw := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
-		var h := _font.get_height(fs) + 14.0
-		var selected := i == _sel
-		var x := lx + f.x - (1.0 - e) * 300.0 + (18.0 if selected else 0.0)
-		var y := top + i * step + f.y
-		var r := Rect2(x - 22.0, y, tw.x + 76.0, h)
-		_rects.append(r)
-		var sub: String = _items[i].get("sub", "")
-		var sw := _font.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs).x
-		# Steady target: covers label + subtitle, ignores float/slide/selection motion.
-		_hits.append(Rect2(lx - 40.0, top + i * step - 4.0, maxf(tw.x + 120.0, sw + 60.0), h + sfs * 1.6 + 8.0))
-		_glow_pts.append(r.get_center())
-		var a := e
-		var sk := 18.0
-		if selected:
-			var poly := PackedVector2Array([r.position + Vector2(sk, 0), Vector2(r.end.x, r.position.y), r.end - Vector2(sk, 0), Vector2(r.position.x, r.end.y)])
-			var shadow := PackedVector2Array()
-			for p in poly:
-				shadow.append(p + Vector2(8, 8))
-			draw_colored_polygon(shadow, Color(0, 0, 0, 0.75 * a))
-			var edge := PackedVector2Array()
-			for p in poly:
-				edge.append(p + Vector2(-5, -4))
-			draw_polyline(edge + PackedVector2Array([edge[0]]), Color(CYAN, 0.9 * a), 2.0)
-			draw_colored_polygon(poly, Color(RED, a))
-			draw_string(_font, Vector2(x + 8.0, y + 7.0 + _font.get_ascent(fs)), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, a))
-			draw_rect(Rect2(r.position.x - 38.0, y + h * 0.5 - 3.0, 22, 6), Color(RED, a))
-		else:
-			draw_line(Vector2(lx - 26.0 + f.x, y + h * 0.5), Vector2(lx - 8.0 + f.x, y + h * 0.5), Color(CYAN, 0.45 * a), 2.0)
-			draw_string(_font, Vector2(x + 8.0, y + 7.0 + _font.get_ascent(fs)), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.82, 0.92, 1.0, 0.8 * a))
-		if sub != "":
-			var sub_col := Color(0.93, 0.97, 1.0, 0.95 * a) if selected else Color(0.66, 0.76, 0.86, 0.75 * a)
-			draw_string(_font, Vector2(lx + 2.0 + f.x - (1.0 - e) * 300.0, y + h + sfs * 1.05), sub, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs, sub_col)
+		var y := top + i * step
+		var x := lx + h * 14.0 - (1.0 - e) * 24.0
+		var tw := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		_hits.append(Rect2(lx - 16.0, y - fs * 1.05, maxf(tw + 120.0, 260.0), step))
+		var col := DIM.lerp(INK, h)
+		draw_string(_font, Vector2(x, y), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(col, e))
+		if _items[i].has("note"):
+			var nfs := int(fs * 0.55)
+			draw_string(_font, Vector2(x + tw + 14.0, y - 2.0), _items[i].note, HORIZONTAL_ALIGNMENT_LEFT, -1, nfs, Color(ACCENT, 0.85 * e))
+		if h > 0.02:
+			_draw_stroke(Vector2(x, y + fs * 0.28), tw * h, Color(ACCENT, h * e), i)
 
-	# footer: plain-language controls hint
-	var hint := "%s / mouse to choose    %s to select" % [InputSupport.label("ui_up") + " " + InputSupport.label("ui_down"), InputSupport.label("ui_accept")]
-	draw_string(_font, Vector2(lx, vs.y - 44.0), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.6, 0.72, 0.85, 0.55))
+	var vfs := 14
+	var vw := _font.get_string_size(version_text, HORIZONTAL_ALIGNMENT_LEFT, -1, vfs).x
+	draw_string(_font, Vector2(vs.x - vw - 22.0, vs.y - 18.0), version_text, HORIZONTAL_ALIGNMENT_LEFT, -1, vfs, Color(INK, 0.4))
+
 	if _confirm:
 		_draw_confirm(vs, fs)
 
+## A slightly uneven brush-like underline (seeded per item so it doesn't jitter).
+func _draw_stroke(from: Vector2, length: float, col: Color, seed_i: int) -> void:
+	if length < 2.0:
+		return
+	var pts := PackedVector2Array()
+	var n := 10
+	for k in n + 1:
+		var f := float(k) / n
+		var wob := sin(f * 5.0 + seed_i * 1.7) * 1.2 + sin(f * 13.0 + seed_i) * 0.5
+		pts.append(from + Vector2(f * length, wob - f * 1.5))
+	draw_polyline(pts, col, 3.0, true)
+
 func _draw_confirm(vs: Vector2, fs: int) -> void:
 	var a := _confirm_t
-	draw_rect(Rect2(Vector2.ZERO, vs), Color(0.0, 0.0, 0.02, 0.72 * a))
-	var w := minf(620.0, vs.x - 60.0)
-	var h := 270.0
-	var r := Rect2((vs - Vector2(w, h)) * 0.5 + Vector2(0, (1.0 - a) * 24.0), Vector2(w, h))
-	draw_rect(r, Color(0.03, 0.05, 0.1, 0.97 * a))
-	draw_rect(r, Color(CYAN, 0.55 * a), false, 2.0)
-	draw_rect(Rect2(r.position, Vector2(6, h)), Color(RED, a))
-	var pad := 34.0
-	var tfs := clampi(int(fs * 0.8), 24, 36)
-	var bfs := clampi(int(fs * 0.5), 16, 22)
-	draw_string(_font, r.position + Vector2(pad, pad + tfs), "Start over?", HORIZONTAL_ALIGNMENT_LEFT, -1, tfs, Color(1, 1, 1, a))
-	var body := "You're on Day %d. Starting a new game replaces that save, and it can't be undone." % _snap.day
-	draw_multiline_string(_font, r.position + Vector2(pad, pad + tfs + 22.0 + bfs), body, HORIZONTAL_ALIGNMENT_LEFT, w - pad * 2.0, bfs, -1, Color(0.8, 0.88, 0.96, a))
+	draw_rect(Rect2(Vector2.ZERO, vs), Color(0.0, 0.0, 0.01, 0.78 * a))
+	var cx := vs.x * 0.5
+	var y := vs.y * 0.42 + (1.0 - a) * 16.0
+	var line1 := "Start a new game?"
+	var line2 := "Your Day %d save will be replaced." % (_snap.day if _snap != null else 1)
+	var w1 := _font.get_string_size(line1, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	draw_string(_font, Vector2(cx - w1 * 0.5, y), line1, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(INK, a))
+	var sfs := int(fs * 0.62)
+	var w2 := _font.get_string_size(line2, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs).x
+	draw_string(_font, Vector2(cx - w2 * 0.5, y + fs * 1.1), line2, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs, Color(DIM, a))
 	_confirm_hits.clear()
-	var labels := ["KEEP MY RUN", "START OVER"]
-	var bw := (w - pad * 3.0) * 0.5
+	var labels := ["Cancel", "Start over"]
+	var by := y + fs * 2.9
 	for i in 2:
-		var br := Rect2(r.position + Vector2(pad + i * (bw + pad), h - pad - 52.0), Vector2(bw, 52.0))
-		_confirm_hits.append(br)
+		var tw := _font.get_string_size(labels[i], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		var bx := cx - tw - 40.0 if i == 0 else cx + 40.0
+		_confirm_hits.append(Rect2(bx - 18.0, by - fs * 1.1, tw + 36.0, fs * 1.7))
 		var sel := i == _confirm_sel
-		var col: Color = (RED if i == 1 else CYAN) if sel else Color(0.3, 0.4, 0.5)
-		draw_rect(br, Color(col, (0.9 if sel else 0.25) * a))
+		draw_string(_font, Vector2(bx, by), labels[i], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(INK if sel else DIM, a))
 		if sel:
-			draw_rect(br.grow(4.0), Color(col, 0.5 * a), false, 2.0)
-		var lw := _font.get_string_size(labels[i], HORIZONTAL_ALIGNMENT_LEFT, -1, bfs).x
-		draw_string(_font, Vector2(br.get_center().x - lw * 0.5, br.get_center().y + bfs * 0.35), labels[i], HORIZONTAL_ALIGNMENT_LEFT, -1, bfs, Color(1, 1, 1, a))
+			_draw_stroke(Vector2(bx, by + fs * 0.28), tw, Color(ACCENT, a), 3 + i)
 
 # ------------------------------------------------------------------ input
 func _input(event: InputEvent) -> void:
@@ -287,11 +245,12 @@ func _input(event: InputEvent) -> void:
 	if _confirm:
 		_confirm_input(event)
 		return
+	var touch: bool = event is InputEventScreenTouch and event.pressed
 	if event is InputEventMouseMotion:
 		for i in _hits.size():
 			if _hits[i].has_point(event.position) and i != _sel:
 				_select(i)
-	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+	elif (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT) or touch:
 		for i in _hits.size():
 			if _hits[i].has_point(event.position):
 				_sel = i
@@ -307,13 +266,13 @@ func _input(event: InputEvent) -> void:
 				_activate()
 
 func _confirm_input(event: InputEvent) -> void:
+	var touch: bool = event is InputEventScreenTouch and event.pressed
 	if event is InputEventMouseMotion:
 		for i in _confirm_hits.size():
 			if _confirm_hits[i].has_point(event.position) and i != _confirm_sel:
 				_confirm_sel = i
-				_blip.pitch_scale = 1.2 + 0.2 * i
-				_blip.play()
-	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+				_tick(1.1 + 0.2 * i)
+	elif (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT) or touch:
 		for i in _confirm_hits.size():
 			if _confirm_hits[i].has_point(event.position):
 				_confirm_sel = i
@@ -321,10 +280,9 @@ func _confirm_input(event: InputEvent) -> void:
 				return
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
-			KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_A, KEY_D, KEY_TAB:
+			KEY_LEFT, KEY_RIGHT, KEY_A, KEY_D, KEY_TAB:
 				_confirm_sel = 1 - _confirm_sel
-				_blip.pitch_scale = 1.2 + 0.2 * _confirm_sel
-				_blip.play()
+				_tick(1.1 + 0.2 * _confirm_sel)
 			KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
 				_confirm_choose()
 			KEY_ESCAPE, KEY_BACKSPACE:
@@ -332,20 +290,21 @@ func _confirm_input(event: InputEvent) -> void:
 				_confirm_choose()
 
 func _confirm_choose() -> void:
-	_blip.pitch_scale = 1.8 if _confirm_sel == 1 else 1.0
-	_blip.play()
+	_tick(1.6 if _confirm_sel == 1 else 0.9)
 	_confirm = false
 	if _confirm_sel == 1:
 		_new_game()
 
-func _select(i: int) -> void:
-	_sel = i
-	_blip.pitch_scale = 1.2 + 0.1 * i
+func _tick(pitch: float) -> void:
+	_blip.pitch_scale = pitch
 	_blip.play()
 
+func _select(i: int) -> void:
+	_sel = i
+	_tick(1.1 + 0.06 * i)
+
 func _activate() -> void:
-	_blip.pitch_scale = 1.8
-	_blip.play()
+	_tick(1.6)
 	match String(_items[_sel].act):
 		"continue":
 			_continue()
@@ -361,6 +320,8 @@ func _activate() -> void:
 			_start(tutorial_scene)
 		"options":
 			_open_options()
+		"quit":
+			get_tree().quit()
 
 func _new_game() -> void:
 	if _busy:
@@ -372,7 +333,7 @@ func _continue() -> void:
 	if _busy:
 		return
 	if SaveManager.begin_continue() == null:
-		_build_items()   # slot vanished or became unreadable; refresh choices instead of failing
+		_build_items()   # slot vanished or became unreadable; refresh instead of failing
 		return
 	_busy = true
 	GameAudio.set_menu_music(false)
@@ -393,8 +354,7 @@ func _open_options() -> void:
 	if scene == null:
 		return
 	_in_options = true
-	_glow.hide()
-	_bg.hide()
+	_planet.hide()
 	queue_redraw()
 	_options = scene.instantiate() as Control
 	_options.set_meta("no_polish", true)
@@ -406,10 +366,5 @@ func _open_options() -> void:
 func _on_options_closed() -> void:
 	_options = null
 	_in_options = false
-	_glow.show()
-	_bg.show()
-
-func _apply_quality() -> void:
-	if is_instance_valid(_glow):
-		_glow.visible = not GameSettings.reduced_detail() and not GameSettings.mobile_quality()
-	queue_redraw()
+	if is_instance_valid(_planet):
+		_planet.show()

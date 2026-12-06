@@ -240,13 +240,13 @@ func capture_run(world: Node) -> RunSnapshot:
 	s.vitals = BaseManager.capture_vitals()
 	if phase == "BUILD":
 		return s   # the base is rebuilt from scratch every day; nothing placed yet
-	var crate: Node = world.get("crate")
+	var crate: Variant = world.get("crate")   # may be a freed instance after pickup; never type it
 	var has_pending := false
 	for k in s.pending_delivery:
 		has_pending = has_pending or int(s.pending_delivery[k]) > 0
 	if has_pending:
 		var pos: Vector2 = world.crate_drop_pos()
-		if is_instance_valid(crate) and crate.is_landed:
+		if is_instance_valid(crate) and not crate.is_queued_for_deletion() and crate.is_landed:
 			pos = crate.global_position
 		s.delivery_state = {"crate": "landed", "pos": RunSnapshot.arr(pos)}
 	else:

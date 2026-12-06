@@ -1298,6 +1298,7 @@ func _resume_run(snap: RunSnapshot) -> void:
 		crate = SupplyCrate.new()
 		add_child(crate)
 		crate.place_landed(RunSnapshot.vec(snap.delivery_state.get("pos"), crate_drop_pos()), player)
+		crate.tree_exited.connect(func() -> void: crate = null)
 	day_loop.time_left = clampf(snap.time_left, 1.0, GameManager.day_length) if snap.phase == "SURVIVE" else GameManager.day_length
 	_rover_stable = true
 	await day_loop.play_intro()
@@ -1658,6 +1659,7 @@ func _start_rover_transition() -> void:
 	crate = SupplyCrate.new()
 	add_child(crate)
 	var rover_ground_pos := rover.global_position if rover != null else rover_stop_pos
+	crate.tree_exited.connect(func() -> void: crate = null)   # don't keep a freed reference after pickup
 	await crate.launch_from_rover(rover_ground_pos, 32.0, box_drop_pos, player)
 
 	if not has_supplies:
