@@ -1,0 +1,45 @@
+[gd_resource type="Resource" script_class="ShopItem" format=3]
+
+[ext_resource type="Script" path="res://scripts/inheritance/ShopItem.gd" id="1_im1lc"]
+
+[resource]
+script = ExtResource("1_im1lc")
+id = "Med Kit"
+name = "Med Kit"
+description = "Restores {value} health. Press {use_medkit} to use one once the rover has left. Weighs almost nothing."
+cost = 150.0
+max_limit = 5
+effect_type = "heal"
+effect_value = 45.0
+fact = "The nearest hospital is millions of kilometers away, so every astronaut is trained in first aid."
+sort_order = 60
+icon = [{
+"pos": [0.15, 0.25],
+"shape": "rect",
+"size": [0.7, 0.5]
+}, {
+"from": [0.5, 0.35],
+"shape": "line",
+"to": [0.5, 0.65]
+}, {
+"from": [0.36, 0.5],
+"shape": "line",
+"to": [0.64, 0.5]
+}]
+diagram = [{
+"pos": [0.3, 0.15],
+"shape": "rect",
+"size": [0.4, 0.55]
+}, {
+"from": [0.5, 0.28],
+"shape": "line",
+"to": [0.5, 0.58]
+}, {
+"from": [0.38, 0.43],
+"shape": "line",
+"to": [0.62, 0.43]
+}, {
+"pos": [0.5, 0.92],
+"shape": "label",
+"text": "+45 HEALTH"
+}]

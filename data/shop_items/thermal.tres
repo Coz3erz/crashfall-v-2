@@ -1,0 +1,64 @@
+[gd_resource type="Resource" script_class="ShopItem" format=3]
+
+[ext_resource type="Script" path="res://scripts/inheritance/ShopItem.gd" id="1_8m665"]
+
+[resource]
+script = ExtResource("1_8m665")
+id = "Thermal Control"
+name = "Space Heater"
+description = "Keeps the base warm. Uses {value} kW. Without it your warmth drains, and then your health does."
+cost = 700.0
+effect_value = 20.0
+scene_path = "res://scenes/modules/thermal.tscn"
+fact = "Nights on Mars drop to around minus 60 C, colder than most of Antarctica, and the thin air barely holds heat."
+sort_order = 30
+icon = [{
+"amp": 0.08,
+"from": [0.15, 0.3],
+"shape": "wave",
+"to": [0.85, 0.3],
+"waves": 2
+}, {
+"amp": 0.08,
+"from": [0.15, 0.5],
+"shape": "wave",
+"to": [0.85, 0.5],
+"waves": 2
+}, {
+"amp": 0.08,
+"from": [0.15, 0.7],
+"shape": "wave",
+"to": [0.85, 0.7],
+"waves": 2
+}]
+diagram = [{
+"pos": [0.3, 0.55],
+"shape": "rect",
+"size": [0.4, 0.25]
+}, {
+"amp": 0.03,
+"from": [0.36, 0.48],
+"shape": "wave",
+"to": [0.36, 0.12],
+"waves": 2
+}, {
+"amp": 0.03,
+"from": [0.5, 0.48],
+"shape": "wave",
+"to": [0.5, 0.12],
+"waves": 2
+}, {
+"amp": 0.03,
+"from": [0.64, 0.48],
+"shape": "wave",
+"to": [0.64, 0.12],
+"waves": 2
+}, {
+"pos": [0.14, 0.4],
+"shape": "label",
+"text": "-60 C"
+}, {
+"pos": [0.5, 0.95],
+"shape": "label",
+"text": "20 KW"
+}]

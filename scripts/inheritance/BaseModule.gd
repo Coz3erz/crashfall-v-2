@@ -28,6 +28,9 @@ var _restored_ports: Array = []   ## set by SaveManager before _ready; replaces 
 @onready var visual_rect: ColorRect = get_node_or_null("Visual")
 
 func _ready() -> void:
+	var data := ShopCatalog.by_id(module_name)
+	if data != null and data.effect_type == "machine":
+		power_draw = data.effect_value   # the shop data is the single source of truth
 	var old_sprite := get_node_or_null("Sprite2D") as CanvasItem
 	if old_sprite != null:
 		old_sprite.visible = false

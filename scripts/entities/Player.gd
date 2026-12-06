@@ -545,28 +545,24 @@ func _refresh_build_options() -> void:
 		prev_id = build_options[selected_module_index]["id"]
 	build_options.clear()
 	selected_module_index = 0
-	for item_data in GameManager.catalog:
-		var item_id = item_data["id"]
-		if GameManager.get_item_count(item_id) > 0:
-			var path := str(item_data.get("scene_path", ""))
-			if path == "":
-				continue
-			var scene := _get_scene(path)
-			if scene != null:
-				build_options.append({"id": item_id, "scene": scene})
-				if item_id == prev_id:
-					selected_module_index = build_options.size() - 1
+	for it in ShopCatalog.items():
+		if not it.is_placeable() or GameManager.get_item_count(it.id) <= 0:
+			continue
+		var scene := _get_scene(it.scene_path)
+		if scene != null:
+			build_options.append({"id": it.id, "scene": scene})
+			if it.id == prev_id:
+				selected_module_index = build_options.size() - 1
 
 ## Kicks off background loads for every buildable scene, and builds at most ONE pooled ghost per call.
 ## Returns true when nothing is left to warm.
 func _prewarm_build_assets() -> bool:
-	for item_data in GameManager.catalog:
-		var path := str(item_data.get("scene_path", ""))
-		if path != "" and not _scene_cache.has(path):
-			ResourceLoader.load_threaded_request(path)
-	for item_data in GameManager.catalog:
-		var id: String = item_data["id"]
-		var path := str(item_data.get("scene_path", ""))
+	for it in ShopCatalog.items():
+		if it.is_placeable() and not _scene_cache.has(it.scene_path):
+			ResourceLoader.load_threaded_request(it.scene_path)
+	for it in ShopCatalog.items():
+		var id: String = it.id
+		var path := it.scene_path
 		if path == "" or GameManager.get_item_count(id) <= 0:
 			continue
 		if _ghost_pool.has(id) and is_instance_valid(_ghost_pool[id]["node"]):
@@ -1050,8 +1046,8 @@ func _find_nearby_receiver(w: Node2D = null) -> Node2D:
 	return closest_receiver
 
 func _has_buildables() -> bool:
-	for item in GameManager.catalog:
-		if item.has("scene_path") and str(item["scene_path"]) != "" and GameManager.get_item_count(item["id"]) > 0:
+	for it in ShopCatalog.items():
+		if it.is_placeable() and GameManager.get_item_count(it.id) > 0:
 			return true
 	return false
 

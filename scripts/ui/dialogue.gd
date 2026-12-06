@@ -75,6 +75,8 @@ var _line_visible := false
 var _full_text := ""
 var _source_text := ""
 var _spot: Variant = null
+## Screen rects the box must stay clear of (set by scenes, e.g. the tutorial's Skip button).
+var avoid_rects: Array = []
 var _dim_tween: Tween
 var _t := 0.0
 var _last_tick := 0
@@ -364,9 +366,15 @@ func _find_position(screen_pos: Vector2, protected: Rect2, desired: Vector2, vie
 	for target in candidates:
 		target = target.clamp(margin, viewport_size - desired - margin)
 		var rect := Rect2(target, desired)
-		if not rect.intersects(protected.grow(8.0), true):
+		if not rect.intersects(protected.grow(8.0), true) and not _hits_avoid(rect):
 			return rect
 	return Rect2()
+
+func _hits_avoid(r: Rect2) -> bool:
+	for a in avoid_rects:
+		if r.intersects(a.grow(6.0)):
+			return true
+	return false
 
 func _layout_content() -> void:
 	var size := dialogue_box.size
@@ -421,7 +429,10 @@ func _screen_clear_position(protected: Rect2, desired: Vector2, viewport_size: V
 		var text_height := _font.get_multiline_string_size(_full_text, HORIZONTAL_ALIGNMENT_LEFT, text_width, font_size).y + 81.0
 		if text_height > area.size.y:
 			continue
-		return Rect2(area.position + (area.size - fitted) * 0.5, fitted)
+		var placed := Rect2(area.position + (area.size - fitted) * 0.5, fitted)
+		if _hits_avoid(placed):
+			continue
+		return placed
 	# Very small viewports: preserve guidance; hide portrait, place tooltip with the least overlap.
 	var best := Rect2(Vector2(margin.x, viewport_size.y - desired.y - margin.y), desired)
 	var overlap := best.intersection(r).get_area()

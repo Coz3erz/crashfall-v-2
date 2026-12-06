@@ -1,0 +1,61 @@
+[gd_resource type="Resource" script_class="ShopItem" format=3]
+
+[ext_resource type="Script" path="res://scripts/inheritance/ShopItem.gd" id="1_a4xpe"]
+
+[resource]
+script = ExtResource("1_a4xpe")
+id = "Shield"
+name = "Radiation Shield"
+description = "Blocks solar flares completely while it has power. Uses {value} kW the whole time it runs, so it's expensive to keep on."
+cost = 600.0
+effect_value = 25.0
+scene_path = "res://scenes/modules/shield.tscn"
+fact = "Earth's magnetic field deflects flare particles. Mars lost its field billions of years ago, so radiation reaches the ground almost unblocked."
+sort_order = 40
+icon = [{
+"from": 180,
+"pos": [0.5, 0.72],
+"r": 0.36,
+"shape": "arc",
+"to": 360
+}, {
+"from": [0.1, 0.72],
+"shape": "line",
+"to": [0.9, 0.72]
+}]
+diagram = [{
+"from": 180,
+"pos": [0.5, 0.78],
+"r": 0.3,
+"shape": "arc",
+"to": 360
+}, {
+"from": [0.15, 0.78],
+"shape": "line",
+"to": [0.85, 0.78]
+}, {
+"fill": true,
+"pos": [0.42, 0.62],
+"shape": "rect",
+"size": [0.16, 0.16]
+}, {
+"from": [0.1, 0.05],
+"shape": "arrow",
+"to": [0.28, 0.32]
+}, {
+"from": [0.28, 0.32],
+"shape": "arrow",
+"to": [0.12, 0.42]
+}, {
+"from": [0.9, 0.05],
+"shape": "arrow",
+"to": [0.72, 0.32]
+}, {
+"from": [0.72, 0.32],
+"shape": "arrow",
+"to": [0.88, 0.42]
+}, {
+"pos": [0.5, 0.97],
+"shape": "label",
+"text": "25 KW"
+}]

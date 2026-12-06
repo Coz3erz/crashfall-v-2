@@ -1,0 +1,56 @@
+[gd_resource type="Resource" script_class="ShopItem" format=3]
+
+[ext_resource type="Script" path="res://scripts/inheritance/ShopItem.gd" id="1_j22vf"]
+
+[resource]
+script = ExtResource("1_j22vf")
+id = "Life Support"
+name = "Oxygen Maker"
+description = "Keeps the air breathable. Uses {value} kW. If it stops running, your air bar starts to drop."
+cost = 900.0
+effect_value = 20.0
+scene_path = "res://scenes/modules/life_support.tscn"
+fact = "Mars air is 95% carbon dioxide. NASA's MOXIE experiment on the Perseverance rover split it with electricity and made real oxygen."
+sort_order = 20
+icon = [{
+"pos": [0.5, 0.5],
+"r": 0.34,
+"shape": "circle"
+}, {
+"pos": [0.5, 0.62],
+"shape": "label",
+"text": "O2"
+}]
+diagram = [{
+"pos": [0.12, 0.55],
+"shape": "label",
+"text": "CO2"
+}, {
+"from": [0.22, 0.5],
+"shape": "arrow",
+"to": [0.36, 0.5]
+}, {
+"pos": [0.38, 0.28],
+"shape": "rect",
+"size": [0.24, 0.44]
+}, {
+"pos": [0.5, 0.42],
+"r": 0.05,
+"shape": "circle"
+}, {
+"from": [0.43, 0.6],
+"shape": "line",
+"to": [0.57, 0.6]
+}, {
+"from": [0.64, 0.5],
+"shape": "arrow",
+"to": [0.78, 0.5]
+}, {
+"pos": [0.88, 0.55],
+"shape": "label",
+"text": "O2"
+}, {
+"pos": [0.5, 0.92],
+"shape": "label",
+"text": "20 KW"
+}]

@@ -1,0 +1,66 @@
+[gd_resource type="Resource" script_class="ShopItem" format=3]
+
+[ext_resource type="Script" path="res://scripts/inheritance/ShopItem.gd" id="1_uodco"]
+
+[resource]
+script = ExtResource("1_uodco")
+id = "Comms"
+name = "Comms Dish"
+description = "Picks up a solar flare warning 8 seconds early, so you have time to unplug. Uses {value} kW. It won't warn you about dust storms."
+cost = 450.0
+effect_value = 15.0
+scene_path = "res://scenes/modules/comms.tscn"
+fact = "A message between Mars and Earth takes 3 to 22 minutes each way, so crews have to handle emergencies themselves."
+sort_order = 50
+icon = [{
+"from": 45,
+"pos": [0.45, 0.45],
+"r": 0.3,
+"shape": "arc",
+"to": 225
+}, {
+"from": [0.45, 0.45],
+"shape": "line",
+"to": [0.45, 0.85]
+}, {
+"from": 290,
+"pos": [0.45, 0.45],
+"r": 0.5,
+"shape": "arc",
+"to": 340
+}]
+diagram = [{
+"from": 45,
+"pos": [0.35, 0.5],
+"r": 0.2,
+"shape": "arc",
+"to": 225
+}, {
+"from": [0.35, 0.5],
+"shape": "line",
+"to": [0.35, 0.85]
+}, {
+"from": [0.25, 0.85],
+"shape": "line",
+"to": [0.45, 0.85]
+}, {
+"from": 290,
+"pos": [0.35, 0.5],
+"r": 0.28,
+"shape": "arc",
+"to": 340
+}, {
+"from": 290,
+"pos": [0.35, 0.5],
+"r": 0.38,
+"shape": "arc",
+"to": 340
+}, {
+"pos": [0.8, 0.35],
+"shape": "label",
+"text": "8 SEC"
+}, {
+"pos": [0.8, 0.5],
+"shape": "label",
+"text": "WARNING"
+}]

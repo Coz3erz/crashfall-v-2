@@ -1,0 +1,74 @@
+[gd_resource type="Resource" script_class="ShopItem" format=3]
+
+[ext_resource type="Script" path="res://scripts/inheritance/ShopItem.gd" id="1_e7bk7"]
+
+[resource]
+script = ExtResource("1_e7bk7")
+id = "Solar Panel"
+name = "Solar Panel"
+description = "Feeds the reactor. One panel gives it {value} kW and a second one doubles that. Plug a panel straight into a machine instead and that machine can't break down."
+cost = 350.0
+max_limit = 2
+effect_type = "power_source"
+effect_value = 50.0
+scene_path = "res://scenes/modules/solar_panel.tscn"
+fact = "Mars is about 1.5 times farther from the Sun than Earth, so panels here get less than half the sunlight. Dust storms cut it further."
+sort_order = 10
+icon = [{
+"pos": [0.1, 0.25],
+"shape": "rect",
+"size": [0.8, 0.5]
+}, {
+"from": [0.37, 0.25],
+"shape": "line",
+"to": [0.37, 0.75]
+}, {
+"from": [0.63, 0.25],
+"shape": "line",
+"to": [0.63, 0.75]
+}, {
+"from": [0.1, 0.5],
+"shape": "line",
+"to": [0.9, 0.5]
+}]
+diagram = [{
+"pos": [0.12, 0.2],
+"r": 0.05,
+"shape": "circle"
+}, {
+"from": [0.2, 0.2],
+"shape": "line",
+"to": [0.26, 0.3]
+}, {
+"pos": [0.08, 0.45],
+"shape": "rect",
+"size": [0.3, 0.28]
+}, {
+"from": [0.18, 0.45],
+"shape": "line",
+"to": [0.18, 0.73]
+}, {
+"from": [0.28, 0.45],
+"shape": "line",
+"to": [0.28, 0.73]
+}, {
+"pos": [0.23, 0.92],
+"shape": "label",
+"text": "PANEL"
+}, {
+"from": [0.42, 0.6],
+"shape": "arrow",
+"to": [0.6, 0.6]
+}, {
+"pos": [0.51, 0.5],
+"shape": "label",
+"text": "50 KW"
+}, {
+"pos": [0.78, 0.6],
+"r": 0.12,
+"shape": "circle"
+}, {
+"pos": [0.78, 0.92],
+"shape": "label",
+"text": "REACTOR"
+}]

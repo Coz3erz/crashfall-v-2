@@ -33,6 +33,9 @@ var _medkit_used := false
 var _done := false
 var _cancelled := false
 var _leaving := false
+var _skip: TutorialSkip
+var _shop: SupplyShop
+var _objective_corner := "top"
 
 func _ready() -> void:
 	GameAudio.set_menu_music(false)
@@ -104,7 +107,6 @@ func _build_objective_panel() -> void:
 	add_child(layer)
 	_objective_panel = PanelContainer.new()
 	_objective_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_objective_panel.position = Vector2(16, 16)
 	var sb := GlassUI.panel(Color(0.03, 0.10, 0.16, 0.9), Color(0.55, 1.0, 0.78), 12, 10)
 	sb.content_margin_left = 14
 	sb.content_margin_right = 14
@@ -120,9 +122,9 @@ func _build_objective_panel() -> void:
 	_objective_panel.visible = false
 
 func _build_skip_button() -> void:
-	var skip := TutorialSkip.new()
-	skip.skip_requested.connect(func() -> void: _leave(false))
-	add_child(skip)
+	_skip = TutorialSkip.new()
+	_skip.skip_requested.connect(func() -> void: _leave(false))
+	add_child(_skip)
 
 ## Top-right "Skip tutorial": mouse, touch, Backspace or the controller Back/Select button.
 class TutorialSkip extends CanvasLayer:
@@ -164,11 +166,30 @@ class TutorialSkip extends CanvasLayer:
 			skip_requested.emit()
 
 # ------------------------------------------------------------------ plumbing
-func _objective(text: String) -> void:
+## One line, top-centre (or under the item card while the supply sheet is open). Hidden while the
+## commander is talking, so the two never stack on top of each other.
+func _objective(text: String, corner := "top") -> void:
 	_objective_source = text
-	_objective_panel.visible = text != ""
+	_objective_corner = corner
+	_objective_panel.visible = text != "" and not Dialogue._line_visible
 	_objective_label.text = InputSupport.expand(text)
 	_objective_panel.reset_size()
+	_place_objective()
+
+func _place_objective() -> void:
+	var vs := get_viewport().get_visible_rect().size
+	var on_sheet := _objective_corner == "shop" and is_instance_valid(_shop)
+	# Under the item card the free strip is narrow, so wrap at a smaller size there.
+	var card := _shop.region("card") if on_sheet else Rect2()
+	_objective_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if on_sheet else TextServer.AUTOWRAP_OFF
+	_objective_label.add_theme_font_size_override("font_size", 14 if on_sheet else 18)
+	_objective_label.custom_minimum_size.x = (vs.x - 18.0 - card.position.x - 28.0) if on_sheet else 0.0
+	var sz := _objective_panel.get_combined_minimum_size()
+	_objective_panel.size = sz
+	if on_sheet:
+		_objective_panel.position = Vector2(card.position.x, minf(card.end.y + 6.0, vs.y - sz.y - 4.0))
+	else:
+		_objective_panel.position = Vector2(roundf((vs.x - sz.x) * 0.5), 16.0)
 
 func _on_player_moved(p: Node2D) -> void:
 	if p == $Player:
@@ -195,6 +216,8 @@ func _say(text: String, dim: bool = false, anchor: Variant = null, spot: Variant
 	if anchor == null:
 		anchor = Dialogue.SCREEN if dim else $Player
 	($Player as Node).call("set_input_locked", true)
+	_objective_panel.visible = false
+	Dialogue.avoid_rects = [_skip.button.get_global_rect()] if is_instance_valid(_skip) else []
 	Dialogue.show_dialogue(text, anchor, commander_name, _speaker_texture, true)
 	Dialogue._set_dim(dim and enable_tutorial_dim, spot if enable_region_spotlights else null)
 	while Dialogue._line_visible and not _cancelled:
@@ -202,7 +225,9 @@ func _say(text: String, dim: bool = false, anchor: Variant = null, spot: Variant
 	if _cancelled:
 		return
 	Dialogue._set_dim(false, null)
-	($Player as Node).call("set_input_locked", false)
+	_objective_panel.visible = _objective_source != ""
+	if not is_instance_valid(_shop):
+		($Player as Node).call("set_input_locked", false)
 
 func _frac(r: Rect2) -> Rect2:
 	var v := get_viewport().get_visible_rect().size
@@ -227,7 +252,7 @@ func _run() -> void:
 	if _cancelled:
 		return
 	_objective("")
-	await _say("That's everything you need to get through a day. The Encyclopedia has the rest: direct solar links, the shield, comms, power numbers. Open it from the main menu or the pause menu.", true)
+	await _say("That's everything you need to get through a day. The Encyclopedia has the rest, including a page for every item on the supply sheet. Open it from the main menu or the pause menu.", true)
 	if _cancelled:
 		return
 	_leave(true)
@@ -252,15 +277,21 @@ func _chapter_order() -> void:
 	_shop_layer = CanvasLayer.new()
 	_shop_layer.layer = 10
 	add_child(_shop_layer)
-	var shop := GameScript.MarsGearManifest.new()
-	shop.deploy_confirmed.connect(func() -> void: _record_event("sent"))
-	_shop_layer.add_child(shop)
+	_shop = SupplyShop.new()
+	_shop.deploy_confirmed.connect(func() -> void: _record_event("sent"))
+	_shop_layer.add_child(_shop)
 	($Player as Node).call("set_input_locked", true)
-	_do("shop", "Order 1 Oxygen Maker and 2 Solar Panels, then send it")
+	await get_tree().process_frame
+	await _say("This is the supply sheet. Press + to add an item and - to take it off. The bar at the bottom is how much the rover can carry.", true, Dialogue.SCREEN, _shop.region("list"))
+	if _cancelled:
+		return
+	_step = "shop"
+	_objective("Order 1 Oxygen Maker and 2 Solar Panels, then press SEND ROVER", "shop")
 	await _wait_event("sent")
 	if _cancelled:
 		return
 	_shop_layer.queue_free()
+	_shop = null
 	_objective("")
 	var topped := _top_up("Life Support", 1)
 	topped = _top_up("Solar Panel", 2) or topped
@@ -439,6 +470,7 @@ func cancel_tutorial() -> void:
 	if is_instance_valid(_poll):
 		_poll.timeout.emit()
 	Dialogue.hide_dialogue()
+	Dialogue.avoid_rects = []
 	($Player as Node).call("set_input_locked", true)
 	var tc := get_tree().root.get_node_or_null("TouchControlsAutoload")
 	if tc != null and tc.has_method("_release_all"):
@@ -462,5 +494,4 @@ func _process(_delta: float) -> void:
 	if _objective_source != "" and is_instance_valid(_objective_label):
 		var t := InputSupport.expand(_objective_source)
 		if t != _objective_label.text:
-			_objective_label.text = t
-			_objective_panel.reset_size()
+			_objective(_objective_source, _objective_corner)

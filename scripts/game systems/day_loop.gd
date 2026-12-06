@@ -468,7 +468,7 @@ func _process(delta: float) -> void:
 	if not is_instance_valid(kit_lbl) or not is_instance_valid(time_lbl) or not is_instance_valid(bar):
 		return
 	# Only touch Controls when the shown value changes (text/theme writes re-layout).
-	var kits := GameManager.get_item_count("Med Kit")
+	var kits := GameManager.get_item_count(_kit().id)
 	if kits != _shown_kits:
 		_shown_kits = kits
 		kit_lbl.visible = kits > 0
@@ -497,17 +497,21 @@ func _unhandled_input(event: InputEvent) -> void:
 	if ended or GameManager.current_phase != GameManager.Phase.SURVIVE:
 		return
 	if event.is_action_pressed("use_medkit") and not event.is_echo():
-		if GameManager.get_item_count("Med Kit") <= 0:
+		if GameManager.get_item_count(_kit().id) <= 0:
 			return
 		if BaseManager.health >= 99.0:
 			_popup("You are already healthy!", MUTED)
 			return
-		GameManager.remove_from_inventory("Med Kit")
-		if int(GameManager.equipped_loadout.get("Med Kit", 0)) > GameManager.get_item_count("Med Kit"):
-			GameManager.equipped_loadout["Med Kit"] = GameManager.get_item_count("Med Kit")   # spent kits never come back
-		BaseManager.health = minf(100.0, BaseManager.health + 45.0)
+		GameManager.remove_from_inventory(_kit().id)
+		if int(GameManager.equipped_loadout.get(_kit().id, 0)) > GameManager.get_item_count(_kit().id):
+			GameManager.equipped_loadout[_kit().id] = GameManager.get_item_count(_kit().id)   # spent kits never come back
+		BaseManager.health = minf(100.0, BaseManager.health + _kit().effect_value)
 		SaveManager.request_checkpoint("medkit")
-		_popup("+45 health", Color(1.0, 0.5, 0.55))
+		_popup("+%s health" % _kit().value_text(), Color(1.0, 0.5, 0.55))
+
+## The carried healing item (effect_type "heal") from the shop data.
+func _kit() -> ShopItem:
+	return ShopCatalog.first_of("heal")
 
 func _popup(msg: String, col: Color) -> void:
 	var l := _lbl(26, col)

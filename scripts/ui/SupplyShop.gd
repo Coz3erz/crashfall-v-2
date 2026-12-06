@@ -1,0 +1,411 @@
+extends Control
+class_name SupplyShop
+## The morning supply request, drawn as a paper form clipped to a desk.
+## Pure view + input: every rule (weight, limits, refunds) lives in GameManager,
+## every item comes from ShopCatalog. Add items as data, not code.
+
+signal deploy_confirmed
+
+const DESK := Color(0.075, 0.06, 0.055)
+const PAPER := Color(0.94, 0.91, 0.84)
+const CARD := Color(0.97, 0.95, 0.9)
+const INK := Color(0.17, 0.15, 0.14)
+const INK_SOFT := Color(0.45, 0.41, 0.37)
+const RULE := Color(0.55, 0.68, 0.82, 0.45)
+const MARGIN_RED := Color(0.85, 0.35, 0.32, 0.55)
+const MARKER := Color(1.0, 0.86, 0.25, 0.42)
+const STAMP := Color(0.78, 0.16, 0.14)
+
+var font: Font
+var items: Array[ShopItem] = []
+var selected_index := 0
+var focus_on_bottom := false
+var selected_bottom_index := 0      ## 0 = send, 1 = clear
+var is_closing := false
+
+var _t := 0.0
+var _open := 0.0
+var _hl := 0.0                      ## highlighter swipe progress for the selected row
+var _bump: Array[float] = []        ## quantity "pop" per row
+var _shake: Array[float] = []       ## denied wiggle per row
+var _stamp := 0.0
+var _row_hits: Array[Rect2] = []
+var _minus_hits: Array[Rect2] = []
+var _plus_hits: Array[Rect2] = []
+var _bottom_hits: Array[Rect2] = []
+var _sfx: AudioStreamPlayer
+
+func _ready() -> void:
+	add_to_group("shop_ui")
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	focus_mode = Control.FOCUS_ALL
+	font = GameFont.get_font()
+	items = ShopCatalog.items()
+	_bump.resize(items.size())
+	_bump.fill(0.0)
+	_shake.resize(items.size())
+	_shake.fill(0.0)
+	_sfx = AudioStreamPlayer.new()
+	_sfx.bus = &"SFX"
+	_sfx.volume_db = -12.0
+	_sfx.stream = SynthSfx.beep_wav()
+	add_child(_sfx)
+
+func _process(delta: float) -> void:
+	_t += delta
+	_open = move_toward(_open, 1.0, delta * 2.2)
+	_hl = move_toward(_hl, 1.0, delta * 5.0)
+	for i in items.size():
+		_bump[i] = move_toward(_bump[i], 0.0, delta * 5.0)
+		_shake[i] = move_toward(_shake[i], 0.0, delta * 3.5)
+	if _stamp > 0.0:
+		_stamp = move_toward(_stamp, 0.0, delta * 2.0)
+	queue_redraw()
+
+static func _out(x: float) -> float:
+	return 1.0 - pow(1.0 - clampf(x, 0.0, 1.0), 3.0)
+
+## Screen rects of the sheet parts, for tutorial spotlights.
+func region(part: String) -> Rect2:
+	var L := _layout()
+	var sheet: Rect2 = L.sheet
+	match part:
+		"list":
+			return Rect2(sheet.position + Vector2(0, sheet.size.y * 0.18), Vector2(sheet.size.x, sheet.size.y * 0.6))
+		"load":
+			return Rect2(sheet.position + Vector2(0, sheet.size.y * 0.76), Vector2(sheet.size.x, sheet.size.y * 0.24))
+		"card":
+			return L.card
+	return sheet
+
+# ------------------------------------------------------------------ layout
+func _layout() -> Dictionary:
+	var vs := size
+	var m := clampf(vs.y * 0.05, 18.0, 44.0)
+	var sheet := Rect2(m, m, vs.x * 0.57 - m, vs.y - m * 2.0)
+	var card_w := vs.x - sheet.end.x - m * 2.0
+	var card := Rect2(sheet.end.x + m, m + 22.0, card_w, minf(vs.y - m * 2.0 - 22.0, card_w * 1.25))
+	return {"sheet": sheet, "card": card, "m": m}
+
+# ------------------------------------------------------------------ drawing
+func _draw() -> void:
+	var vs := size
+	var L := _layout()
+	draw_rect(Rect2(Vector2.ZERO, vs), DESK)
+	for i in 5:   # soft desk scuffs so the background isn't a flat fill
+		var p := Vector2(fmod(i * 337.0, vs.x), fmod(i * 211.0 + 90.0, vs.y))
+		draw_circle(p, 120.0 + i * 30.0, Color(1, 1, 1, 0.012))
+	var sheet: Rect2 = L.sheet
+	sheet.position.y += (1.0 - _out(_open * 1.4)) * vs.y * 0.35
+	var card: Rect2 = L.card
+	card.position.x += (1.0 - _out(_open * 1.4 - 0.25)) * vs.x * 0.45
+	_draw_sheet(sheet)
+	_draw_card(card)
+
+func _paper(r: Rect2, col: Color, angle := 0.0) -> void:
+	draw_set_transform(r.get_center(), angle)
+	var lr := Rect2(-r.size * 0.5, r.size)
+	draw_rect(Rect2(lr.position + Vector2(6, 8), lr.size), Color(0, 0, 0, 0.35))
+	draw_rect(lr, col)
+	draw_rect(Rect2(Vector2(lr.position.x, lr.end.y - 6.0), Vector2(lr.size.x, 6.0)), Color(0, 0, 0, 0.05))
+	draw_set_transform(Vector2.ZERO)
+
+func _draw_sheet(r: Rect2) -> void:
+	_paper(r, PAPER)
+	var cw := minf(160.0, r.size.x * 0.3)   # clipboard clip
+	var clip := Rect2(r.get_center().x - cw * 0.5, r.position.y - 14.0, cw, 30.0)
+	draw_rect(clip, Color(0.32, 0.32, 0.34))
+	draw_rect(Rect2(clip.position + Vector2(8, 6), clip.size - Vector2(16, 18)), Color(0.22, 0.22, 0.24))
+	var pad := clampf(r.size.x * 0.06, 18.0, 36.0)
+	var x0 := r.position.x + pad + 26.0
+	var x1 := r.end.x - pad
+	draw_line(Vector2(x0 - 12.0, r.position.y + 22.0), Vector2(x0 - 12.0, r.end.y - 6.0), MARGIN_RED, 1.5)
+	var hfs := clampi(int(r.size.y * 0.05), 18, 30)
+	var hy := r.position.y + pad + 14.0 + hfs
+	draw_string(font, Vector2(x0, hy), "SUPPLY REQUEST", HORIZONTAL_ALIGNMENT_LEFT, -1, hfs, INK)
+	var day := "DAY %d" % GameManager.current_sol
+	var dw := font.get_string_size(day, HORIZONTAL_ALIGNMENT_LEFT, -1, hfs).x
+	draw_string(font, Vector2(x1 - dw, hy), day, HORIZONTAL_ALIGNMENT_LEFT, -1, hfs, STAMP)
+	Diagram.stroke(self, Vector2(x0, hy + 8.0), font.get_string_size("SUPPLY REQUEST", HORIZONTAL_ALIGNMENT_LEFT, -1, hfs).x, Color(INK, 0.7), 1)
+	var nfs := clampi(int(hfs * 0.5), 11, 14)
+	var note_h := Diagram.text_box(self, font, MarsWeather.status_text, Rect2(x0, hy + 16.0, x1 - x0, nfs * 2.6), INK_SOFT, nfs, 10)
+	var ffs := clampi(int(r.size.y * 0.034), 14, 20)
+	var footer_h := ffs * 5.2
+	var rows_top := hy + 22.0 + note_h + 10.0
+	var rows_bot := r.end.y - pad - footer_h
+	var rh := minf((rows_bot - rows_top) / maxi(items.size(), 1), 70.0)
+	var fs := clampi(int(rh * 0.36), 13, 22)
+	_row_hits.clear()
+	_minus_hits.clear()
+	_plus_hits.clear()
+	for i in items.size():
+		var y := rows_top + i * rh
+		_draw_row(i, Rect2(x0, y, x1 - x0, rh), fs)
+		draw_line(Vector2(r.position.x + 6.0, y + rh), Vector2(r.end.x - 6.0, y + rh), RULE, 1.0)
+	_draw_footer(Rect2(x0, rows_bot + 8.0, x1 - x0, footer_h), ffs)
+
+func _draw_row(i: int, r: Rect2, fs: int) -> void:
+	var it := items[i]
+	var qty := GameManager.get_item_count(it.id)
+	var sel := not focus_on_bottom and i == selected_index
+	var can := GameManager.can_add(it.id)
+	r.position.x += sin(_shake[i] * 30.0) * 6.0 * _shake[i]
+	_row_hits.append(r)
+	var cy := r.position.y + r.size.y * 0.5
+	var text_y := cy + font.get_ascent(fs) * 0.42
+	var isz := minf(r.size.y * 0.62, 40.0)
+	var ibox := Rect2(r.position.x, cy - isz * 0.5, isz, isz)
+	Diagram.draw(self, it.icon, ibox, Color(INK, 0.8), font)
+	var b := clampf(r.size.y * 0.42, 18.0, 26.0)
+	var plus_c := Vector2(r.end.x - b, cy)
+	var minus_c := plus_c - Vector2(b * 2.0 + 74.0, 0.0)
+	var kg := "%d KG" % int(it.cost)
+	var sfs := maxi(fs - 6, 11)
+	var kw := font.get_string_size(kg, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs).x
+	var kg_x := minus_c.x - b - 14.0 - kw
+	var name_x := ibox.end.x + 14.0
+	var name_w := kg_x - name_x - 10.0
+	var label := it.name.to_upper()
+	var nfs := Diagram.fit_size(font, label, name_w, fs * 1.3, fs, 11)
+	if sel:
+		var tw := minf(font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, nfs).x, name_w)
+		Diagram.marker(self, Rect2(name_x - 6.0, cy - nfs * 0.75, tw + 12.0, nfs * 1.4), MARKER, i, _out(_hl))
+	draw_string(font, Vector2(name_x, text_y), label, HORIZONTAL_ALIGNMENT_LEFT, name_w, nfs, INK if (can or qty > 0) else INK_SOFT)
+	draw_string(font, Vector2(kg_x, text_y), kg, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs, INK_SOFT)
+	_circle_button(minus_c, b * 0.62, false, qty > 0 and GameManager.refundable(it.id) > 0, i)
+	_circle_button(plus_c, b * 0.62, true, can, i + 7)
+	_minus_hits.append(Rect2(minus_c - Vector2.ONE * b, Vector2.ONE * b * 2.0))
+	_plus_hits.append(Rect2(plus_c - Vector2.ONE * b, Vector2.ONE * b * 2.0))
+	var tc := Vector2((minus_c.x + plus_c.x) * 0.5, cy)
+	_tally(tc, qty, r.size.y * 0.42 * (1.0 + _bump[i] * 0.35))
+	if GameManager.at_max(it.id):
+		var mfs := maxi(sfs - 1, 10)
+		var mw := font.get_string_size("MAX", HORIZONTAL_ALIGNMENT_LEFT, -1, mfs).x
+		draw_string(font, tc + Vector2(-mw * 0.5, r.size.y * 0.42), "MAX", HORIZONTAL_ALIGNMENT_LEFT, -1, mfs, STAMP)
+
+## Pencil circle with a + or - drawn as strokes (no font glyphs).
+func _circle_button(c: Vector2, rad: float, plus: bool, enabled: bool, seed_i: int) -> void:
+	var col := Color(INK, 0.85) if enabled else Color(INK_SOFT, 0.35)
+	draw_arc(c, rad, 0.3 + seed_i * 0.4, TAU + 0.55 + seed_i * 0.4, 28, col, 1.8, true)
+	var s := rad * 0.5
+	draw_line(c - Vector2(s, 0), c + Vector2(s, 0.5), col, 2.2, true)
+	if plus:
+		draw_line(c - Vector2(0.5, s), c + Vector2(0, s), col, 2.2, true)
+
+## Tally marks in groups of five; a number once it would get crowded.
+func _tally(c: Vector2, n: int, h: float) -> void:
+	if n <= 0:
+		draw_line(c - Vector2(8, 0), c + Vector2(8, 0), Color(INK_SOFT, 0.5), 1.5, true)
+		return
+	if n > 9:
+		var t := str(n)
+		var fs := int(h * 1.1)
+		var w := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		draw_string(font, c + Vector2(-w * 0.5, fs * 0.4), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, INK)
+		return
+	var groups := ceili(n / 5.0)
+	var x := c.x - (n * 6.0 + (groups - 1) * 8.0) * 0.5
+	for i in n:
+		if i % 5 == 4:
+			draw_line(Vector2(x - 26.0, c.y + h * 0.35), Vector2(x - 1.0, c.y - h * 0.4), INK, 2.0, true)
+			x += 8.0
+			continue
+		draw_line(Vector2(x + sin(i * 2.3) * 1.2, c.y - h * 0.5), Vector2(x, c.y + h * 0.5), INK, 2.0, true)
+		x += 6.0
+
+func _draw_footer(r: Rect2, fs: int) -> void:
+	var cap := GameManager.budget_for_day(GameManager.current_sol)
+	var used := GameManager.load_used()
+	var frac := used / maxf(cap, 1.0)
+	draw_string(font, Vector2(r.position.x, r.position.y + fs), "ROVER LOAD", HORIZONTAL_ALIGNMENT_LEFT, -1, fs, INK)
+	var nums := "%d / %d KG" % [int(used), int(cap)]
+	var nw := font.get_string_size(nums, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	draw_string(font, Vector2(r.end.x - nw, r.position.y + fs), nums, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, STAMP if frac > 0.95 else INK)
+	var bar := Rect2(r.position.x, r.position.y + fs + 8.0, r.size.x, fs * 0.9)
+	Diagram.hand_rect(self, bar, Color(INK, 0.8), 3, 1.8)
+	Diagram.hatch(self, bar, frac, Color(INK, 0.55))
+	_bottom_hits.clear()
+	var by := bar.end.y + fs * 2.1
+	var bfs := fs + 2
+	var send := "SEND ROVER"
+	var sw := font.get_string_size(send, HORIZONTAL_ALIGNMENT_LEFT, -1, bfs).x
+	var sc := Vector2(r.position.x + sw * 0.5 + 18.0, by - bfs * 0.35)
+	draw_set_transform(sc, -0.035, Vector2.ONE * (1.0 + _stamp * 0.25))
+	var srect := Rect2(Vector2(-sw * 0.5 - 14.0, -bfs * 0.95), Vector2(sw + 28.0, bfs * 1.9))
+	if focus_on_bottom and selected_bottom_index == 0:
+		Diagram.marker(self, srect.grow(4.0), MARKER, 11)
+	Diagram.hand_rect(self, srect, STAMP, 5, 2.5)
+	draw_string(font, Vector2(-sw * 0.5, bfs * 0.38), send, HORIZONTAL_ALIGNMENT_LEFT, -1, bfs, STAMP)
+	draw_set_transform(Vector2.ZERO)
+	_bottom_hits.append(Rect2(sc + srect.position, srect.size))
+	var clear := "CLEAR LIST"
+	var cw := font.get_string_size(clear, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var cpos := Vector2(sc.x + sw * 0.5 + 60.0, by)
+	var clear_sel := focus_on_bottom and selected_bottom_index == 1
+	if clear_sel:
+		Diagram.marker(self, Rect2(cpos + Vector2(-6, -fs - 2), Vector2(cw + 12, fs + 10)), MARKER, 12)
+	draw_string(font, cpos, clear, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, INK if clear_sel else INK_SOFT)
+	_bottom_hits.append(Rect2(cpos + Vector2(-10, -fs - 8), Vector2(cw + 20, fs + 20)))
+	var hint := "%s %s  CHANGE    %s  SEND" % [InputSupport.label("ui_left"), InputSupport.label("ui_right"), InputSupport.label("ui_accept")]
+	if InputSupport.device_kind == "touch":
+		hint = "TAP + OR - TO CHANGE"
+	var hfs := maxi(fs - 6, 10)
+	var hw := font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, hfs).x
+	if hw < r.end.x - cpos.x - cw - 30.0:   # only when it fits; never overlaps the buttons
+		draw_string(font, Vector2(r.end.x - hw, by), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, hfs, Color(INK_SOFT, 0.7))
+
+func _draw_card(r: Rect2) -> void:
+	if items.is_empty():
+		return
+	var it := items[clampi(selected_index, 0, items.size() - 1)]
+	var ang := -0.018
+	_paper(r, CARD, ang)
+	draw_set_transform(r.get_center(), ang)
+	var lr := Rect2(-r.size * 0.5, r.size)
+	draw_rect(Rect2(Vector2(-r.size.x * 0.16, lr.position.y - 12.0), Vector2(r.size.x * 0.32, 26.0)), Color(0.93, 0.88, 0.7, 0.75))
+	var pad := clampf(r.size.x * 0.08, 14.0, 28.0)
+	var x := lr.position.x + pad
+	var w := lr.size.x - pad * 2.0
+	var y := lr.position.y + pad + 10.0
+	var title := it.name.to_upper()
+	var tfs := Diagram.fit_size(font, title, w, 40.0, clampi(int(r.size.x * 0.075), 16, 28), 12)
+	draw_string(font, Vector2(x, y + tfs), title, HORIZONTAL_ALIGNMENT_LEFT, w, tfs, INK)
+	Diagram.stroke(self, Vector2(x, y + tfs + 8.0), minf(font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs).x, w), Color(INK, 0.6), selected_index)
+	y += tfs + 22.0
+	var sfs := clampi(int(r.size.x * 0.042), 11, 16)
+	y += Diagram.text_box(self, font, it.stat_line(), Rect2(x, y, w, sfs * 2.6), STAMP, sfs, 10) + 10.0
+	var bottom := lr.end.y - pad
+	if not it.diagram.is_empty():
+		var dh := minf(lr.size.y * 0.3, w * 0.55)
+		var box := Rect2(x, y, w, dh)
+		Diagram.hand_rect(self, box, Color(INK_SOFT, 0.5), selected_index, 1.2)
+		Diagram.draw(self, it.diagram, box.grow(-10.0), Color(INK, 0.85), font)
+		y += dh + 14.0
+	var bfs := clampi(int(r.size.x * 0.046), 11, 17)
+	var remain := bottom - y
+	var fact_h := remain * 0.42 if it.fact != "" else 0.0
+	y += Diagram.text_box(self, font, it.describe(), Rect2(x, y, w, remain - fact_h - 10.0), INK, bfs, 10) + 14.0
+	if it.fact != "":
+		var ffs := maxi(bfs - 2, 10)
+		draw_string(font, Vector2(x, y + ffs), "WHY IT MATTERS", HORIZONTAL_ALIGNMENT_LEFT, -1, ffs, STAMP)
+		Diagram.text_box(self, font, it.fact, Rect2(x, y + ffs + 8.0, w, bottom - y - ffs - 8.0), INK_SOFT, ffs, 9)
+	draw_set_transform(Vector2.ZERO)
+
+# ------------------------------------------------------------------ input
+func _input(event: InputEvent) -> void:
+	if not visible or is_closing or items.is_empty():
+		return
+	event = InputSupport.menu_event(event)
+	if event is InputEventMouseMotion:
+		for i in _row_hits.size():
+			if _row_hits[i].has_point(event.position):
+				_select_row(i)
+				return
+		for i in _bottom_hits.size():
+			if _bottom_hits[i].has_point(event.position):
+				_select_bottom(i)
+				return
+	elif event is InputEventMouseButton and event.pressed:
+		var p: Vector2 = event.position
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			for i in _plus_hits.size():
+				if _plus_hits[i].has_point(p):
+					_select_row(i)
+					_adjust(i, 1)
+					return _handled()
+			for i in _minus_hits.size():
+				if _minus_hits[i].has_point(p):
+					_select_row(i)
+					_adjust(i, -1)
+					return _handled()
+			for i in _bottom_hits.size():
+				if _bottom_hits[i].has_point(p):
+					_select_bottom(i)
+					_execute_bottom(i)
+					return _handled()
+			for i in _row_hits.size():
+				if _row_hits[i].has_point(p):
+					_select_row(i)
+					return _handled()
+		elif event.button_index == MOUSE_BUTTON_RIGHT:
+			for i in _row_hits.size():
+				if _row_hits[i].has_point(p):
+					_select_row(i)
+					_adjust(i, -1)
+					return _handled()
+	elif event is InputEventKey and event.pressed and not event.echo:
+		match event.keycode:
+			KEY_UP, KEY_W:
+				_select_row(items.size() - 1 if focus_on_bottom else posmod(selected_index - 1, items.size()))
+			KEY_DOWN, KEY_S:
+				if focus_on_bottom:
+					_select_bottom(1 - selected_bottom_index)
+				elif selected_index < items.size() - 1:
+					_select_row(selected_index + 1)
+				else:
+					_select_bottom(0)
+			KEY_LEFT, KEY_A, KEY_MINUS:
+				if focus_on_bottom:
+					_select_bottom(1 - selected_bottom_index)
+				else:
+					_adjust(selected_index, -1)
+			KEY_RIGHT, KEY_D, KEY_EQUAL, KEY_PLUS:
+				if focus_on_bottom:
+					_select_bottom(1 - selected_bottom_index)
+				else:
+					_adjust(selected_index, 1)
+			KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
+				if focus_on_bottom:
+					_execute_bottom(selected_bottom_index)
+				else:
+					_adjust(selected_index, 1)
+			_:
+				return
+		_handled()
+
+func _handled() -> void:
+	get_viewport().set_input_as_handled()
+
+func _select_row(i: int) -> void:
+	if focus_on_bottom or selected_index != i:
+		focus_on_bottom = false
+		selected_index = i
+		_hl = 0.0
+		_beep(1.05 + 0.03 * i)
+
+func _select_bottom(i: int) -> void:
+	if not focus_on_bottom or selected_bottom_index != i:
+		focus_on_bottom = true
+		selected_bottom_index = i
+		_beep(1.1)
+
+func _adjust(i: int, dir: int) -> void:
+	if i < 0 or i >= items.size():
+		return
+	var ok := GameManager.try_add(items[i].id) if dir > 0 else GameManager.try_remove(items[i].id)
+	if ok:
+		_bump[i] = 1.0
+		SaveManager.request_checkpoint("shop")
+		_beep(1.35 if dir > 0 else 0.9)
+	else:
+		_shake[i] = 1.0
+		_beep(0.6)
+
+func _execute_bottom(i: int) -> void:
+	if i == 0:
+		if is_closing:
+			return
+		is_closing = true
+		_stamp = 1.0
+		_beep(0.7)
+		get_tree().create_timer(0.22).timeout.connect(func() -> void: deploy_confirmed.emit())
+	else:
+		GameManager.clear_order()
+		for k in items.size():
+			_bump[k] = 0.6
+		_beep(0.8)
+
+func _beep(pitch: float) -> void:
+	_sfx.pitch_scale = pitch
+	_sfx.play()
