@@ -154,9 +154,9 @@ func _setup_environment() -> void:
 	env.background_mode = Environment.BG_CANVAS      # required for 2D glow
 	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR   # keep your original colours
 	env.glow_enabled = true
-	env.glow_intensity = 0.45
-	env.glow_strength = 0.45
-	env.glow_bloom = 0.02
+	env.glow_intensity = 0.4
+	env.glow_strength = 0.6
+	env.glow_bloom = 0.04
 	env.glow_hdr_threshold = 1.15
 	env.glow_hdr_scale = 0.9
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
@@ -204,14 +204,15 @@ func _setup_lighting() -> void:
 func _make_light(col: Color, energy: float, scl: float, shadows: bool) -> PointLight2D:
 	var l := PointLight2D.new()
 	l.texture = soft_tex
-	l.texture_scale = scl
+	l.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	l.texture_scale = scl * 1.25   # wider + softer so pools blend into each other
 	l.color = col
 	l.energy = energy
 	l.shadow_enabled = shadows
 	if shadows:
-		l.shadow_filter = Light2D.SHADOW_FILTER_PCF5
-		l.shadow_filter_smooth = 2.0
-		l.shadow_color = Color(0, 0, 0, 0.75)
+		l.shadow_filter = Light2D.SHADOW_FILTER_PCF13
+		l.shadow_filter_smooth = 6.0
+		l.shadow_color = Color(0, 0, 0, 0.55)
 	return l
 
 func _add_occluder_from_body(body: Node2D) -> void:
@@ -280,7 +281,7 @@ func _update_lighting(delta: float) -> void:
 			var vis := m.get_node_or_null("Visual") as ColorRect
 			if vis == null:
 				continue
-			var l := _make_light(vis.color, 1.0, 2.2, false)
+			var l := _make_light(ModuleArt.light_color(m.module_name), 0.0, 2.4, false)
 			l.position = vis.position + vis.size * 0.5
 			m.add_child(l)
 			_module_lights[m] = l
@@ -291,12 +292,12 @@ func _update_lighting(delta: float) -> void:
 			continue
 		if m.is_broken:
 			var pulse := 0.5 + 0.5 * sin(_t * 10.0)
-			light.color = Color(1.0, 0.15, 0.1)
-			light.energy = 0.5 + 1.0 * pulse
+			light.color = light.color.lerp(Color(1.0, 0.2, 0.12), delta * 6.0)
+			light.energy = 0.45 + (0.25 if GameSettings.settings.get("reduce_flashing", false) else 0.6) * pulse
 			vis2.modulate = Color(1.0 + 0.3 * pulse, 1.0, 1.0)
 		elif m.is_powered or m.module_name == "Reactor":
-			light.color = m.base_visual_color
-			light.energy = lerpf(light.energy, 1.3 + 0.12 * sin(_t * 3.0), delta * 6.0)
+			light.color = light.color.lerp(ModuleArt.light_color(m.module_name), delta * 4.0)
+			light.energy = lerpf(light.energy, 0.85 + 0.06 * sin(_t * 1.7 + m.get_instance_id() % 7), delta * 3.0)
 			vis2.modulate = Color(GLOW, GLOW, GLOW)
 		else:
 			light.energy = lerpf(light.energy, 0.12, delta * 4.0)
@@ -524,11 +525,19 @@ func _box(bg: Color, border: Color, bw: int, radius: int, glow: int) -> StyleBox
 	s.content_margin_bottom = 8
 	return s
 
+## Smooth, diffused falloff: a long soft tail (roughly inverse-square), no visible rings.
 func _radial_tex(sz: int, _unused: float) -> GradientTexture2D:
 	var g := Gradient.new()
-	g.set_color(0, Color(1, 1, 1, 1))
-	g.set_color(1, Color(1, 1, 1, 0))
-	g.add_point(0.35, Color(1, 1, 1, 0.55))
+	g.interpolation_mode = Gradient.GRADIENT_INTERPOLATE_CUBIC
+	var offs := PackedFloat32Array()
+	var cols := PackedColorArray()
+	for i in 13:
+		var x := float(i) / 12.0
+		var a := pow(1.0 - x, 2.4) * (1.0 - 0.15 * x)
+		offs.append(x)
+		cols.append(Color(1, 1, 1, a))
+	g.offsets = offs
+	g.colors = cols
 	var tex := GradientTexture2D.new()
 	tex.gradient = g
 	tex.fill = GradientTexture2D.FILL_RADIAL
