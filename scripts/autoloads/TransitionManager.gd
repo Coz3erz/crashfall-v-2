@@ -1,54 +1,96 @@
+# CHANGELOG (2026-12-09): Shutter is now pixel-art blast doors with synced slam / hiss sounds.
 # CHANGELOG (2026-11-15): Persistent blackout across reloads; serialize scene changes; cancel competing fade tweens safely.
 extends CanvasLayer
-## Plain fade (used by the cutscene - unchanged) + a new SHUTTER wipe used by day/shop/survival.
+## Plain fade (used by the cutscene - unchanged) + the blast-door wipe used by day/shop/survival.
 
 var overlay: ColorRect
 var transitioning: bool = false
 var _fade_tween: Tween
 var _fade_generation := 0
 
-var shutter: ColorRect
+var shutter: BlastDoors
 var shutter_progress: float = 0.0
-var _shutter_mat: ShaderMaterial
 var _shutter_tween: Tween
 var _shutter_generation := 0
 
-## set by game.gd from its "Transition SFX" exports
+## set by game.gd from its "Transition SFX" exports (falls back to the generated door sounds)
 var sfx_close: AudioStream
 var sfx_open: AudioStream
 var sfx_volume_db: float = -4.0
+const DEFAULT_CLOSE := "res://sounds/sfx/gen/door_close.wav"
+const DEFAULT_OPEN := "res://sounds/sfx/gen/door_open.wav"
+## door_close.wav hits its slam this many seconds in; the sound is offset so the slam lands on contact
+const SLAM_AT := 0.5
 
-const SHUTTER_SHADER := """
-shader_type canvas_item;
-uniform float progress : hint_range(0.0, 1.0) = 0.0;
-uniform vec4 edge_color : source_color = vec4(0.4, 0.9, 1.0, 1.0);
-uniform float strips = 12.0;
-float hash(float n) { return fract(sin(n * 91.345) * 43758.5453); }
-void fragment() {
-	vec2 uv = UV;
-	float row = floor(uv.y * strips);
-	float stagger = hash(row) * 0.4;
-	float p = clamp((progress * 1.4 - stagger), 0.0, 1.0);
-	p = p * p * (3.0 - 2.0 * p);
-	// alternate rows sweep in from opposite sides so they meet in the middle
-	float x = (mod(row, 2.0) < 1.0) ? uv.x : 1.0 - uv.x;
-	float covered = step(x, p);
-	float d = x - p;
-	float moving = step(0.001, p) * step(p, 0.995);
-	float glow = exp(-abs(d) * 55.0) * moving;
-	float core = exp(-abs(d) * 260.0) * moving;
-	// faint seams between strips that vanish as the screen closes
-	float seam = smoothstep(0.0, 0.06, fract(uv.y * strips));
-	seam *= smoothstep(1.0, 0.0, fract(uv.y * strips) * 14.0 - 12.0);
-	float seam_amt = (1.0 - smoothstep(0.85, 1.0, progress)) * covered;
-	vec3 base = vec3(0.012, 0.016, 0.026);
-	base += edge_color.rgb * 0.05 * (1.0 - seam) * seam_amt * 6.0;
-	base *= 0.94 + 0.06 * sin(uv.y * 900.0);
-	vec3 col = base + edge_color.rgb * glow * 0.9 + vec3(1.0) * core * 1.6;
-	float a = max(covered, clamp(glow * 0.9 + core, 0.0, 1.0));
-	COLOR = vec4(col, a);
-}
-"""
+## Two pixel-art blast door halves (sprites/ui/door_*.png, drawn on the 4px grid) that slide
+## together, interlock their teeth, shake on impact and blink their warning lamps.
+class BlastDoors extends Control:
+	var progress := 0.0
+	var lamp := Color(1.0, 0.82, 0.35)
+	var moving := false
+	var shake := 0.0
+	var t := 0.0
+	var top_tex: Texture2D
+	var bot_tex: Texture2D
+	const TW := 64.0
+	const TH := 100.0
+	const TEETH := 4.0
+	const FILL := Color(0.204, 0.22, 0.286)      # plate colour above / below the textures on tall screens
+
+	func _ready() -> void:
+		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		top_tex = load("res://sprites/ui/door_top.png")
+		bot_tex = load("res://sprites/ui/door_bottom.png")
+
+	func _process(d: float) -> void:
+		t += d
+		shake = maxf(0.0, shake - d)
+		if visible:
+			queue_redraw()
+
+	func _px() -> float:
+		return maxf(1.0, floorf(size.y / 180.0))
+
+	func _draw() -> void:
+		if progress <= 0.0 or top_tex == null or bot_tex == null:
+			return
+		var s := _px()
+		var h := size.y
+		var mid := floorf(h * 0.5 / s) * s
+		var jolt := 0.0
+		if shake > 0.0:
+			jolt = (s if int(t * 40.0) % 2 == 0 else -s) * ceilf(shake * 6.0) * 0.5
+		# Closed: the top half's teeth sit in the bottom half's notches, seam centred on screen.
+		# Open: both halves are just off screen. Positions snap to whole art pixels.
+		var top_bottom := floorf(lerpf(-2.0 * s, mid + TEETH * 0.5 * s, progress) / s) * s + jolt
+		var by := floorf(lerpf(h + 2.0 * s, mid - TEETH * 0.5 * s, progress) / s) * s + jolt
+		var tile := TW * s
+		var cols := int(ceilf(size.x / tile)) + 1
+		var x0 := -fposmod(size.x * 0.5, tile)
+		# top half
+		var ty := top_bottom - TH * s
+		if ty > 0.0:
+			draw_rect(Rect2(0, 0, size.x, ty + s), FILL)
+		for i in cols:
+			draw_texture_rect(top_tex, Rect2(x0 + i * tile, ty, tile, TH * s), false)
+		draw_rect(Rect2(0, top_bottom, size.x, s * 2.0), Color(0, 0, 0, 0.35))
+		# bottom half
+		for i in cols:
+			draw_texture_rect(bot_tex, Rect2(x0 + i * tile, by, tile, TH * s), false)
+		if by + TH * s < h:
+			draw_rect(Rect2(0, by + TH * s - s, size.x, h - (by + TH * s) + s), FILL)
+		# warning lamps (hard blink while moving, steady when sealed)
+		var on := (not moving and progress >= 0.999) or fmod(t, 0.3) < 0.15
+		var lc := lamp if on else lamp.darkened(0.7)
+		for i in cols:
+			var lx := x0 + i * tile
+			draw_rect(Rect2(lx + 50.0 * s, ty + 20.0 * s, 2.0 * s, 2.0 * s), lc)
+			draw_rect(Rect2(lx + 12.0 * s, by + 60.0 * s, 2.0 * s, 2.0 * s), lc)
+			if on:
+				draw_rect(Rect2(lx + 50.0 * s, ty + 20.0 * s, s, s), lc.lightened(0.5))
+				draw_rect(Rect2(lx + 12.0 * s, by + 60.0 * s, s, s), lc.lightened(0.5))
 
 func _ready() -> void:
 	layer = 200
@@ -60,15 +102,8 @@ func _ready() -> void:
 	overlay.modulate.a = 0.0
 	add_child(overlay)
 
-	shutter = ColorRect.new()
-	shutter.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	shutter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	shutter = BlastDoors.new()
 	shutter.visible = false
-	var sh := Shader.new()
-	sh.code = SHUTTER_SHADER
-	_shutter_mat = ShaderMaterial.new()
-	_shutter_mat.shader = sh
-	shutter.material = _shutter_mat
 	add_child(shutter)
 
 func _fade(alpha: float, duration: float) -> void:
@@ -114,44 +149,62 @@ func change_scene(path: String, duration: float = 0.5) -> void:
 	await _fade(0.0, duration)
 	transitioning = false
 
-# Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬ shutter wipe Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
+# ---------------------------------------------------------------- blast doors
 func _set_shutter(v: float) -> void:
 	shutter_progress = v
+	shutter.progress = v
 	shutter.visible = v > 0.0
-	_shutter_mat.set_shader_parameter("progress", v)
+	shutter.queue_redraw()
 
 func _run_shutter(to: float, duration: float, color: Color) -> void:
 	_shutter_generation += 1
 	var generation := _shutter_generation
-	_shutter_mat.set_shader_parameter("edge_color", color)
+	shutter.lamp = color
 	if _shutter_tween != null and _shutter_tween.is_valid():
 		_shutter_tween.kill()
 	shutter.mouse_filter = Control.MOUSE_FILTER_STOP
-	_play(sfx_close if to >= 1.0 else sfx_open)
+	shutter.moving = true
 	_shutter_tween = create_tween()
-	_shutter_tween.tween_method(_set_shutter, shutter_progress, to, duration).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	if to >= 1.0:
+		_play(sfx_close if sfx_close != null else load(DEFAULT_CLOSE), maxf(0.0, SLAM_AT - duration), maxf(0.0, duration - SLAM_AT))
+		# heavy doors: accelerate shut, then a hard stop with a shake
+		_shutter_tween.tween_method(_set_shutter, shutter_progress, 1.0, duration).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		_shutter_tween.tween_callback(func() -> void: shutter.shake = 0.18)
+	else:
+		_play(sfx_open if sfx_open != null else load(DEFAULT_OPEN))
+		# unlatch jolt, a beat, then slide apart
+		var from := shutter_progress
+		var crack := maxf(0.0, from - 0.035)
+		_shutter_tween.tween_method(_set_shutter, from, crack, duration * 0.12)
+		_shutter_tween.tween_interval(duration * 0.12)
+		_shutter_tween.tween_method(_set_shutter, crack, 0.0, duration * 0.76).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
 	while generation == _shutter_generation and _shutter_tween.is_running():
 		await get_tree().process_frame
-	if generation == _shutter_generation and to <= 0.0:
-		shutter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if generation == _shutter_generation:
+		shutter.moving = false
+		if to <= 0.0:
+			shutter.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-## Blinds slam shut with a glowing edge.
+## Blast doors slam shut (lamps blink in `color`).
 func shutter_close(duration: float = 0.6, color: Color = Color(0.4, 0.9, 1.0)) -> void:
 	await _run_shutter(1.0, duration, color)
 
-## Blinds sweep open.
+## Blast doors unlatch and slide open.
 func shutter_open(duration: float = 0.7, color: Color = Color(0.4, 0.9, 1.0)) -> void:
 	await _run_shutter(0.0, duration, color)
 
-func _play(stream: AudioStream) -> void:
+func _play(stream: AudioStream, from: float = 0.0, delay: float = 0.0) -> void:
 	if stream == null:
 		return
 	var pl := AudioStreamPlayer.new()
-	pl.bus = &"SFX"
 	pl.stream = stream
 	pl.volume_db = sfx_volume_db
-	if AudioServer.get_bus_index("SFX") != -1:
-		pl.bus = &"SFX"
+	pl.bus = &"SFX" if AudioServer.get_bus_index("SFX") != -1 else &"Master"
 	add_child(pl)
 	pl.finished.connect(pl.queue_free)
-	pl.play()
+	if delay > 0.0:
+		get_tree().create_timer(delay, true).timeout.connect(func() -> void:
+			if is_instance_valid(pl):
+				pl.play(from))
+	else:
+		pl.play(from)

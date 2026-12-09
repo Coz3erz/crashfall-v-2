@@ -626,7 +626,7 @@ func _resume_run(snap: RunSnapshot) -> void:
 		var secs := int(ceil(day_loop.time_left))
 		await day_loop.banner("WELCOME BACK", "%d:%02d left until sunrise. Pick up where you left off." % [secs / 60, secs % 60], Color(0.4, 0.92, 1.0), 2.0)
 	else:
-		await day_loop.banner("HOLD THE BASE", day_loop.survive_sub(), Color(1.0, 0.35, 0.3), 2.2)
+		await day_loop.banner("HOLD THE BASE", day_loop.survive_sub(), Color(1.0, 0.35, 0.3), 2.2, "klaxon")
 	if day_loop._leaving:
 		return
 	GameManager.current_phase = GameManager.Phase.SURVIVE
@@ -1070,7 +1070,7 @@ func _start_rover_transition() -> void:
 		await trans.shutter_open(0.6, Color(1.0, 0.35, 0.3))
 		if not _rover_alive(gen):
 			return
-	await day_loop.banner("HOLD THE BASE", day_loop.survive_sub(), Color(1.0, 0.35, 0.3), 2.2)
+	await day_loop.banner("HOLD THE BASE", day_loop.survive_sub(), Color(1.0, 0.35, 0.3), 2.2, "klaxon")
 	if not _rover_alive(gen):
 		return
 	_finish_rover()
