@@ -1,5 +1,14 @@
 extends Node2D
 class_name ModuleArt
+## Draws a module from its hand-made pixel sprite sheet (sprites/modules/pixel, authored by
+## tools/art/modules.py). One art pixel = 4 world units, the same grid as the astronaut.
+##
+## Layers per module:  <name>.png       8-frame strip, everything unlit
+##                     <name>_glow.png  lit LEDs / coils / screens (faded in with power)
+##                     <name>_tint.png  greyscale parts coloured at runtime (reactor plasma)
+##                     <name>_dmg.png   scorch + cracks shown while broken
+## The art is always drawn upright in world space (it is 3/4 view, lit from the top-left),
+## even when the module node itself is rotated, like the reactor in game.tscn.
 
 const GHOST_CODE := """shader_type canvas_item;
 uniform vec4 tint : source_color = vec4(0.35, 0.85, 1.3, 1.0);
@@ -9,31 +18,63 @@ void vertex() {
 }
 void fragment() {
 	float l = dot(COLOR.rgb, vec3(0.299, 0.587, 0.114));
-	float lines = 0.7 + 0.3 * step(0.5, fract(wpos.y * 0.3));
-	float sweep = pow(max(0.0, sin(wpos.y * 0.045 - TIME * 2.6)), 20.0);
-	vec3 c = tint.rgb * (0.25 + l * 1.15) * lines + tint.rgb * sweep * 0.7;
-	COLOR = vec4(c, COLOR.a * 0.92);
+	float lines = 0.72 + 0.28 * step(0.5, fract(wpos.y * 0.125));
+	float sweep = step(0.985, fract(wpos.y * 0.004 - TIME * 0.5));
+	vec3 c = tint.rgb * (0.3 + l * 1.1) * lines + tint.rgb * sweep * 0.5;
+	COLOR = vec4(c, COLOR.a * 0.85);
 }
 """
 
+const PX := 4.0
+const FRAMES := 8
+const DIR := "res://sprites/modules/pixel/"
+const SHEETS := {
+	"Solar Panel": ["solar", 3.0],
+	"Reactor": ["reactor", 7.0],
+	"Life Support": ["life", 12.0],
+	"Thermal Control": ["thermal", 6.0],
+	"Shield": ["shield", 6.0],
+	"Comms": ["comms", 4.0],
+}
+## Light colour per machine, also used by Polish for the coloured floor light.
+const LIGHT := {
+	"Solar Panel": Color(1.0, 0.85, 0.45),
+	"Reactor": Color(0.35, 0.95, 1.0),
+	"Life Support": Color(0.4, 1.0, 0.85),
+	"Thermal Control": Color(1.0, 0.55, 0.22),
+	"Shield": Color(0.7, 0.55, 1.0),
+	"Comms": Color(1.0, 0.45, 0.75),
+}
+const CYAN := Color(0.37, 0.92, 1.0)
+const HOT := Color(1.0, 0.42, 0.16)
+
 static var _ghost_shader: Shader
+static var _tex_cache: Dictionary = {}
 
 var host: BaseModule
 var kind: String = ""
 var rect := Rect2(0, 0, 256, 256)
 var ghost := false
 var t := 0.0
-var spin := 0.0
-var flow := 0.0
-var slow := 0.0
+var anim := 0.0
 var power_k := 0.0
 var broken_k := 0.0
 var build_k := 1.0
-var box := StyleBoxFlat.new()
 var rng := RandomNumberGenerator.new()
 var _blocked := false
 var _synced := false
 var _phase := 0.0
+var _flicker := 1.0
+var _was_on := false
+
+var _base: Texture2D
+var _glow: Texture2D
+var _tint: Texture2D
+var _dmg: Texture2D
+var _icons: Texture2D
+var _fps := 6.0
+var _fw := 0
+var _fh := 0
 
 static func make_ghost_material() -> ShaderMaterial:
 	if _ghost_shader == null:
@@ -43,20 +84,44 @@ static func make_ghost_material() -> ShaderMaterial:
 	m.shader = _ghost_shader
 	return m
 
+static func light_color(module_name: String) -> Color:
+	return LIGHT.get(module_name, Color(0.7, 0.85, 1.0))
+
+static func _tex(path: String) -> Texture2D:
+	if _tex_cache.has(path):
+		return _tex_cache[path]
+	var tx: Texture2D = load(path) if ResourceLoader.exists(path) else null
+	_tex_cache[path] = tx
+	return tx
+
 func _ready() -> void:
 	host = get_parent() as BaseModule
 	if host == null:
 		set_process(false)
 		return
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	kind = host.module_name
 	ghost = bool(host.get_meta("is_ghost", false))
 	_phase = randf() * 10.0
 	t = _phase
-	box.anti_aliasing = true
+	anim = randf() * FRAMES
+	rng.randomize()
 	var col := host.get_node_or_null("CollisionShape2D") as CollisionShape2D
 	if col != null and col.shape is RectangleShape2D:
 		var sz: Vector2 = (col.shape as RectangleShape2D).size
 		rect = Rect2(col.position - sz * 0.5, sz)
+	var sheet: Array = SHEETS.get(kind, [])
+	if not sheet.is_empty():
+		var n: String = sheet[0]
+		_fps = sheet[1]
+		_base = _tex(DIR + n + ".png")
+		_glow = _tex(DIR + n + "_glow.png")
+		_tint = _tex(DIR + n + "_tint.png")
+		_dmg = _tex(DIR + n + "_dmg.png")
+	_icons = _tex(DIR + "icons.png")
+	if _base != null:
+		_fw = int(_base.get_width() / FRAMES)
+		_fh = _base.get_height()
 	if ghost:
 		process_mode = Node.PROCESS_MODE_ALWAYS
 		power_k = 1.0
@@ -78,13 +143,18 @@ func _process(delta: float) -> void:
 	if host == null:
 		return
 	t += delta
-	var target := 1.0 if _is_active() else 0.0
-	power_k = lerpf(power_k, target, 1.0 - exp(-5.0 * delta))
-	broken_k = lerpf(broken_k, 1.0 if host.is_broken else 0.0, 1.0 - exp(-8.0 * delta))
+	var on := _is_active()
+	power_k = move_toward(power_k, 1.0 if on else 0.0, delta * (2.2 if on else 3.5))
+	broken_k = move_toward(broken_k, 1.0 if host.is_broken else 0.0, delta * 6.0)
 	build_k = clampf(host.build_progress / 100.0, 0.0, 1.0) if host.is_constructing else 1.0
-	spin += delta * 9.0 * power_k
-	flow += delta * 70.0 * power_k
-	slow += delta * (0.35 + 0.9 * power_k)
+	# fans / coils spin down instead of stopping dead
+	anim += delta * _fps * maxf(power_k, 0.0)
+	# lights stutter for a moment when a machine first gets power
+	if on and not _was_on and not ghost:
+		_flicker = 0.0
+	_was_on = on
+	if _flicker < 1.0:
+		_flicker = minf(1.0, _flicker + delta * 1.6)
 	if ghost:
 		_sync_ghost()
 	queue_redraw()
@@ -102,395 +172,183 @@ func _sync_ghost() -> void:
 		if ch is CanvasItem and (ch as CanvasItem).material is ShaderMaterial:
 			((ch as CanvasItem).material as ShaderMaterial).set_shader_parameter("tint", tint)
 
-func _col(c: Color, k: float, a: float = 1.0) -> Color:
-	return Color(c.r * k, c.g * k, c.b * k, a)
+# ---------------------------------------------------------------- drawing helpers
+## World-upright transform centred on the footprint, in art pixels.
+func _art_space() -> float:
+	var wc := host.to_global(rect.get_center())
+	var r := host.global_rotation
+	var sz := rect.size
+	if absf(sin(r)) > 0.7:
+		sz = Vector2(sz.y, sz.x)
+	var s := PX
+	if _fw > 0:
+		s = minf(sz.x / float(_fw), sz.y / float(_fh))
+		s = maxf(1.0, floorf(s + 0.01)) if s >= 1.0 else s
+	var xf := Transform2D(0.0, Vector2(s, s), 0.0, wc)
+	draw_set_transform_matrix(get_global_transform().affine_inverse() * xf)
+	return s
 
-func _rbox(r: Rect2, fill: Color, border: Color = Color(0, 0, 0, 0), radius: int = 6, bw: int = 0) -> void:
-	box.bg_color = fill
-	box.border_color = border
-	box.set_border_width_all(bw)
-	box.set_corner_radius_all(radius)
-	draw_style_box(box, r)
+func _frame() -> int:
+	if kind == "Solar Panel":
+		# one sun glint every few seconds rather than a constant shimmer
+		var cyc := fposmod(t * 0.9, 6.0)
+		return int(cyc * 4.0) if cyc < 2.0 else 0
+	return int(anim) % FRAMES
 
-func _glow(p: Vector2, rad: float, col: Color, a: float) -> void:
-	if not GameSettings.glow_enabled():
+func _src(f: int, y0: float = 0.0, h: float = -1.0) -> Rect2:
+	return Rect2(f * _fw, y0, _fw, _fh if h < 0.0 else h)
+
+func _dst(y0: float = 0.0, h: float = -1.0) -> Rect2:
+	return Rect2(-_fw * 0.5, -_fh * 0.5 + y0, _fw, _fh if h < 0.0 else h)
+
+func _blit(tex: Texture2D, f: int, col: Color = Color.WHITE, off: Vector2 = Vector2.ZERO) -> void:
+	if tex == null:
 		return
-	for i in 5:
-		var k := float(i) / 4.0
-		draw_circle(p, rad * (1.0 + k * 1.3), Color(col.r, col.g, col.b, a * (1.0 - k) * 0.28))
+	var d := _dst()
+	d.position += off
+	draw_texture_rect_region(tex, d, _src(f), col)
 
-func _disc(p: Vector2, rad: float, fill: Color, rim: Color, w: float) -> void:
-	draw_circle(p, rad, fill)
-	draw_arc(p, rad, 0.0, TAU, 48, rim, w, true)
+func _px_rect(x: float, y: float, w: float, h: float, col: Color) -> void:
+	draw_rect(Rect2(-_fw * 0.5 + x, -_fh * 0.5 + y, w, h), col)
 
-func _led(p: Vector2, col: Color, on: float) -> void:
-	var lit := on * (0.65 + 0.35 * sin(t * 5.0 + p.x))
-	draw_circle(p, 3.6, Color(0.04, 0.05, 0.07))
-	draw_circle(p, 2.5, col.darkened(0.75).lerp(_col(col, 1.3), lit))
-	if lit > 0.3:
-		_glow(p, 3.0, col, lit)
+## 1-px outline that follows the sprite silhouette.
+func _silhouette(f: int, col: Color) -> void:
+	for o in [Vector2(-1, 0), Vector2(1, 0), Vector2(0, -1), Vector2(0, 1)]:
+		_blit(_base, f, col, o)
 
-func _bolts(r: Rect2, inset: float) -> void:
-	for i in 4:
-		var p := Vector2(r.position.x + inset if i % 2 == 0 else r.end.x - inset, r.position.y + inset if i < 2 else r.end.y - inset)
-		draw_circle(p, 3.4, Color(0.3, 0.34, 0.4))
-		draw_circle(p, 1.6, Color(0.1, 0.11, 0.14))
+func _icon(idx: int, y_off: float, col: Color = Color.WHITE) -> void:
+	if _icons == null:
+		return
+	var iw := 11.0
+	var bob := 1.0 if fmod(t, 1.0) < 0.5 else 0.0
+	draw_texture_rect_region(_icons, Rect2(-iw * 0.5, -_fh * 0.5 - 13.0 - bob + y_off, iw, 10.0), Rect2(idx * iw, 0, iw, 10), col)
 
-func _brackets(r: Rect2, col: Color, ln: float, w: float) -> void:
-	var corners: Array[Vector2] = [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]
-	var sx: Array[float] = [1.0, -1.0, -1.0, 1.0]
-	var sy: Array[float] = [1.0, 1.0, -1.0, -1.0]
-	for i in 4:
-		var p: Vector2 = corners[i]
-		draw_line(p, p + Vector2(ln * sx[i], 0.0), col, w)
-		draw_line(p, p + Vector2(0.0, ln * sy[i]), col, w)
-
-func _hex(c: Vector2, rad: float, rot: float = 0.0) -> PackedVector2Array:
-	var pts := PackedVector2Array()
-	for i in 6:
-		pts.append(c + Vector2.from_angle(rot + i * PI / 3.0) * rad)
-	return pts
-
-func _loop(pts: PackedVector2Array) -> PackedVector2Array:
-	var out := pts.duplicate()
-	out.append(pts[0])
-	return out
-
-func _path_len(pts: PackedVector2Array) -> float:
-	var total := 0.0
-	for i in pts.size() - 1:
-		total += pts[i].distance_to(pts[i + 1])
-	return total
-
-func _path_point(pts: PackedVector2Array, s: float) -> Vector2:
-	var rem := s
-	for i in pts.size() - 1:
-		var seg := pts[i].distance_to(pts[i + 1])
-		if rem <= seg:
-			return pts[i].lerp(pts[i + 1], rem / maxf(seg, 0.001))
-		rem -= seg
-	return pts[pts.size() - 1]
-
+# ---------------------------------------------------------------- main draw
 func _draw() -> void:
 	if host == null:
 		return
-	if not ghost:
-		_rbox(Rect2(rect.position + Vector2(6, 10), rect.size), Color(0, 0, 0, 0.35), Color(0, 0, 0, 0), 12, 0)
-	match kind:
-		"Solar Panel":
-			_draw_solar()
-		"Reactor":
-			_draw_reactor()
-		"Life Support":
-			_draw_life()
-		"Thermal Control":
-			_draw_thermal()
-		"Shield":
-			_draw_shield()
-		"Comms":
-			_draw_comms()
-		_:
-			_rbox(rect, Color(0.2, 0.22, 0.28), Color(0.6, 0.65, 0.75), 8, 3)
+	if _base == null:
+		draw_rect(rect, Color(0.2, 0.22, 0.28))
+		return
+	_art_space()
+	var f := _frame()
 	if ghost:
+		_blit(_base, f)
 		_draw_blueprint()
-	elif host.is_constructing:
-		_draw_scaffold()
-	else:
-		_draw_state()
+		return
+	if host.is_constructing:
+		_draw_construct(f)
+		return
+	# contact shadow: the sprite itself, black, nudged down-right
+	_blit(_base, f, Color(0, 0, 0, 0.38), Vector2(1, 2))
+	if broken_k > 0.02:
+		var blink := 1.0 if fmod(t, 0.5) < 0.25 else 0.35
+		_silhouette(f, Color(1.0, 0.18, 0.12, broken_k * blink))
+	var shake := Vector2.ZERO
+	if host.is_broken and fmod(t, 1.7) < 0.12:
+		shake = Vector2(float(rng.randi_range(-1, 1)), 0.0)
+	var body := Color.WHITE.lerp(Color(0.78, 0.64, 0.62), broken_k)
+	_blit(_base, f, body, shake)
+	var on := power_k * _flicker_mul()
+	if _tint != null:
+		_blit(_tint, f, _tint_color(on), shake)
+	_draw_gauges(on)
+	if _glow != null:
+		var g := on
+		if host.is_broken:
+			g = 0.9 if rng.randf() < 0.06 else 0.0   # dying LEDs spit now and then
+		if g > 0.01:
+			var k := 1.55 if GameSettings.glow_enabled() else 1.15
+			_blit(_glow, f, Color(k, k, k, g), shake)
+	if broken_k > 0.02 and _dmg != null:
+		draw_texture_rect(_dmg, Rect2(_dst().position + shake, Vector2(_fw, _fh)), false, Color(1, 1, 1, broken_k))
+	_draw_state()
 
-func _draw_solar() -> void:
-	var r := rect
-	var c := r.get_center()
-	var on := power_k
-	var gold := Color(1.0, 0.8, 0.25)
-	_rbox(r, Color(0.17, 0.19, 0.24), Color(0.62, 0.68, 0.78), 8, 3)
-	var inner := Rect2(r.position + Vector2(12, 12), Vector2(r.size.x - 50.0, r.size.y - 24.0))
-	_rbox(inner, Color(0.04, 0.06, 0.1), Color(0.02, 0.03, 0.05), 4, 2)
-	var cols := 4
-	var rows := 3
-	var gap := 4.0
-	var cw := (inner.size.x - gap * (cols + 1)) / cols
-	var ch := (inner.size.y - gap * (rows + 1)) / rows
-	for j in rows:
-		for i in cols:
-			var cr := Rect2(inner.position + Vector2(gap + i * (cw + gap), gap + j * (ch + gap)), Vector2(cw, ch))
-			var wave := 0.5 + 0.5 * sin(t * 2.4 - float(i + j) * 0.8)
-			var glow := on * wave
-			_rbox(cr, Color(0.05, 0.1, 0.24).lerp(Color(0.1, 0.32, 0.66), glow), Color(0.5, 0.68, 0.95, 0.55), 2, 1)
-			for k in range(1, 4):
-				var x := cr.position.x + cw * k / 4.0
-				draw_line(Vector2(x, cr.position.y + 1.0), Vector2(x, cr.end.y - 1.0), Color(0.45, 0.65, 1.0, 0.28), 1.0)
-			for k in range(1, 3):
-				var y := cr.position.y + ch * k / 3.0
-				draw_line(Vector2(cr.position.x + 1.0, y), Vector2(cr.end.x - 1.0, y), Color(0.45, 0.65, 1.0, 0.28), 1.0)
-			draw_rect(cr, Color(1.0, 0.92, 0.6, glow * 0.16))
-			draw_line(cr.position + Vector2(cw * 0.2, ch * 0.9), cr.position + Vector2(cw * 0.8, ch * 0.1), Color(1, 1, 1, glow * 0.4), 1.5, true)
-	var jb := Rect2(r.end.x - 34.0, c.y - 36.0, 34.0, 72.0)
-	_rbox(jb, Color(0.22, 0.24, 0.3), Color(0.7, 0.74, 0.82), 4, 2)
-	_rbox(jb.grow(-6.0), Color(0.07, 0.08, 0.11), Color(0, 0, 0, 0), 3, 0)
-	for k in 3:
-		_led(Vector2(jb.position.x + 17.0, jb.position.y + 18.0 + k * 18.0), gold if k != 1 else Color(0.3, 1.0, 0.5), on)
-	draw_line(Vector2(jb.end.x - 6.0, c.y), Vector2(r.end.x + 4.0, c.y), _col(gold, 0.4 + 1.2 * on, 0.4 + 0.6 * on), 4.0, true)
-	_bolts(r, 6.0)
+func _flicker_mul() -> float:
+	if _flicker >= 1.0:
+		return 1.0
+	# a few hard on/off stutters, then steady (feels like a breaker catching)
+	var steps := [0.0, 1.0, 0.0, 0.0, 1.0, 0.3, 1.0, 1.0, 0.6, 1.0]
+	return float(steps[mini(int(_flicker * steps.size()), steps.size() - 1)])
 
-func _draw_reactor() -> void:
-	var r := rect
-	var c := r.get_center()
-	var energy := clampf(BaseManager.reactor_energy / 100.0, 0.0, 1.0)
-	var on := power_k
-	var cyan := Color(0.2, 0.95, 1.0)
-	var core_col := cyan.lerp(Color(1.0, 0.3, 0.15), 1.0 - energy)
-	_rbox(r, Color(0.1, 0.13, 0.17), Color(0.2, 0.75, 0.9), 14, 3)
-	_rbox(r.grow(-8.0), Color(0.05, 0.07, 0.1), Color(0.14, 0.26, 0.32), 10, 1)
-	for si in 2:
-		var s := -1.0 if si == 0 else 1.0
-		for i in 3:
-			var x := c.x + s * (70.0 + i * 16.0)
-			var h := 64.0
-			_rbox(Rect2(x - 5.0, c.y - h * 0.5, 10.0, h), Color(0.08, 0.12, 0.16), Color(0.2, 0.3, 0.36), 3, 1)
-			var fill := clampf(energy * on * (0.65 + 0.35 * sin(t * 3.0 - i * 0.8 + s)), 0.0, 1.0)
-			var fh := maxf((h - 6.0) * fill, 1.0)
-			_rbox(Rect2(x - 3.0, c.y + h * 0.5 - 3.0 - fh, 6.0, fh), _col(core_col, 0.5 + 0.8 * on), Color(0, 0, 0, 0), 2, 0)
-		_rbox(Rect2(c.x + s * 120.0 - 6.0, c.y - 26.0, 12.0, 52.0), Color(0.03, 0.04, 0.06), Color(0.25, 0.4, 0.48), 3, 1)
-	_disc(c, 47.0, Color(0.05, 0.07, 0.1), Color(0.35, 0.42, 0.5), 3.0)
-	_disc(c, 39.0, Color(0.08, 0.11, 0.15), Color(0.2, 0.25, 0.3), 2.0)
-	if on > 0.01:
-		_glow(c, 26.0, core_col, on)
-	for i in 3:
-		var a := slow * (1.6 + 0.3 * i) + i * TAU / 3.0
-		draw_arc(c, 33.0 - i * 5.0, a, a + 1.7, 18, Color(core_col.r, core_col.g, core_col.b, 0.25 + 0.65 * on), 3.0, true)
-	var pulse := 1.0 + 0.12 * sin(t * 6.0)
-	draw_circle(c, 16.0 * pulse * (0.45 + 0.55 * on), _col(core_col, 0.35 + 1.3 * on))
-	draw_circle(c, 7.0, Color(1, 1, 1, 0.35 + 0.65 * on))
-	draw_arc(c, 52.0, 0.0, TAU, 64, Color(1, 1, 1, 0.08), 4.0, true)
-	if energy > 0.01:
-		draw_arc(c, 52.0, -PI * 0.5, -PI * 0.5 + TAU * energy, 64, _col(core_col, 1.2), 4.0, true)
+func _tint_color(on: float) -> Color:
+	if kind == "Reactor":
+		var e := clampf(BaseManager.reactor_energy / 100.0, 0.0, 1.0)
+		var c := CYAN.lerp(HOT, clampf(1.0 - e * 1.6, 0.0, 1.0))
+		var k := 1.0 + 0.45 * on
+		return Color(c.r * k, c.g * k, c.b * k, on)
+	return Color(1, 1, 1, on)
 
-func _draw_life() -> void:
-	var r := rect
-	var c := r.get_center()
-	var on := power_k
-	var teal := Color(0.2, 0.95, 0.8)
-	_rbox(r, Color(0.09, 0.15, 0.17), Color(0.25, 0.8, 0.75), 12, 3)
-	_rbox(r.grow(-10.0), Color(0.06, 0.1, 0.12), Color(0.12, 0.3, 0.32), 8, 1)
-	_bolts(r, 10.0)
-	var tpos: Array[Vector2] = [Vector2(c.x - 58.0, c.y - 62.0), Vector2(c.x + 58.0, c.y - 62.0)]
-	var pipe_y := c.y + 8.0
-	draw_line(Vector2(tpos[0].x, tpos[0].y + 30.0), Vector2(tpos[0].x, pipe_y), Color(0.3, 0.38, 0.42), 11.0)
-	draw_line(Vector2(tpos[1].x, tpos[1].y + 30.0), Vector2(tpos[1].x, pipe_y), Color(0.3, 0.38, 0.42), 11.0)
-	draw_line(Vector2(tpos[0].x, pipe_y), Vector2(tpos[1].x, pipe_y), Color(0.3, 0.38, 0.42), 11.0)
-	draw_line(Vector2(c.x, pipe_y), Vector2(c.x, c.y + 24.0), Color(0.3, 0.38, 0.42), 11.0)
-	draw_line(Vector2(tpos[0].x + 2.0, pipe_y - 2.0), Vector2(tpos[1].x - 2.0, pipe_y - 2.0), _col(teal, 0.3 + 0.7 * on, 0.6), 2.0)
-	for ti in 2:
-		var tp: Vector2 = tpos[ti]
-		_disc(tp, 44.0, Color(0.1, 0.18, 0.2), Color(0.35, 0.55, 0.6), 3.0)
-		_disc(tp, 36.0, Color(0.06, 0.14, 0.16), Color(0.15, 0.4, 0.42), 2.0)
-		var lvl := 0.3 + 0.7 * on
-		draw_circle(tp, 29.0, Color(0.05 + 0.1 * lvl, 0.2 + 0.5 * lvl, 0.2 + 0.45 * lvl, 0.95))
-		if on > 0.05:
-			_glow(tp, 20.0, teal, on * 0.7)
-			for b in 5:
-				var ph := fposmod(t * 0.45 + b * 0.2 + ti * 0.37, 1.0)
-				var bp := tp + Vector2(sin(ph * 9.0 + b) * 10.0, 22.0 - ph * 46.0)
-				draw_circle(bp, 2.0 + float(b % 3) * 0.7, Color(0.8, 1.0, 1.0, (1.0 - ph) * 0.7 * on))
-		draw_arc(tp, 22.0, PI * 1.1, PI * 1.7, 12, Color(1, 1, 1, 0.35), 3.0, true)
-		for k in 12:
-			var a := k * TAU / 12.0
-			draw_line(tp + Vector2.from_angle(a) * 38.0, tp + Vector2.from_angle(a) * 42.0, Color(0.5, 0.75, 0.8, 0.7), 2.0)
-	var fc := Vector2(c.x, c.y + 72.0)
-	_disc(fc, 50.0, Color(0.08, 0.12, 0.14), Color(0.4, 0.6, 0.65), 3.0)
-	draw_circle(fc, 45.0, Color(teal.r, teal.g, teal.b, 0.1 * on))
-	for b in 5:
-		var a := spin + b * TAU / 5.0
-		var blade := PackedVector2Array([
-			fc + Vector2.from_angle(a) * 8.0,
-			fc + Vector2.from_angle(a - 0.18) * 43.0,
-			fc + Vector2.from_angle(a + 0.5) * 41.0,
-			fc + Vector2.from_angle(a + 0.55) * 10.0])
-		draw_colored_polygon(blade, Color(0.35, 0.6, 0.62).lerp(teal, on * 0.5))
-	_disc(fc, 9.0, Color(0.15, 0.2, 0.22), _col(teal, 0.5 + 0.8 * on), 2.0)
-	for si in 2:
-		var s := -1.0 if si == 0 else 1.0
-		for k in 5:
-			var vx := c.x + s * (72.0 + k * 8.0)
-			draw_line(Vector2(vx, c.y + 56.0), Vector2(vx, c.y + 100.0), Color(0.03, 0.06, 0.07), 3.0)
-
-func _draw_thermal() -> void:
-	var r := rect
-	var on := power_k
-	var hot := Color(1.0, 0.45, 0.12)
-	_rbox(r, Color(0.16, 0.1, 0.08), Color(0.9, 0.4, 0.15), 10, 3)
-	_rbox(r.grow(-8.0), Color(0.1, 0.07, 0.06), Color(0.3, 0.15, 0.1), 6, 1)
-	for si in 2:
-		var fx := r.position.x + 14.0 if si == 0 else r.end.x - 36.0
-		for i in 8:
-			var fy := r.position.y + 16.0 + i * 20.5
-			var heat := on * (0.5 + 0.5 * sin(t * 3.0 - i * 0.6 + si * PI))
-			_rbox(Rect2(fx, fy, 22.0, 12.0), Color(0.28, 0.22, 0.2).lerp(hot, heat * 0.85), Color(0.08, 0.06, 0.05), 2, 1)
-	var br := Rect2(r.position + Vector2(44, 16), Vector2(r.size.x - 88.0, r.size.y - 32.0))
-	_rbox(br, Color(0.07, 0.05, 0.05), Color(0.5, 0.25, 0.12), 6, 2)
-	var pts := PackedVector2Array()
-	var rows := 6
-	for i in rows:
-		var y := br.position.y + 18.0 + i * ((br.size.y - 36.0) / (rows - 1))
-		var lx := br.position.x + 14.0
-		var rx := br.end.x - 14.0
-		if i % 2 == 0:
-			pts.append(Vector2(lx, y))
-			pts.append(Vector2(rx, y))
-		else:
-			pts.append(Vector2(rx, y))
-			pts.append(Vector2(lx, y))
-	draw_polyline(pts, Color(0.22, 0.13, 0.1), 9.0, true)
-	draw_polyline(pts, _col(hot, 0.3 + 1.1 * on), 5.0, true)
-	if on > 0.05:
-		var total := _path_len(pts)
-		for k in 6:
-			var p := _path_point(pts, fposmod(flow + k * total / 6.0, total))
-			_glow(p, 3.5, Color(1.0, 0.8, 0.4), on * 0.8)
-			draw_circle(p, 3.0, Color(1.6, 1.3, 0.8, on))
-	var gauge := clampf(BaseManager.temp_level / 100.0, 0.0, 1.0)
-	var gc := Vector2(br.get_center().x, br.position.y - 1.0)
-	draw_arc(gc, 9.0, 0.0, PI, 12, Color(0.2, 0.2, 0.25), 3.0, true)
-	draw_arc(gc, 9.0, PI, PI + PI * gauge, 12, Color(0.4, 0.9, 1.0).lerp(hot, 1.0 - gauge), 3.0, true)
-
-func _draw_shield() -> void:
-	var r := rect
-	var c := r.get_center()
-	var on := power_k
-	var vio := Color(0.65, 0.4, 1.0)
-	_rbox(r, Color(0.1, 0.08, 0.16), Color(0.55, 0.35, 0.95), 12, 3)
-	_rbox(r.grow(-8.0), Color(0.07, 0.05, 0.11), Color(0.25, 0.15, 0.4), 8, 1)
-	_bolts(r, 11.0)
-	var hr := 70.0
-	var hp := _hex(c, hr)
-	draw_colored_polygon(hp, Color(0.05, 0.04, 0.09))
-	draw_polyline(_loop(hp), _col(vio, 0.5 + 0.8 * on), 3.0, true)
-	for i in 7:
-		var off := Vector2.ZERO if i == 0 else Vector2.from_angle(PI / 6.0 + (i - 1) * PI / 3.0) * 31.2
-		var hc := c + off
-		var pulse := 0.5 + 0.5 * sin(t * 3.0 - i * 0.9)
-		var hx := _hex(hc, 17.0)
-		draw_colored_polygon(hx, Color(vio.r, vio.g, vio.b, 0.08 + 0.4 * on * pulse))
-		draw_polyline(_loop(hx), _col(vio, 0.45 + 0.9 * on * pulse), 2.0, true)
-	for k in 6:
-		var v := c + Vector2.from_angle(k * PI / 3.0) * hr
-		if on > 0.05:
-			_glow(v, 6.0, vio, on)
-		_disc(v, 6.5, Color(0.12, 0.09, 0.2), _col(vio, 0.6 + 0.8 * on), 2.0)
-		draw_circle(v, 2.5, _col(vio, 0.4 + 1.4 * on))
-	for k in 12:
-		var a := slow * 0.9 + k * TAU / 12.0
-		draw_arc(c, 84.0, a, a + 0.32, 6, Color(vio.r, vio.g, vio.b, 0.3 + 0.6 * on), 3.0, true)
-	var d := 11.0 + 2.0 * sin(t * 4.0) * on
-	var diamond := PackedVector2Array([c + Vector2(0, -d * 1.4), c + Vector2(d, 0), c + Vector2(0, d * 1.4), c + Vector2(-d, 0)])
-	draw_colored_polygon(diamond, _col(vio, 0.4 + 1.5 * on))
-	draw_polyline(_loop(diamond), Color(1, 1, 1, 0.3 + 0.6 * on), 1.5, true)
-	if on > 0.02:
-		var br := 122.0 + 5.0 * sin(t * 2.0)
-		draw_circle(c, br, Color(vio.r, vio.g, vio.b, 0.05 * on))
-		draw_arc(c, br, 0.0, TAU, 72, Color(vio.r, vio.g, vio.b, 0.35 * on), 3.0, true)
-		draw_arc(c, br - 8.0, 0.0, TAU, 72, Color(1.0, 0.8, 1.0, 0.12 * on), 1.5, true)
-
-func _draw_comms() -> void:
-	var r := rect
-	var c := r.get_center()
-	var on := power_k
-	var pink := Color(1.0, 0.35, 0.7)
-	_rbox(r, Color(0.14, 0.09, 0.13), Color(0.9, 0.3, 0.6), 10, 3)
-	_rbox(r.grow(-8.0), Color(0.09, 0.06, 0.09), Color(0.3, 0.13, 0.25), 6, 1)
-	var rack := Rect2(r.position + Vector2(14, 14), Vector2(52.0, r.size.y - 28.0))
-	_rbox(rack, Color(0.06, 0.04, 0.07), Color(0.4, 0.2, 0.35), 4, 2)
-	for i in 6:
-		var ry := rack.position.y + 7.0 + i * ((rack.size.y - 14.0) / 6.0)
-		_rbox(Rect2(rack.position.x + 5.0, ry, rack.size.x - 10.0, 10.0), Color(0.14, 0.1, 0.15), Color(0.3, 0.2, 0.3), 2, 1)
-		_led(Vector2(rack.position.x + 13.0, ry + 5.0), pink if i % 2 == 0 else Color(0.4, 1.0, 0.6), on)
-		var bar := (0.3 + 0.7 * absf(sin(t * 2.0 + i * 1.3))) * on
-		draw_rect(Rect2(rack.position.x + 22.0, ry + 3.0, (rack.size.x - 32.0) * bar, 4.0), _col(pink, 0.8 + 0.6 * on))
-	var dc := Vector2(r.end.x - 62.0, c.y)
-	_disc(dc, 52.0, Color(0.13, 0.11, 0.14), Color(0.8, 0.8, 0.9), 3.0)
-	for k in 4:
-		draw_arc(dc, 44.0 - k * 10.0, 0.0, TAU, 40, Color(0.75, 0.75, 0.85, 0.2 + 0.08 * k), 2.0, true)
-	for k in 10:
-		var a := k * TAU / 10.0
-		draw_line(dc + Vector2.from_angle(a) * 8.0, dc + Vector2.from_angle(a) * 50.0, Color(0.55, 0.55, 0.65, 0.55), 1.5)
-	var aim := sin(slow * 1.1 + _phase) * 0.5
-	var feed := dc + Vector2.from_angle(aim) * 34.0
-	draw_line(dc, feed, Color(0.7, 0.7, 0.8), 4.0, true)
-	_disc(dc, 8.0, Color(0.2, 0.2, 0.25), Color(0.8, 0.8, 0.9), 2.0)
-	if on > 0.05:
-		_glow(feed, 6.0, pink, on)
-	_disc(feed, 6.0, Color(0.2, 0.1, 0.16), _col(pink, 0.6 + 0.9 * on), 2.0)
-	if on > 0.05:
-		for i in 3:
-			var rr := fposmod(t * 34.0 + i * 14.0, 42.0)
-			draw_arc(feed, rr + 8.0, aim - 0.7, aim + 0.7, 12, Color(pink.r, pink.g, pink.b, (1.0 - rr / 42.0) * 0.9 * on), 2.5, true)
-	var blink := 1.0 if fmod(t, 1.2) < 0.2 else 0.15
-	_led(Vector2(rack.end.x + 12.0, r.position.y + 18.0), Color(1.0, 0.25, 0.2), on * blink)
+func _draw_gauges(on: float) -> void:
+	match kind:
+		"Reactor":
+			var e := clampf(BaseManager.reactor_energy / 100.0, 0.0, 1.0)
+			var c := CYAN.lerp(HOT, clampf(1.0 - e * 1.6, 0.0, 1.0))
+			var n := int(round(21.0 * e))
+			for x in [5.0, 22.0]:
+				for i in n:
+					var y := 41.0 - i
+					var seg := 1.0 if i % 3 != 2 else 0.55
+					var lit := seg * (0.55 + 0.75 * on)
+					_px_rect(x, y, 1, 1, Color(c.r * lit, c.g * lit, c.b * lit))
+			if e < 0.25 and fmod(t, 0.6) < 0.3:
+				_px_rect(4, 20, 3, 23, Color(1, 0.3, 0.2, 0.25))
+				_px_rect(21, 20, 3, 23, Color(1, 0.3, 0.2, 0.25))
+		"Thermal Control":
+			var g := clampf(BaseManager.temp_level / 100.0, 0.0, 1.0)
+			var w := int(round(24.0 * g))
+			var c := Color(0.35, 0.75, 1.0).lerp(Color(1.0, 0.55, 0.2), g)
+			for i in w:
+				var lit := 0.6 + 0.6 * on if i % 4 != 3 else 0.4
+				_px_rect(12 + i, 36, 1, 2, Color(c.r * lit, c.g * lit, c.b * lit))
 
 func _draw_state() -> void:
-	var c := rect.get_center()
-	var idle := 1.0 - power_k
-	if idle > 0.02 and not host.is_broken:
-		_rbox(rect, Color(0.01, 0.02, 0.04, 0.5 * idle), Color(0, 0, 0, 0), 8, 0)
-		var blink := 0.55 + 0.45 * sin(t * 4.0)
-		_bolt_icon(c, Color(1.0, 0.8, 0.2, idle * blink))
-	if broken_k > 0.02:
-		var fl := 0.5 + 0.5 * sin(t * 14.0)
-		_rbox(rect, Color(1.0, 0.08, 0.05, 0.22 * broken_k * (0.4 + 0.6 * fl)), Color(1.0, 0.2, 0.15, broken_k * fl), 8, 3)
-		_warn_icon(c, broken_k, fl)
+	if host.is_broken:
+		_icon(0 if fmod(t, 0.5) < 0.25 else 1, 0.0)
+	elif power_k < 0.5 and kind != "Solar Panel" and kind != "Reactor":
+		_icon(2 if fmod(t, 0.9) < 0.6 else 3, 0.0, Color(1, 1, 1, 1.0 - power_k * 2.0))
+	elif kind == "Reactor" and BaseManager.reactor_energy <= 0.0:
+		_icon(2 if fmod(t, 0.9) < 0.6 else 3, 0.0)
 
-func _bolt_icon(p: Vector2, col: Color) -> void:
-	var pts := PackedVector2Array([Vector2(3, -22), Vector2(-9, 2), Vector2(-1, 2), Vector2(-4, 22), Vector2(10, -4), Vector2(2, -4)])
-	for i in pts.size():
-		pts[i] += p
-	draw_colored_polygon(pts, col)
-	draw_line(p + Vector2(-16, -20), p + Vector2(16, 20), Color(1.0, 0.2, 0.15, col.a), 3.5, true)
+func _brackets(pad: float, arm: float, col: Color) -> void:
+	var x0 := -_fw * 0.5 - pad
+	var y0 := -_fh * 0.5 - pad
+	var x1 := _fw * 0.5 + pad - 1.0
+	var y1 := _fh * 0.5 + pad - 1.0
+	for c in [[x0, y0, 1, 1], [x1, y0, -1, 1], [x0, y1, 1, -1], [x1, y1, -1, -1]]:
+		var cx: float = c[0]
+		var cy: float = c[1]
+		draw_rect(Rect2(minf(cx, cx + c[2] * (arm - 1)), cy, arm, 1), col)
+		draw_rect(Rect2(cx, minf(cy, cy + c[3] * (arm - 1)), 1, arm), col)
 
-func _warn_icon(p: Vector2, k: float, fl: float) -> void:
-	var s := 1.0 + 0.1 * fl
-	var pts := PackedVector2Array([Vector2(0, -26) * s + p, Vector2(24, 18) * s + p, Vector2(-24, 18) * s + p])
-	draw_colored_polygon(pts, Color(1.0, 0.15, 0.1, 0.85 * k))
-	draw_polyline(_loop(pts), Color(1.0, 0.8, 0.7, k), 2.5, true)
-	draw_line(p + Vector2(0, -9) * s, p + Vector2(0, 5) * s, Color(1, 1, 1, k), 4.0, true)
-	draw_circle(p + Vector2(0, 12) * s, 2.8, Color(1, 1, 1, k))
-
-func _sparks(k: float) -> void:
-	rng.seed = int(t * 9.0) * 7919 + 13
-	for i in 5:
-		var p := rect.position + Vector2(rng.randf() * rect.size.x, rng.randf() * rect.size.y)
-		var d := Vector2.from_angle(rng.randf() * TAU) * (6.0 + rng.randf() * 14.0)
-		draw_line(p, p + d, Color(1.8, 1.4, 0.5, k), 2.0, true)
-		draw_circle(p, 2.0, Color(2.0, 1.8, 1.0, k))
-
-func _draw_scaffold() -> void:
-	var r := rect
-	var cut := r.size.y * (1.0 - build_k)
-	if cut > 1.0:
-		_rbox(Rect2(r.position, Vector2(r.size.x, cut)), Color(0.04, 0.16, 0.28, 0.82), Color(0.3, 0.8, 1.0, 0.8), 6, 1)
-		var gx := r.position.x + 16.0
-		while gx < r.end.x:
-			draw_line(Vector2(gx, r.position.y), Vector2(gx, r.position.y + cut), Color(0.4, 0.9, 1.0, 0.18), 1.0)
-			gx += 16.0
-		var gy := r.position.y + 16.0
-		while gy < r.position.y + cut:
-			draw_line(Vector2(r.position.x, gy), Vector2(r.end.x, gy), Color(0.4, 0.9, 1.0, 0.18), 1.0)
-			gy += 16.0
-	var sy := r.position.y + cut
-	draw_line(Vector2(r.position.x, sy), Vector2(r.end.x, sy), Color(0.5, 1.6, 2.0, 0.95), 3.0, true)
-	_brackets(r.grow(6.0), Color(0.5, 1.4, 1.8, 0.6 + 0.4 * sin(t * 8.0)), 22.0, 3.0)
+func _draw_construct(f: int) -> void:
+	var cut := floorf(_fh * (1.0 - build_k))
+	var holo := Color(0.35, 0.9, 1.25, 0.22 + 0.06 * sin(t * 6.0))
+	if cut > 0.0:
+		draw_texture_rect_region(_base, _dst(0.0, cut), _src(f, 0.0, cut), holo)
+		var gy := 4.0
+		while gy < cut:
+			_px_rect(0, gy, _fw, 1, Color(0.4, 0.95, 1.0, 0.12))
+			gy += 4.0
+	if cut < _fh:
+		_blit(_base, f, Color(0, 0, 0, 0.3), Vector2(1, 2))
+		draw_texture_rect_region(_base, _dst(cut, _fh - cut), _src(f, cut, _fh - cut), Color.WHITE)
+	# welding line with sparks
+	var ly := clampf(cut, 0.0, _fh - 1.0)
+	_px_rect(0, ly, _fw, 1, Color(0.75, 1.0, 1.0, 0.95))
+	rng.seed = int(t * 14.0)
+	for i in 4:
+		var sx := float(rng.randi_range(0, _fw - 1))
+		_px_rect(sx, ly - float(rng.randi_range(1, 3)), 1, 1, Color(1.0, 0.95, 0.6, 0.9))
+	var blink := 0.6 + 0.4 * (1.0 if fmod(t, 0.4) < 0.2 else 0.0)
+	_brackets(2.0, 5.0, Color(0.5, 1.0, 1.0, blink))
 
 func _draw_blueprint() -> void:
-	var r := rect
-	var gx := r.position.x + 32.0
-	while gx < r.end.x - 1.0:
-		draw_line(Vector2(gx, r.position.y), Vector2(gx, r.end.y), Color(1, 1, 1, 0.14), 1.0)
-		gx += 32.0
-	var gy := r.position.y + 32.0
-	while gy < r.end.y - 1.0:
-		draw_line(Vector2(r.position.x, gy), Vector2(r.end.x, gy), Color(1, 1, 1, 0.14), 1.0)
-		gy += 32.0
-	draw_line(r.position, r.end, Color(1, 1, 1, 0.1), 1.0)
-	draw_line(Vector2(r.end.x, r.position.y), Vector2(r.position.x, r.end.y), Color(1, 1, 1, 0.1), 1.0)
-	draw_rect(r, Color(1, 1, 1, 0.55), false, 2.0)
-	_brackets(r.grow(8.0), Color(1, 1, 1, 0.9), 26.0, 3.0)
+	var gx := 8.0
+	while gx < _fw:
+		var gy := 0.0
+		while gy < _fh:
+			_px_rect(gx, gy, 1, 1, Color(1, 1, 1, 0.35))
+			gy += 2.0
+		gx += 8.0
+	_brackets(2.0, 6.0, Color(1, 1, 1, 0.9))
