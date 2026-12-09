@@ -414,7 +414,7 @@ void fragment(){
 		_t += delta
 		if corona.visible:
 			(corona.material as ShaderMaterial).set_shader_parameter("time", _t)
-		var amount := (_storm_level * 2.2 + _shake) if bool(GameSettings.settings.get("screen_shake", true)) else 0.0
+		var amount := (_storm_level * 2.2 + _shake) * GameSettings.shake_scale()
 		_shake = maxf(0.0, _shake - delta * 22.0)
 		var cam := get_viewport().get_camera_2d()
 		if cam != null:

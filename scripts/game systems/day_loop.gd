@@ -432,7 +432,8 @@ func _on_failed(reason: String) -> void:
 
 func _death_shake(v: float, cam: Camera2D) -> void:
 	if is_instance_valid(cam):
-		cam.offset = Vector2(randf_range(-v, v), randf_range(-v, v))
+		var sv := v * GameSettings.shake_scale()
+		cam.offset = Vector2(randf_range(-sv, sv), randf_range(-sv, sv))
 
 func _death_sequence(reason: String) -> void:
 	var layer_fx := CanvasLayer.new()

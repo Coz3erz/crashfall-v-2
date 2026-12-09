@@ -476,9 +476,18 @@ func _setup_post_fx() -> void:
 
 func _apply_quality() -> void:
 	if is_instance_valid(_post_rect):
-		_post_rect.visible = not GameSettings.reduced_detail() and not GameSettings.mobile_quality()
+		var st: Dictionary = GameSettings.settings
+		_post_rect.visible = GameSettings.post_fx_enabled()
 		_post_mat.set_shader_parameter("bloom_amount", 0.55 if GameSettings.glow_enabled() else 0.0)
-		_post_mat.set_shader_parameter("optimize_samples", GameSettings.baseline_enabled())
+		_post_mat.set_shader_parameter("optimize_samples", true)
+		_post_mat.set_shader_parameter("vignette", clampf(float(st.get("vignette", 30)) / 100.0, 0.0, 1.0))
+		_post_mat.set_shader_parameter("grain", 0.05 if bool(st.get("film_grain", false)) else 0.0)
+		_post_mat.set_shader_parameter("scan", 0.08 if bool(st.get("scanlines", false)) else 0.0)
+	if is_instance_valid(_hud_panel):
+		var sc := clampf(float(GameSettings.settings.get("hud_scale", 100)) / 100.0, 0.6, 1.6)
+		_hud_panel.pivot_offset = Vector2.ZERO
+		_hud_panel.scale = Vector2(sc, sc)
+		_hud_panel.self_modulate.a = clampf(float(GameSettings.settings.get("hud_opacity", 100)) / 100.0, 0.2, 1.0)
 
 # - theme -
 func _build_theme() -> Theme:
@@ -866,8 +875,8 @@ func _update_hud(delta: float) -> void:
 	# danger overlay + post-fx
 	var danger := _danger_level()
 	if _post_mat != null:
-		_post_mat.set_shader_parameter("danger", danger * (0.7 + 0.3 * sin(_t * 6.0)))
-	_crit_flash.color.a = danger * 0.10 * (0.5 + 0.5 * sin(_t * 6.0))
+		_post_mat.set_shader_parameter("danger", danger * (0.8 if GameSettings.reduce_flashing() else 0.7 + 0.3 * sin(_t * 6.0)))
+	_crit_flash.color.a = danger * (0.05 if GameSettings.reduce_flashing() else 0.10 * (0.5 + 0.5 * sin(_t * 6.0)))
 	_crit_time = maxf(0.0, _crit_time - delta)
 	_crit_label.modulate.a = clampf(_crit_time, 0.0, 1.0) * (0.6 + 0.4 * sin(_t * 12.0))
 func _on_module_broken(module_name: String) -> void:

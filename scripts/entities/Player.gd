@@ -415,7 +415,7 @@ func _update_camera(d: float) -> void:
 	player_camera.zoom = _cam_zoom * (1.0 + _zoom_kick)
 	if _trauma > 0.0:
 		_trauma = maxf(0.0, _trauma - 1.8 * d)
-		var s := _trauma * _trauma * 14.0
+		var s := _trauma * _trauma * 14.0 * GameSettings.shake_scale()
 		player_camera.offset = Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * s
 	elif player_camera.offset != Vector2.ZERO and _trauma <= 0.0:
 		player_camera.offset = player_camera.offset.lerp(Vector2.ZERO, 0.5)

@@ -7,22 +7,45 @@ const SAVE_PATH := "user://settings.cfg"
 var dirty: bool = false
 
 var default_settings: Dictionary = {
+	# graphics
 	"particles": true,
+	"particle_density": 100,       # % of each emitter's authored amount
 	"glow": true,
-	"screen_shake": true,
+	"shadows": true,               # dynamic Light2D shadows
+	"shadow_quality": "Soft",      # Soft = PCF13, Fast = PCF5, Hard = unfiltered
+	"post_fx": true,               # vignette / danger tint overlay
+	"vignette": 30,
+	"film_grain": false,
+	"scanlines": false,
 	"low_detail": false,
 	"ultra_performance": false,
 	"mobile_quality": "Auto",
-	"baseline_optimizations": true,
+	"msaa": "Off",
+	# display
+	"resolution": "1280x720",
+	"vsync": true,
+	"max_fps": 0,
+	"background_fps": 30,          # cap while the window is unfocused (0 = no cap)
+	"window_mode": "Windowed",
+	"brightness": 100,
+	"contrast": 100,
+	"saturation": 100,
+	"show_fps": false,
+	# audio
 	"master_volume": 100,
 	"sfx_volume": 100,
 	"music_volume": 100,
-	"resolution": "1920x1080",
-	"vsync": true,
-	"max_fps": 0,
-	"msaa": "Off",
-	"window_mode": "Windowed",
-	"brightness": 100
+	"ambient_volume": 100,
+	"ui_sounds": true,
+	"mute_unfocused": false,
+	# gameplay / accessibility
+	"screen_shake": 100,           # % intensity (old saves stored a bool)
+	"camera_smoothing": true,
+	"text_speed": "Normal",
+	"reduce_flashing": false,
+	"hud_scale": 100,
+	"hud_opacity": 100,
+	"auto_pause": true,
 }
 
 var settings: Dictionary = {}
@@ -36,6 +59,8 @@ const BRIGHTNESS_SHADER := """
 shader_type canvas_item;
 uniform sampler2D screen_tex : hint_screen_texture, filter_linear;
 uniform float brightness = 1.0;
+uniform float contrast = 1.0;
+uniform float saturation = 1.0;
 
 void fragment() {
 	vec4 col = texture(screen_tex, SCREEN_UV);
@@ -43,6 +68,9 @@ void fragment() {
 	if (brightness > 1.0) {
 		adj += vec3((brightness - 1.0) * 0.12);
 	}
+	adj = (adj - 0.5) * contrast + 0.5;
+	float l = dot(adj, vec3(0.299, 0.587, 0.114));
+	adj = mix(vec3(l), adj, saturation);
 	COLOR = vec4(clamp(adj, 0.0, 1.0), col.a);
 }
 """
@@ -98,6 +126,8 @@ func _on_node_added(node: Node) -> void:
 				p.bus = &"Music"
 			else:
 				p.bus = &"SFX"
+	if node is Camera2D:
+		_apply_camera.call_deferred(node)
 	if node is CPUParticles2D or node is GPUParticles2D or node is WorldEnvironment or node is Light2D:
 		# Factories often assign material/environment/emission AFTER add_child().
 		_apply_visual_node.call_deferred(node)
@@ -111,6 +141,55 @@ func _apply_audio() -> void:
 	_set_bus_percent("Master", float(settings.get("master_volume", 100)))
 	_set_bus_percent("SFX", float(settings.get("sfx_volume", 100)))
 	_set_bus_percent("Music", float(settings.get("music_volume", 100)))
+	_set_bus_percent("Ambient", float(settings.get("ambient_volume", 100)))
+	if _unfocused and bool(settings.get("mute_unfocused", false)):
+		AudioServer.set_bus_mute(0, true)
+
+# - focus handling: background fps cap, mute and auto-pause when alt-tabbed -
+var _unfocused := false
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_unfocused = true
+		var bg := int(settings.get("background_fps", 30))
+		if bg > 0:
+			Engine.max_fps = bg
+		_apply_audio()
+		if bool(settings.get("auto_pause", true)):
+			var pm := get_node_or_null("/root/PauseMenu")
+			var scene := get_tree().current_scene
+			if pm != null and scene != null and scene.scene_file_path.get_file() in ["game.tscn", "tutorial.tscn"] \
+					and not pm.opened and not get_tree().paused and pm.has_method("pause_game"):
+				pm.pause_game()
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		_unfocused = false
+		Engine.max_fps = maxi(0, int(settings.get("max_fps", 0)))
+		_apply_audio()
+
+func shake_scale() -> float:
+	var v: Variant = settings.get("screen_shake", 100)
+	if v is bool:
+		return 1.0 if v else 0.0
+	return clampf(float(v) / 100.0, 0.0, 1.5)
+
+func shadows_enabled() -> bool:
+	return bool(settings.get("shadows", true)) and not reduced_detail() and not mobile_quality()
+
+func post_fx_enabled() -> bool:
+	return bool(settings.get("post_fx", true)) and not reduced_detail() and not mobile_quality()
+
+func reduce_flashing() -> bool:
+	return bool(settings.get("reduce_flashing", false))
+
+func ui_sounds() -> bool:
+	return bool(settings.get("ui_sounds", true))
+
+func text_cps() -> float:
+	match str(settings.get("text_speed", "Normal")):
+		"Slow": return 18.0
+		"Fast": return 60.0
+		"Instant": return 0.0
+	return 30.0
 
 func _set_bus_percent(bus_name: String, pct: float) -> void:
 	var idx := AudioServer.get_bus_index(bus_name)
@@ -123,9 +202,19 @@ func _set_bus_percent(bus_name: String, pct: float) -> void:
 
 func _apply_display() -> void:
 	var b_val: float = clampf(float(settings.get("brightness", 100)) / 100.0, 0.15, 2.0)
+	var c_val: float = clampf(float(settings.get("contrast", 100)) / 100.0, 0.5, 1.5)
+	var s_val: float = clampf(float(settings.get("saturation", 100)) / 100.0, 0.0, 1.5)
 	if _brightness_mat != null:
 		_brightness_mat.set_shader_parameter("brightness", b_val)
-		_brightness_rect.visible = not ultra_enabled() and not is_equal_approx(b_val, 1.0)
+		_brightness_mat.set_shader_parameter("contrast", c_val)
+		_brightness_mat.set_shader_parameter("saturation", s_val)
+		_brightness_rect.visible = not ultra_enabled() and not (is_equal_approx(b_val, 1.0) and is_equal_approx(c_val, 1.0) and is_equal_approx(s_val, 1.0))
+	var fps := get_node_or_null("/root/Fps")
+	if fps != null:
+		fps.visible = bool(settings.get("show_fps", false))
+	var dlg := get_node_or_null("/root/Dialogue")
+	if dlg != null and "characters_per_second" in dlg:
+		dlg.characters_per_second = text_cps()
 
 	# The ONLY owner of frame pacing. Quality and device checks never change this.
 	Engine.max_fps = maxi(0, int(settings.get("max_fps", 0)))
@@ -139,6 +228,17 @@ func _apply_display() -> void:
 		if DisplayServer.window_get_mode() != target_mode:
 			DisplayServer.window_set_mode(target_mode)
 		DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, w_mode == "Borderless")
+		var res := str(settings.get("resolution", "1280x720"))
+		if not fullscreen and res != _applied_res and DisplayServer.get_name() != "headless":
+			_applied_res = res
+			var parts := res.split("x")
+			if parts.size() == 2:
+				var want := Vector2i(int(parts[0]), int(parts[1]))
+				var screen := DisplayServer.screen_get_usable_rect(DisplayServer.window_get_current_screen())
+				if screen.size.x > 0:
+					want = want.min(screen.size)
+					DisplayServer.window_set_size(want)
+					DisplayServer.window_set_position(screen.position + (screen.size - want) / 2)
 
 	var msaa_str: String = "Off" if reduced_detail() else str(settings.get("msaa", "Off"))
 	var vp := get_viewport()
@@ -149,12 +249,14 @@ func _apply_display() -> void:
 			"8x": vp.msaa_2d = Viewport.MSAA_8X
 			_: vp.msaa_2d = Viewport.MSAA_DISABLED
 
+var _applied_res := ""
 var _quality_key: Array = []
 var _group_cache: Dictionary = {}
 var _hdr_preference := false
 
+## Engine-side optimisations (cached group lookups, reused query shapes) are always on now.
 func baseline_enabled() -> bool:
-	return bool(settings.get("baseline_optimizations", true))
+	return true
 
 func ultra_enabled() -> bool:
 	return bool(settings.get("ultra_performance", false))
@@ -179,7 +281,8 @@ func glow_enabled() -> bool:
 	return bool(settings.get("glow", true)) and not reduced_detail()
 
 func particle_scale() -> float:
-	return 0.25 if mobile_quality() else 1.0
+	var d := clampf(float(settings.get("particle_density", 100)) / 100.0, 0.1, 1.0)
+	return d * (0.25 if mobile_quality() else 1.0)
 
 func set_hdr_preference(enabled: bool) -> void:
 	_hdr_preference = enabled and RenderingServer.get_current_rendering_method() != "gl_compatibility"
@@ -196,7 +299,10 @@ func group_nodes(group: StringName) -> Array[Node]:
 	return _group_cache[group]
 
 func _apply_graphics_and_gameplay() -> void:
-	var key: Array = [reduced_detail(), ultra_enabled(), particles_enabled(), glow_enabled(), mobile_quality(), baseline_enabled()]
+	var key: Array = [reduced_detail(), ultra_enabled(), particles_enabled(), glow_enabled(), mobile_quality(),
+		particle_scale(), shadows_enabled(), str(settings.get("shadow_quality", "Soft")), post_fx_enabled(),
+		int(settings.get("vignette", 30)), bool(settings.get("film_grain", false)), bool(settings.get("scanlines", false)),
+		reduce_flashing(), bool(settings.get("camera_smoothing", true)), int(settings.get("hud_scale", 100)), int(settings.get("hud_opacity", 100))]
 	if key == _quality_key:
 		return # Audio/brightness/FPS edits do not traverse the scene tree.
 	_quality_key = key
@@ -239,7 +345,22 @@ func _apply_visual_node(node: Node) -> void:
 		var light := node as Light2D
 		if not light.has_meta("quality_shadow"):
 			light.set_meta("quality_shadow", light.shadow_enabled)
-		light.shadow_enabled = bool(light.get_meta("quality_shadow")) and not reduced_detail() and not mobile_quality()
+		light.shadow_enabled = bool(light.get_meta("quality_shadow")) and shadows_enabled()
+		if light.shadow_enabled:
+			match str(settings.get("shadow_quality", "Soft")):
+				"Hard": light.shadow_filter = Light2D.SHADOW_FILTER_NONE
+				"Fast": light.shadow_filter = Light2D.SHADOW_FILTER_PCF5
+				_: light.shadow_filter = Light2D.SHADOW_FILTER_PCF13
+	elif node is Camera2D:
+		_apply_camera(node)
+
+func _apply_camera(node: Node) -> void:
+	if not is_instance_valid(node) or not (node is Camera2D):
+		return
+	var cam := node as Camera2D
+	if not cam.has_meta("quality_smoothing"):
+		cam.set_meta("quality_smoothing", cam.position_smoothing_enabled)
+	cam.position_smoothing_enabled = bool(cam.get_meta("quality_smoothing")) and bool(settings.get("camera_smoothing", true))
 
 func reset_settings_to_default() -> void:
 	settings = default_settings.duplicate(true)
@@ -258,6 +379,8 @@ func reset_inputs_to_default() -> void:
 func save_settings() -> void:
 	var cfg := ConfigFile.new()
 	cfg.load(SAVE_PATH)
+	if cfg.has_section_key("settings", "baseline_optimizations"):
+		cfg.erase_section_key("settings", "baseline_optimizations")
 	for k in settings.keys():
 		cfg.set_value("settings", k, settings[k])
 	cfg.save(SAVE_PATH)
@@ -271,6 +394,13 @@ func load_settings() -> void:
 		for k in default_settings.keys():
 			if cfg.has_section_key("settings", k):
 				settings[k] = cfg.get_value("settings", k, default_settings[k])
+		if cfg.has_section_key("settings", "graphics_tier_initialized"):
+			settings["graphics_tier_initialized"] = cfg.get_value("settings", "graphics_tier_initialized")
+	# migrate: screen shake used to be a bool, shadow quality used other names
+	if settings.get("screen_shake") is bool:
+		settings["screen_shake"] = 100 if settings["screen_shake"] else 0
+	if str(settings.get("shadow_quality", "Soft")) not in ["Soft", "Fast", "Hard"]:
+		settings["shadow_quality"] = "Soft"
 	dirty = false
 
 func save_player_input_map() -> void:
