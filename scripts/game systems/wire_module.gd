@@ -120,34 +120,38 @@ func spawn_wire(restoring := false) -> Node2D:
 	queue_redraw()
 	return new_wire
 
+## Pixel-art socket, drawn on the same 4-world-unit grid as the module sprites.
+func _px(x: float, y: float, w: float, h: float, col: Color) -> void:
+	var u := 4.0 / maxf(absf(global_scale.x), 0.01)
+	draw_rect(Rect2(x * u, y * u, w * u, h * u), col)
+
 func _draw() -> void:
-	if base_plate_style == null or shadow_style == null:
-		_init_styles()
-
 	var has_wire_active: bool = spawned_wire != null and is_instance_valid(spawned_wire)
-	var pulse: float = 0.75 + 0.25 * sin(pulse_time * 4.5)
-
+	var blink := fmod(pulse_time, 1.0) < 0.5
+	var out := Color(0.047, 0.055, 0.094)
+	var c := wire_color
+	var c_hi := c.lightened(0.35)
+	var c_lo := c.darkened(0.45)
 	if _is_hovered:
-		draw_rect(Rect2(-8, -12, 18, 24), Color(0.42, 1.0, 0.55, 0.35), false, 1.5)
-
-	draw_style_box(shadow_style, Rect2(-5, -9, 12, 19))
-	draw_style_box(base_plate_style, Rect2(-6, -10, 12, 20))
-	draw_style_box(inner_recess_style, Rect2(-4, -7, 8, 14))
-
-	var rivet_col: Color = Color(0.38, 0.42, 0.48)
-	draw_circle(Vector2(-4.0, -8.0), 0.8, rivet_col)
-	draw_circle(Vector2(-4.0, 8.0), 0.8, rivet_col)
-
-	draw_line(Vector2(-3.5, -5.5), Vector2(3.5, -5.5), wire_color.darkened(0.15), 1.5)
-	draw_line(Vector2(-3.5, 5.5), Vector2(3.5, 5.5), wire_color.darkened(0.15), 1.5)
-
-	draw_style_box(collar_style, Rect2(2, -4.5, 5, 9))
-
-	var glow_col: Color = wire_color.lightened(0.25)
-	glow_col.a = 0.35 * pulse if not has_wire_active else 0.6 * pulse
-	draw_circle(Vector2(1.0, 0.0), 3.6, glow_col)
-	draw_circle(Vector2(1.0, 0.0), 2.3, Color(0.05, 0.06, 0.08))
-	draw_circle(Vector2(1.0, 0.0), 1.6, wire_color.lightened(0.15 * pulse))
-
-	var led_col: Color = wire_color.lightened(0.35) if not has_wire_active else Color(0.2, 1.0, 0.4)
-	draw_circle(Vector2(-2.2, 0.0), 1.1, led_col)
+		var hl := Color(0.48, 1.0, 0.6, 0.9 if blink else 0.5)
+		_px(-8, -12, 15, 1, hl); _px(-8, 11, 15, 1, hl)
+		_px(-8, -12, 1, 24, hl); _px(6, -12, 1, 24, hl)
+	_px(-5, -9, 11, 20, Color(0, 0, 0, 0.35))              # drop shadow
+	_px(-6, -10, 11, 20, out)                              # outline
+	_px(-5, -9, 9, 18, Color(0.27, 0.29, 0.38))            # plate
+	_px(-5, -9, 9, 1, Color(0.45, 0.48, 0.6))              # lit top edge
+	_px(-5, -9, 1, 18, Color(0.35, 0.38, 0.47))
+	_px(-5, 8, 9, 1, Color(0.16, 0.17, 0.24))
+	_px(-3, -7, 5, 14, Color(0.1, 0.11, 0.17))             # recess
+	_px(-3, -6, 5, 1, c_lo); _px(-3, 5, 5, 1, c_lo)        # colour bands
+	_px(-3, -6, 5, 1, c if has_wire_active else c_lo)
+	_px(-3, 5, 5, 1, c if has_wire_active else c_lo)
+	_px(-4, -8, 1, 1, Color(0.65, 0.69, 0.78)); _px(-4, 7, 1, 1, Color(0.65, 0.69, 0.78))   # rivets
+	_px(2, -4, 4, 8, out)                                  # output collar
+	_px(2, -3, 3, 6, Color(0.45, 0.48, 0.6))
+	_px(2, -3, 3, 1, Color(0.6, 0.64, 0.75))
+	_px(3, -2, 2, 4, Color(0.05, 0.06, 0.09))              # jack hole
+	var lit := c_hi if (has_wire_active or blink) else c
+	_px(3, -1, 2, 2, Color(lit.r * 1.3, lit.g * 1.3, lit.b * 1.3))
+	var led := Color(0.48, 1.0, 0.55) if has_wire_active else (c_hi if blink else c_lo)
+	_px(-2, -1, 2, 2, Color(led.r * 1.25, led.g * 1.25, led.b * 1.25))

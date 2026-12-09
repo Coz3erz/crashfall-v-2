@@ -191,51 +191,47 @@ func _get_active_color() -> Color:
 		return Color(1.0, 0.15, 0.15)
 	return standby_color
 
-func _draw() -> void:
-	if housing_style == null or shadow_style == null:
-		_init_styles()
+## Pixel-art inlet, on the same 4-world-unit grid as the module sprites.
+func _px(x: float, y: float, w: float, h: float, col: Color) -> void:
+	var u := 4.0 / maxf(absf(global_scale.x), 0.01)
+	draw_rect(Rect2(x * u, y * u, w * u, h * u), col)
 
+func _draw() -> void:
 	_clean_wires()
 	var is_plugged_in: bool = not connected_wires.is_empty()
-	var active_col: Color = _get_active_color()
-	var pulse: float = 0.7 + 0.3 * sin(pulse_time * (6.0 if is_plugged_in else 3.0))
-
+	var c: Color = _get_active_color()
+	var blink := fmod(pulse_time, 1.0) < 0.5
+	var out := Color(0.047, 0.055, 0.094)
+	var steel := Color(0.27, 0.29, 0.38)
+	var steel_hi := Color(0.45, 0.48, 0.6)
+	var steel_lo := Color(0.16, 0.17, 0.24)
 	if _is_hovered:
-		draw_rect(Rect2(-20, -35, 40, 70), Color(0.42, 1.0, 0.55, 0.4), false, 2.0)
-
-	draw_style_box(shadow_style, Rect2(-14, -30, 32, 64))
-	draw_style_box(flange_style, Rect2(-18, -26, 8, 52))
-	draw_style_box(housing_style, Rect2(-14, -32, 30, 64))
-	draw_style_box(well_style, Rect2(-8, -22, 20, 44))
-
-	var bolt_col: Color = Color(0.40, 0.44, 0.50)
-	draw_circle(Vector2(-10, -27), 1.8, bolt_col)
-	draw_circle(Vector2(11, -27), 1.8, bolt_col)
-	draw_circle(Vector2(-10, 27), 1.8, bolt_col)
-	draw_circle(Vector2(11, 27), 1.8, bolt_col)
-
-	var rail_col: Color = active_col if is_plugged_in else active_col.darkened(0.45)
-	rail_col.a = 0.95 if is_plugged_in else 0.55 * pulse
-	draw_line(Vector2(-4, -25), Vector2(10, -25), rail_col, 2.5)
-	draw_line(Vector2(-4, 25), Vector2(10, 25), rail_col, 2.5)
-	draw_line(Vector2(-11, -16), Vector2(-11, 16), rail_col, 2.0)
-
-	var sock_pos: Vector2 = Vector2(6, 0)
-	if receiver_point != null:
-		sock_pos = receiver_point.position - Vector2(6, 0)
-
-	if is_plugged_in:
-		var glow: Color = active_col.lightened(0.25)
-		glow.a = 0.35 * pulse
-		draw_circle(sock_pos, 12.0, glow)
-
-	draw_circle(sock_pos, 9.0, Color(0.14, 0.16, 0.20))
-	draw_arc(sock_pos, 9.0, 0.0, TAU, 24, rail_col, 2.0, true)
-
-	var slot_col: Color = active_col.lightened(0.2) if is_plugged_in else Color(0.03, 0.04, 0.05)
-	draw_rect(Rect2(sock_pos + Vector2(-3, -6), Vector2(6, 3.5)), slot_col)
-	draw_rect(Rect2(sock_pos + Vector2(-3, 2.5), Vector2(6, 3.5)), slot_col)
-
-	var led_top_col: Color = active_col.lightened(0.25) if is_plugged_in else Color(0.18, 0.20, 0.24)
-	draw_circle(Vector2(0, -15), 2.2, led_top_col)
-	draw_circle(Vector2(0, 15), 2.2, led_top_col)
+		var hl := Color(0.48, 1.0, 0.6, 0.9 if blink else 0.5)
+		_px(-7, -13, 14, 1, hl); _px(-7, 12, 14, 1, hl)
+		_px(-7, -13, 1, 26, hl); _px(6, -13, 1, 26, hl)
+	# The art grid is centred on the node; the jack sits toward +x like the old socket.
+	_px(-4, -10, 10, 22, Color(0, 0, 0, 0.35))
+	_px(-6, -9, 3, 18, out)                     # back flange
+	_px(-5, -8, 1, 16, steel_lo)
+	_px(-5, -11, 10, 22, out)                   # housing
+	_px(-4, -10, 8, 20, steel)
+	_px(-4, -10, 8, 1, steel_hi)
+	_px(-4, -10, 1, 20, Color(0.35, 0.38, 0.47))
+	_px(-4, 9, 8, 1, steel_lo)
+	_px(-3, -9, 1, 1, Color(0.65, 0.69, 0.78)); _px(2, -9, 1, 1, Color(0.65, 0.69, 0.78))
+	_px(-3, 8, 1, 1, Color(0.65, 0.69, 0.78)); _px(2, 8, 1, 1, Color(0.65, 0.69, 0.78))
+	# well + jack
+	_px(-2, -6, 6, 12, Color(0.1, 0.11, 0.17))
+	var rail := c if is_plugged_in else (c.darkened(0.3) if blink else c.darkened(0.6))
+	_px(-2, -6, 6, 1, rail)
+	_px(-2, 5, 6, 1, rail)
+	_px(0, -3, 4, 6, out)
+	_px(1, -2, 2, 1, c.lightened(0.3) if is_plugged_in else Color(0.03, 0.04, 0.05))
+	_px(1, 1, 2, 1, c.lightened(0.3) if is_plugged_in else Color(0.03, 0.04, 0.05))
+	# status LEDs
+	var led := c.lightened(0.25) if is_plugged_in else Color(0.2, 0.22, 0.28)
+	led = Color(led.r * 1.25, led.g * 1.25, led.b * 1.25) if is_plugged_in else led
+	_px(-2, -8, 1, 1, led)
+	_px(-2, 7, 1, 1, led)
+	if target_module != null and target_module.is_broken and blink:
+		_px(-2, -8, 1, 1, Color(1.4, 0.3, 0.25)); _px(-2, 7, 1, 1, Color(1.4, 0.3, 0.25))

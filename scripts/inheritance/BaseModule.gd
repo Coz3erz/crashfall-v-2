@@ -430,18 +430,31 @@ class RepairBar extends Node2D:
 	func _draw() -> void:
 		if host == null or not is_instance_valid(host):
 			return
-		var w := 150.0
-		var h := 16.0
+		# Pixel-art bar: 4-unit pixels, segmented fill, Silkscreen label.
+		var u := 4.0
+		var segs := 12
+		var w := float(segs) * 3.0 * u
+		var h := 3.0 * u
 		var a := vis
 		var holding := host.fix_progress > 0.5
-		draw_rect(Rect2(-w * 0.5 - 4.0, -h * 0.5 - 4.0, w + 8.0, h + 8.0), Color(0.04, 0.05, 0.09, 0.9 * a))
-		var col := Color(1.0, 0.45, 0.2).lerp(Color(0.4, 1.0, 0.55), shown)
-		draw_rect(Rect2(-w * 0.5, -h * 0.5, w, h), Color(0.15, 0.17, 0.25, a))
-		if shown > 0.005:
-			draw_rect(Rect2(-w * 0.5, -h * 0.5, w * shown, h), Color(col.r, col.g, col.b, a))
-			draw_rect(Rect2(-w * 0.5 + w * shown - 2.0, -h * 0.5, 2.0, h), Color(1, 1, 1, a))
-		var f := ThemeDB.fallback_font
-		var txt := "Fixing...  %d%%" % int(shown * 100.0) if holding else "Hold E to fix"
-		var tw := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
-		var pulse := 1.0 if holding else 0.65 + 0.35 * sin(t * 6.0)
-		draw_string(f, Vector2(-tw * 0.5, -h * 0.5 - 10.0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(1, 0.95, 0.8, a * pulse))
+		var blink := fmod(t, 0.6) < 0.3
+		var x0 := -w * 0.5
+		draw_rect(Rect2(x0 - 2.0 * u, -h * 0.5 - 2.0 * u + u, w + 4.0 * u, h + 4.0 * u), Color(0, 0, 0, 0.35 * a))
+		draw_rect(Rect2(x0 - u, -h * 0.5 - u, w + 2.0 * u, h + 2.0 * u), Color(0.047, 0.055, 0.094, a))
+		draw_rect(Rect2(x0, -h * 0.5, w, h), Color(0.16, 0.17, 0.24, a))
+		var col := Color(1.0, 0.45, 0.2).lerp(Color(0.48, 1.0, 0.55), shown)
+		var lit := int(floor(shown * segs + 0.001))
+		for i in segs:
+			var sx := x0 + float(i) * 3.0 * u + u * 0.5
+			var c := col if i < lit else Color(0.1, 0.11, 0.17)
+			draw_rect(Rect2(sx, -h * 0.5 + u * 0.5, 2.0 * u, h - u), Color(c.r, c.g, c.b, a))
+			if i < lit:
+				draw_rect(Rect2(sx, -h * 0.5 + u * 0.5, 2.0 * u, u * 0.5), Color(1, 1, 1, 0.35 * a))
+		var f: Font = GameFont.get_font()
+		var fs := 16
+		var txt := "FIXING %d%%" % int(shown * 100.0) if holding else "HOLD E TO FIX"
+		var tw := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		var tc := Color(1, 0.95, 0.8, a) if (holding or blink) else Color(1, 0.75, 0.5, a * 0.8)
+		var ty := -h * 0.5 - 3.0 * u
+		draw_string(f, Vector2(-tw * 0.5 + 2.0, ty + 2.0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0, 0, 0, 0.8 * a))
+		draw_string(f, Vector2(-tw * 0.5, ty), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, tc)
