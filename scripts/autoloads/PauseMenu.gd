@@ -10,6 +10,7 @@ var _fullscreen_down := false
 var _quit_button: Button
 var _book: Control
 var _menu_tw: Tween
+var _center: Control
 
 ## Fade + slide the pause panel instead of popping it. show=false hides it once the tween ends.
 func _animate_menu(show: bool, then: Callable = Callable()) -> void:
@@ -18,14 +19,14 @@ func _animate_menu(show: bool, then: Callable = Callable()) -> void:
 	_menu_tw = create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC)
 	if show:
 		menu.show()
-		panel.position.y = 24.0
+		_center.position.y = 24.0
 		_menu_tw.set_ease(Tween.EASE_OUT)
 		_menu_tw.tween_property(menu, "modulate:a", 1.0, 0.22)
-		_menu_tw.tween_property(panel, "position:y", 0.0, 0.26)
+		_menu_tw.tween_property(_center, "position:y", 0.0, 0.26)
 	else:
 		_menu_tw.set_ease(Tween.EASE_IN)
 		_menu_tw.tween_property(menu, "modulate:a", 0.0, 0.18)
-		_menu_tw.tween_property(panel, "position:y", -24.0, 0.18)
+		_menu_tw.tween_property(_center, "position:y", -24.0, 0.18)
 		_menu_tw.chain().tween_callback(menu.hide)
 	if then.is_valid():
 		_menu_tw.chain().tween_callback(then)
@@ -43,6 +44,7 @@ func _ready() -> void:
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	menu.add_child(center)
+	_center = center
 	panel = PanelContainer.new()
 	panel.custom_minimum_size = Vector2(340, 0)
 	panel.add_theme_stylebox_override("panel", GlassUI.panel())
