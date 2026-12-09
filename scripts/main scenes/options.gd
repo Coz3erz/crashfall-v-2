@@ -331,7 +331,7 @@ func _ready() -> void:
 	GameSettings.quality_changed.connect(_apply_quality)
 
 	set_meta("no_polish", true)
-	font = load("res://resources/fonts/Monospace.ttf")
+	font = GameFont.get_font()
 	if font == null:
 		push_warning("options: failed to load font, using fallback")
 		font = ThemeDB.fallback_font
@@ -344,6 +344,8 @@ func _ready() -> void:
 	animate_reveal = true
 	get_viewport().size_changed.connect(_on_resized)
 	_on_resized()
+	modulate.a = 0.0
+	create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT).tween_property(self, "modulate:a", 1.0, 0.25)
 
 func _create_background_layer() -> void:
 	bg_layer = ColorRect.new()
@@ -374,35 +376,26 @@ func _process(delta: float) -> void:
 		if current_page == "graphics" and not dropdown_open:
 			_build_graphics_page()
 	time += delta
-	if animate_reveal and reveal < 1.0:
-		reveal = minf(reveal + delta * reveal_speed, 1.0)
-		queue_redraw()
-	elif animate_reveal and reveal >= 1.0:
-		animate_reveal = false
-
-	if not GameSettings.reduced_detail() and not GameSettings.mobile_quality():
-		queue_redraw()
-
-	if glow_layer and glow_layer.visible:
-		var mat := glow_layer.material as ShaderMaterial
-		mat.set_shader_parameter("time", time)
+	_page_t += delta
+	var ty := padding + line_height * 2 + (selected_index - scroll_offset) * line_height
+	_sel_y = ty if _sel_y < 0.0 else lerpf(_sel_y, ty, 1.0 - exp(-22.0 * delta))
+	var tx := _tab_rect(selected_section).position.x
+	_tab_x = tx if _tab_x < 0.0 else lerpf(_tab_x, tx, 1.0 - exp(-18.0 * delta))
+	queue_redraw()
 
 func _on_resized() -> void:
 	var vs := get_viewport_rect().size
 	var base := minf(vs.x, vs.y)
-	font_size = clampi(int(base * 0.045), 18, 40)
-	var tab_width := (vs.x - 2.0 * font_size) / maxf(1.0, section_names.size())
+	font_size = clampi(int(base * 0.032), 14, 24)
+	var tab_width := (vs.x - 2.0 * maxf(24.0, font_size * 1.6)) / maxf(1.0, section_names.size())
 	for label in section_names:
-		while font_size > 14 and font.get_string_size("[ " + label + " ]", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > tab_width - 12.0:
+		while font_size > 12 and font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > tab_width - 20.0:
 			font_size -= 1
-	line_height = int(font_size * 1.3)
-	padding = font_size
-
+	line_height = int(font_size * 2.1)
+	padding = maxf(24.0, font_size * 1.6)
 	var top_area := padding + line_height * 2
-	var bottom_area := line_height * 2
-	var available_height := size.y - top_area - bottom_area
-	max_visible_rows = maxi(1, int(available_height / line_height))
-
+	var bottom_area := line_height * 2 + padding * 0.4
+	max_visible_rows = maxi(1, int((size.y - top_area - bottom_area) / line_height))
 	_update_scroll_range()
 	queue_redraw()
 
@@ -410,13 +403,8 @@ func _update_scroll_range() -> void:
 	var max_scroll := maxi(0, entries.size() - max_visible_rows)
 	scroll_offset = clampi(scroll_offset, 0, max_scroll)
 
-func _compute_float(phase: float) -> Vector3:
-	if GameSettings.reduced_detail() or GameSettings.mobile_quality():
-		return Vector3.ZERO
-	var y_offset := sin(time * float_speed_y * TAU + phase) * float_amp_y + sin(time * float_speed_y * 1.7 + phase * 2.0) * float_amp_y * 0.4
-	var x_offset := sin(time * float_speed_x * TAU + phase * 0.7) * float_amp_x + cos(time * float_speed_x * 1.3 + phase) * float_amp_x * 0.5
-	var rot_offset := sin(time * float_rot_speed * TAU + phase) * float_rot_amp
-	return Vector3(x_offset, y_offset, rot_offset)
+func _compute_float(_phase: float) -> Vector3:
+	return Vector3.ZERO   # pixel UI: everything sits on the grid, nothing floats
 
 func _get_entry_float_index(index: int) -> int:
 	return section_names.size() + (index - scroll_offset)
@@ -424,52 +412,49 @@ func _get_entry_float_index(index: int) -> int:
 func _draw() -> void:
 	text_float_index = 0
 	glow_positions.clear()
-
-	var y := padding
-	var total_width := size.x - 2.0 * padding
-	var num_sections := section_names.size()
-	for i in range(num_sections):
-		var section_text := section_names[i]
-		if i == selected_section:
-			section_text = "[ " + section_text + " ]"
-		else:
-			section_text = "  " + section_text + "  "
-		var col := highlight_color if i == selected_section else text_color
-		var text_width := font.get_string_size(section_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-		var center_x := padding + total_width * (i + 0.5) / num_sections
-		var pos := Vector2(center_x - text_width / 2.0, y + font.get_ascent(font_size))
-		_draw_text(pos, section_text, col)
-
+	var vs := size
+	draw_rect(Rect2(Vector2.ZERO, vs), PX_BG)
+	var sy := 0.0
+	while sy < vs.y:
+		draw_rect(Rect2(0, sy, vs.x, 2), Color(1.0, 0.6, 0.4, 0.02))
+		sy += 6.0
+	_pframe(Rect2(padding * 0.4, padding * 0.4, vs.x - padding * 0.8, vs.y - padding * 0.8), PX_PANEL, PX_EDGE, 4.0)
+	# tabs
+	for i in range(section_names.size()):
+		var r := _tab_rect(i)
+		var sel := i == selected_section
+		var edge := PX_ACCENT if (sel and focus_on_sections) else (PX_EDGE if sel else PX_EDGE_DK)
+		_pframe(r, PX_ROW if sel else Color(0.1, 0.055, 0.05), edge, 3.0)
+		var tw := font.get_string_size(section_names[i], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+		_str(Vector2(r.position.x + (r.size.x - tw) * 0.5, _baseline(r.position.y, r.size.y)), section_names[i], PX_ACCENT if sel else PX_DIM)
+	var tr := _tab_rect(selected_section)
+	draw_rect(Rect2(floorf(_tab_x) + 10.0, tr.end.y + 5.0, tr.size.x - 20.0, 3.0), PX_ACCENT)
+	# rows
 	var options_start_y := padding + line_height * 2
 	var end_idx := mini(scroll_offset + max_visible_rows, entries.size())
+	if not focus_on_sections and not focus_on_bottom and selected_index >= scroll_offset and selected_index < end_idx:
+		var hr := Rect2(padding, floorf(_sel_y) + 2.0, vs.x - padding * 2.0, line_height - 4.0)
+		draw_rect(hr, PX_ROW)
+		draw_rect(Rect2(hr.position, Vector2(4.0, hr.size.y)), PX_ACCENT)
 	for i in range(scroll_offset, end_idx):
-		var line_y := options_start_y + (i - scroll_offset) * line_height
-		var layout := _get_entry_layout(i, line_y)
-		var line_text: String = layout["text"]
-		var is_rebind_target = binding_mode and i == selected_index and entries[i].action == "rebind"
-		var col := highlight_color if layout["active"] else text_color
-		if entries[i].action == "info":
-			col = dim_color
-		if is_rebind_target:
-			col = accent_cyan
-		var display_text := line_text
-		if animate_reveal:
-			var visible_chars := int(reveal * line_text.length())
-			display_text = line_text.substr(0, visible_chars)
-		_draw_text(Vector2(padding, line_y + font.get_ascent(font_size)), display_text, col)
-
+		var k := i - scroll_offset
+		var a := clampf((_page_t - k * 0.025) / 0.14, 0.0, 1.0)
+		if a > 0.0:
+			_draw_row(i, options_start_y + k * line_height, a)
+	# scroll markers
+	if entries.size() > max_visible_rows:
+		var mx := vs.x - padding * 0.4 - 18.0
+		if scroll_offset > 0:
+			_pix_arrow(Vector2(mx, options_start_y + 6.0), -1.0)
+		if end_idx < entries.size():
+			_pix_arrow(Vector2(mx, options_start_y + max_visible_rows * line_height - 10.0), 1.0)
 	_draw_bottom_actions()
-
 	if binding_mode:
 		_draw_binding_prompt()
-
 	if dropdown_open:
 		_draw_dropdown()
-
 	if confirming_exit:
 		_draw_confirm_dialog()
-
-	_update_glow_shader()
 
 func _draw_binding_prompt() -> void:
 	var friendly_name: String = CONTROL_NAMES.get(rebinding_action, "this action")
@@ -496,8 +481,7 @@ func _draw_binding_prompt() -> void:
 	draw_set_transform(Vector2(f.x, f.y), f.z, Vector2.ONE)
 
 	var rect := Rect2(box_x, box_y, box_width, box_height)
-	draw_rect(rect, Color(0.01, 0.02, 0.05, 0.96))
-	draw_rect(rect, highlight_color, false, 2.0)
+	_pframe(rect, PX_PANEL, PX_ACCENT, 3.0)
 
 	for idx in range(total_lines):
 		var line_y_pos := box_y + box_padding + idx * line_height + font.get_ascent(font_size)
@@ -525,31 +509,25 @@ func _wrap_text(text: String, max_width: float) -> Array[String]:
 	return lines
 
 func _draw_bottom_actions() -> void:
-	var bottom_y := size.y - line_height * 2
-	var gap := maxf(12.0, minf(font_size * 5.0, (size.x - padding * 2.0 - font.get_string_size("  SAVE  BACK  RESET ALL", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x) * 0.5))
-	var x := padding
-
 	for i in range(bottom_actions.size()):
-		var action_text := bottom_actions[i]
-		var is_selected := focus_on_bottom and i == selected_bottom_index
-
-		var display_text := ("> " if is_selected else "  ") + action_text
-		var drawn_text := display_text
-		if animate_reveal:
-			var visible_chars := int(reveal * display_text.length())
-			drawn_text = display_text.substr(0, visible_chars)
-
-		var col: Color
-		if action_text == "SAVE":
-			if is_selected or _is_dirty():
-				col = highlight_color
+		var r := _bottom_rect(i)
+		var sel := focus_on_bottom and i == selected_bottom_index
+		var label := bottom_actions[i]
+		var edge := PX_EDGE_DK
+		var col := PX_TEXT
+		if label == "SAVE":
+			if _is_dirty():
+				label = "SAVE *"
+				edge = PX_ON.darkened(0.3)
+				col = PX_ON
 			else:
-				col = dim_color
-		else:
-			col = highlight_color if is_selected else text_color
-
-		_draw_text(Vector2(x, bottom_y + font.get_ascent(font_size)), drawn_text, col)
-		x += font.get_string_size(display_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x + gap
+				col = PX_DIM
+		if sel:
+			edge = PX_ACCENT
+			col = PX_ACCENT
+		_pframe(r, PX_ROW if sel else Color(0.1, 0.055, 0.05), edge, 3.0)
+		var tw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+		_str(Vector2(r.position.x + (r.size.x - tw) * 0.5, _baseline(r.position.y, r.size.y)), label, col)
 
 func _draw_text_with_phase(pos: Vector2, text: String, color: Color, phase: float) -> void:
 	var f := _compute_float(phase)
@@ -587,72 +565,37 @@ func _get_dropdown_rect() -> Rect2:
 	return Rect2(dd_x, dd_y, dd_width, dd_height)
 
 func _draw_dropdown() -> void:
-	var parent_phase := _get_entry_float_index(dropdown_parent_index) * float_phase_offset
-	var f := _compute_float(parent_phase)
 	var dd_rect := _get_dropdown_rect()
-
-	draw_set_transform(Vector2(f.x, f.y), f.z, Vector2.ONE)
-	draw_rect(Rect2(dd_rect.position, dd_rect.size), Color(0.01, 0.015, 0.04, 0.98))
-	draw_rect(Rect2(dd_rect.position, dd_rect.size), highlight_color, false, 2.0)
-
+	_pframe(dd_rect, Color(0.06, 0.03, 0.03, 0.99), PX_ACCENT, 3.0)
 	for i in range(dropdown_options.size()):
-		var prefix := "> " if i == dropdown_selected else "  "
 		var display_val := str(dropdown_options[i])
-		if dropdown_target == "max_fps" and int(dropdown_options[i]) == 0:
-			display_val = "Uncapped"
-		var col := highlight_color if i == dropdown_selected else text_color
-		var text_pos := Vector2(
-			dd_rect.position.x + dropdown_padding,
-			dd_rect.position.y + dropdown_padding + i * line_height + font.get_ascent(font_size)
-		)
-		draw_string(font, text_pos, prefix + display_val, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, col)
-
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		if dropdown_target in ["max_fps", "background_fps"] and int(dropdown_options[i]) == 0:
+			display_val = "Uncapped" if dropdown_target == "max_fps" else "Off"
+		var ry := dd_rect.position.y + dropdown_padding + i * line_height
+		if i == dropdown_selected:
+			draw_rect(Rect2(dd_rect.position.x + 4, ry + 2, dd_rect.size.x - 8, line_height - 4), PX_ROW)
+		_str(Vector2(dd_rect.position.x + dropdown_padding, _baseline(ry, line_height)), display_val, PX_ACCENT if i == dropdown_selected else PX_TEXT)
 
 func _update_glow_shader() -> void:
-	if glow_layer == null or not glow_layer.visible:
-		return
-	var mat := glow_layer.material as ShaderMaterial
-	var vs := get_viewport_rect().size
-	var count := mini(glow_positions.size(), 32)
-	mat.set_shader_parameter("glow_count", count)
-	var pos_array := []
-	for i in range(count):
-		pos_array.append(Vector2(glow_positions[i].x / maxf(vs.x, 1.0), glow_positions[i].y / maxf(vs.y, 1.0)))
-	for i in range(count, 32):
-		pos_array.append(Vector2.ZERO)
-	mat.set_shader_parameter("glow_positions", pos_array)
-	mat.set_shader_parameter("base_glow_color", base_glow_color)
-	mat.set_shader_parameter("ring_color", ring_color)
-	mat.set_shader_parameter("secondary_ring_color", secondary_ring_color)
-	mat.set_shader_parameter("foam_color", foam_color)
-	mat.set_shader_parameter("nebula_a", nebula_a)
-	mat.set_shader_parameter("nebula_b", nebula_b)
-	mat.set_shader_parameter("bleed", bleed)
-	mat.set_shader_parameter("ring_speed", ring_speed)
-	mat.set_shader_parameter("secondary_ring_speed", secondary_ring_speed)
-	mat.set_shader_parameter("foam_speed", foam_speed)
-	mat.set_shader_parameter("foam_width", foam_width)
-	mat.set_shader_parameter("foam_wave_freq", foam_wave_freq)
-	mat.set_shader_parameter("foam_wave_amp", foam_wave_amp)
-	mat.set_shader_parameter("circle_correction", circle_correction)
-	mat.set_shader_parameter("glow_strength", glow_strength)
-	mat.set_shader_parameter("inv_aspect", vs.y / maxf(vs.x, 1.0))
+	pass
 
 func _draw_confirm_dialog() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.0, 0.0, 0.0, 0.90))
-	var prompt := "You have unsaved changes."
-	var options := ["Save & Exit", "Exit Without Saving", "Cancel"]
-	var px := padding
-	var py := size.y * 0.3
-	_draw_text(Vector2(px, py + font.get_ascent(font_size)), prompt, accent_cyan)
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.72))
+	var opts := ["Save & Exit", "Exit Without Saving", "Cancel"]
+	var w := minf(size.x - padding * 2.0, 560.0)
+	var h := line_height * (opts.size() + 2.0)
+	var r := Rect2(floorf((size.x - w) * 0.5), floorf((size.y - h) * 0.5), w, h)
+	_pframe(r, PX_PANEL, PX_ACCENT, 4.0)
+	_str(Vector2(r.position.x + 24.0, _baseline(r.position.y + 6.0, line_height)), "UNSAVED CHANGES", PX_ACCENT)
 	confirm_rects.clear()
-	var y := py + line_height * 1.5
-	for i in range(options.size()):
-		var col := highlight_color if i == confirm_selected else text_color
-		_draw_text(Vector2(px, y + font.get_ascent(font_size)), ("> " if i == confirm_selected else "  ") + options[i], col)
-		confirm_rects.append(Rect2(px, y, size.x - px * 2.0, line_height))
-		y += line_height
+	for i in range(opts.size()):
+		var rr := Rect2(r.position.x + 14.0, r.position.y + line_height * (1.3 + i), w - 28.0, line_height - 4.0)
+		var sel := i == confirm_selected
+		if sel:
+			draw_rect(rr, PX_ROW)
+			draw_rect(Rect2(rr.position, Vector2(4, rr.size.y)), PX_ACCENT)
+		_str(Vector2(rr.position.x + 18.0, _baseline(rr.position.y, rr.size.y)), opts[i], PX_ACCENT if sel else PX_TEXT)
+		confirm_rects.append(rr)
 
 func _build_gameplay_page() -> void:
 	current_page = "gameplay"
@@ -663,8 +606,14 @@ func _build_gameplay_page() -> void:
 		"param": "graphics_tier",
 		"options": ["Normal", "Light", "Low Detail", "Ultra"]
 	})
-	entries.append({"text": _bool_text("Particles", _get_setting("particles", true)), "action": "toggle", "param": "particles"})
-	entries.append({"text": _bool_text("Baseline Optimizations", _get_setting("baseline_optimizations", true)), "action": "toggle", "param": "baseline_optimizations"})
+	entries.append(_slider_entry("Screen Shake %", "screen_shake", 0, 150))
+	entries.append({"text": _bool_text("Camera Smoothing", _get_setting("camera_smoothing", true)), "action": "toggle", "param": "camera_smoothing"})
+	entries.append(_cycle_entry("Text Speed", "text_speed", ["Slow", "Normal", "Fast", "Instant"]))
+	entries.append({"text": _bool_text("Reduce Flashing", _get_setting("reduce_flashing", false)), "action": "toggle", "param": "reduce_flashing"})
+	entries.append(_slider_entry("HUD Scale %", "hud_scale", 60, 160))
+	entries.append(_slider_entry("HUD Opacity %", "hud_opacity", 20, 100))
+	entries.append({"text": _bool_text("Pause When Unfocused", _get_setting("auto_pause", true)), "action": "toggle", "param": "auto_pause"})
+	entries.append({"text": _bool_text("Show FPS", _get_setting("show_fps", false)), "action": "toggle", "param": "show_fps"})
 	scroll_offset = 0
 	_update_scroll_range()
 	queue_redraw()
@@ -675,6 +624,9 @@ func _build_audio_page() -> void:
 	entries.append(_slider_entry("Master Volume", "master_volume", 0, 100))
 	entries.append(_slider_entry("SFX Volume", "sfx_volume", 0, 100))
 	entries.append(_slider_entry("Music Volume", "music_volume", 0, 100))
+	entries.append(_slider_entry("Ambience Volume", "ambient_volume", 0, 100))
+	entries.append({"text": _bool_text("Menu Sounds", _get_setting("ui_sounds", true)), "action": "toggle", "param": "ui_sounds"})
+	entries.append({"text": _bool_text("Mute When Unfocused", _get_setting("mute_unfocused", false)), "action": "toggle", "param": "mute_unfocused"})
 	scroll_offset = 0
 	_update_scroll_range()
 	queue_redraw()
@@ -685,7 +637,19 @@ func _build_graphics_page() -> void:
 	entries.append({"text": _bool_text("VSync", _get_setting("vsync", true)), "action": "toggle", "param": "vsync"})
 	entries.append(_cycle_entry("Max FPS", "max_fps", [0, 30, 60, 120, 144, 240]))
 	entries.append(_cycle_entry("MSAA", "msaa", ["Off", "2x", "4x", "8x"]))
+	entries.append(_cycle_entry("Background FPS", "background_fps", [0, 15, 30, 60]))
+	entries.append({"text": _bool_text("Particles", _get_setting("particles", true)), "action": "toggle", "param": "particles"})
+	entries.append(_slider_entry("Particle Density %", "particle_density", 10, 100))
+	entries.append({"text": _bool_text("Glow", _get_setting("glow", true)), "action": "toggle", "param": "glow"})
+	entries.append({"text": _bool_text("Dynamic Shadows", _get_setting("shadows", true)), "action": "toggle", "param": "shadows"})
+	entries.append(_cycle_entry("Shadow Quality", "shadow_quality", ["Soft", "Fast", "Hard"]))
+	entries.append({"text": _bool_text("Post Effects", _get_setting("post_fx", true)), "action": "toggle", "param": "post_fx"})
+	entries.append(_slider_entry("Vignette", "vignette", 0, 100))
+	entries.append({"text": _bool_text("Film Grain", _get_setting("film_grain", false)), "action": "toggle", "param": "film_grain"})
+	entries.append({"text": _bool_text("Scanlines", _get_setting("scanlines", false)), "action": "toggle", "param": "scanlines"})
 	entries.append(_slider_entry("Brightness", "brightness", 20, 200))
+	entries.append(_slider_entry("Contrast", "contrast", 50, 150))
+	entries.append(_slider_entry("Saturation", "saturation", 0, 150))
 	if InputSupport.desktop_window_controls():
 		entries.append(_cycle_entry("Resolution", "resolution", ["1280x720", "1600x900", "1920x1080", "2560x1440"]))
 		entries.append(_cycle_entry("Window Mode", "window_mode", ["Windowed", "Fullscreen", "Borderless"]))
@@ -705,7 +669,7 @@ func _configure_sections() -> void:
 
 func _apply_quality() -> void:
 	if is_instance_valid(glow_layer):
-		glow_layer.visible = not GameSettings.reduced_detail() and not GameSettings.mobile_quality()
+		glow_layer.visible = false
 	queue_redraw()
 
 func _build_controls_page() -> void:
@@ -817,8 +781,9 @@ func _open_section(idx: int) -> void:
 	scroll_offset = 0
 	focus_on_sections = false
 	focus_on_bottom = false
-	reveal = 0.0
-	animate_reveal = true
+	reveal = 1.0
+	animate_reveal = false
+	_page_t = 0.0
 	match idx:
 		0: _build_gameplay_page()
 		1: _build_audio_page()
@@ -828,31 +793,22 @@ func _open_section(idx: int) -> void:
 
 func _get_entry_layout(i: int, line_y: float) -> Dictionary:
 	var is_active := (i == selected_index and not focus_on_sections and not focus_on_bottom)
-	var prefix := "> " if is_active and entries[i].action != "info" else "  "
-	var full_text: String = prefix + entries[i].text
 	var layout := {
 		"y": line_y,
 		"x": padding,
-		"text": full_text,
+		"text": entries[i].text,
 		"active": is_active,
 		"param": entries[i].get("param", ""),
 		"min": entries[i].get("min", 0),
 		"max": entries[i].get("max", 100)
 	}
 	if entries[i].action == "adjust":
-		var bracket_open := full_text.find("[")
-		var bracket_close := full_text.find("]", bracket_open + 1)
-		if bracket_open != -1 and bracket_close != -1:
-			var label_before_open := full_text.substr(0, bracket_open)
-			var label_before_close := full_text.substr(0, bracket_close + 1)
-			var start_x := padding + font.get_string_size(label_before_open, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-			var end_x := padding + font.get_string_size(label_before_close, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-			var bracket_width := font.get_string_size("[", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-			var bar_start_x := start_x + bracket_width
-			var bar_end_x := end_x - bracket_width
-			layout["bar_start_x"] = bar_start_x
-			layout["bar_end_x"] = bar_end_x
-			layout["bar_rect"] = Rect2(bar_start_x, line_y, bar_end_x - bar_start_x, line_height)
+		var bw := clampf((size.x - padding * 2.0) * 0.32, 140.0, 320.0)
+		var vw := font.get_string_size("000", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x + 8.0
+		var x1 := floorf(_row_right() - vw - 14.0 - bw)
+		layout["bar_start_x"] = x1
+		layout["bar_end_x"] = x1 + bw
+		layout["bar_rect"] = Rect2(x1, line_y, bw, line_height)
 	return layout
 
 func _line_index_from_pos(pos: Vector2) -> int:
@@ -871,38 +827,21 @@ func _line_index_from_pos(pos: Vector2) -> int:
 	return actual_index
 
 func _section_index_from_pos(pos: Vector2) -> int:
-	if pos.y < 0 or pos.y > line_height * 2:
-		return -1
-	var total_width := size.x - 2.0 * padding
-	var num_sections := section_names.size()
-	for i in range(num_sections):
-		var section_text := section_names[i]
-		if i == selected_section:
-			section_text = "[ " + section_text + " ]"
-		else:
-			section_text = "  " + section_text + "  "
-		var text_width := font.get_string_size(section_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-		var center_x := padding + total_width * (i + 0.5) / num_sections
-		if pos.x >= center_x - text_width / 2.0 and pos.x <= center_x + text_width / 2.0:
+	for i in range(section_names.size()):
+		if _tab_rect(i).grow(3).has_point(pos):
 			return i
 	return -1
 
 func _bottom_action_index(pos: Vector2) -> int:
-	if pos.y < size.y - line_height * 2 or pos.y >= size.y - line_height:
-		return -1
-	var x := padding
-	var gap := maxf(12.0, minf(font_size * 5.0, (size.x - padding * 2.0 - font.get_string_size("  SAVE  BACK  RESET ALL", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x) * 0.5))
 	for i in range(bottom_actions.size()):
-		var display_text := ("> " if focus_on_bottom and i == selected_bottom_index else "  ") + bottom_actions[i]
-		var width := font.get_string_size(display_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-		var segment_width := width + gap
-		if pos.x >= x and pos.x < x + segment_width:
+		if _bottom_rect(i).has_point(pos):
 			return i
-		x += segment_width
 	return -1
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.keycode == KEY_F11:
+		return
+	if _closing:
 		return
 	if not binding_mode and not awaiting_input:
 		event = InputSupport.menu_event(event)
@@ -946,7 +885,7 @@ func _input(event: InputEvent) -> void:
 					_handle_bottom_action(bottom_idx)
 					return
 
-				if event.position.y < line_height * 2:
+				if event.position.y < padding + line_height * 1.9:
 					var sec_idx := _section_index_from_pos(event.position)
 					if sec_idx != -1:
 						selected_section = sec_idx
@@ -1412,8 +1351,17 @@ func _save_all() -> void:
 	_rebuild_current_page()
 
 func _exit_to_main_menu() -> void:
+	if _closing:
+		return
 	if has_meta("embedded_options") or (get_parent() != null and get_parent() != get_tree().root and get_tree().current_scene != self):
-		queue_free()
+		_closing = true
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var par := get_parent()
+		if par != null and par.has_method("_on_options_closing"):
+			par._on_options_closing()
+		var tw := create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		tw.tween_property(self, "modulate:a", 0.0, 0.2)
+		tw.tween_callback(queue_free)
 	else:
 		Transition.change_scene("res://scenes/main scenes/main_menu.tscn")
 
@@ -1442,7 +1390,11 @@ func _slider_entry(label: String, key: String, min_val: float, max_val: float) -
 
 func _cycle_entry(label: String, key: String, options: Array) -> Dictionary:
 	var current = _get_setting(key, options[0])
-	var display := "Uncapped" if key == "max_fps" and int(current) == 0 else str(current)
+	var display := str(current)
+	if key == "max_fps" and int(current) == 0:
+		display = "Uncapped"
+	elif key == "background_fps" and int(current) == 0:
+		display = "No Cap"
 	return {"text": "%s: < %s >" % [label, display], "action": "cycle", "param": key, "options": options}
 
 func _slider_bar(value: float, min_val: float, max_val: float, width: int = 20) -> String:
@@ -1454,3 +1406,123 @@ func _on_input_device_changed() -> void:
 	if current_page == "controls" and not binding_mode and not awaiting_input:
 		_build_controls_page()
 	queue_redraw()
+
+# ------------------------------------------------------------------ pixel-art look
+const PX_BG := Color(0.035, 0.022, 0.024, 0.985)
+const PX_PANEL := Color(0.07, 0.04, 0.04, 0.97)
+const PX_EDGE := Color(0.62, 0.36, 0.24)
+const PX_EDGE_DK := Color(0.24, 0.13, 0.1)
+const PX_ROW := Color(0.3, 0.13, 0.08)
+const PX_TEXT := Color(0.93, 0.85, 0.76)
+const PX_DIM := Color(0.56, 0.46, 0.41)
+const PX_ACCENT := Color(1.0, 0.7, 0.32)
+const PX_ON := Color(0.5, 0.95, 0.45)
+const PX_OFF := Color(0.2, 0.11, 0.1)
+var _page_t := 0.0
+var _sel_y := -1.0
+var _tab_x := -1.0
+var _closing := false
+
+## Hard-edged bevelled frame with a 1-step drop shadow and notched corners.
+func _pframe(r: Rect2, bg: Color, edge: Color, bw: float = 3.0) -> void:
+	r = Rect2(r.position.floor(), r.size.floor())
+	draw_rect(Rect2(r.position + Vector2(bw, bw), r.size), Color(0, 0, 0, 0.5))
+	draw_rect(r, bg)
+	draw_rect(Rect2(r.position, Vector2(r.size.x, bw)), edge)
+	draw_rect(Rect2(r.position, Vector2(bw, r.size.y)), edge)
+	draw_rect(Rect2(r.position + Vector2(0, r.size.y - bw), Vector2(r.size.x, bw)), edge.darkened(0.45))
+	draw_rect(Rect2(r.position + Vector2(r.size.x - bw, 0), Vector2(bw, r.size.y)), edge.darkened(0.45))
+	for c in [r.position, r.position + Vector2(r.size.x - bw, 0), r.position + Vector2(0, r.size.y - bw), r.end - Vector2(bw, bw)]:
+		draw_rect(Rect2(c, Vector2(bw, bw)), PX_BG)
+
+func _str(pos: Vector2, text: String, col: Color) -> void:
+	pos = pos.floor()
+	draw_string(font, pos + Vector2(2, 2), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(0, 0, 0, 0.8 * col.a))
+	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, col)
+
+func _baseline(top: float, h: float) -> float:
+	return top + (h + font.get_ascent(font_size) - font.get_descent(font_size)) * 0.5
+
+func _row_right() -> float:
+	return size.x - padding - 16.0
+
+func _tab_rect(i: int) -> Rect2:
+	var n := maxi(1, section_names.size())
+	var w := (size.x - padding * 2.0) / n
+	return Rect2(floorf(padding + i * w + 4.0), floorf(padding * 0.9), floorf(w - 8.0), floorf(line_height * 1.1))
+
+func _bottom_rect(i: int) -> Rect2:
+	var n := bottom_actions.size()
+	var w := clampf((size.x - padding * 2.0 - 16.0 * (n - 1)) / n, 120.0, 240.0)
+	var total := w * n + 16.0 * (n - 1)
+	var h := floorf(line_height * 0.9)
+	return Rect2(floorf((size.x - total) * 0.5 + i * (w + 16.0)), floorf(size.y - line_height * 2.0 + (line_height - h) * 0.5), floorf(w), h)
+
+func _pix_arrow(c: Vector2, dir: float) -> void:
+	for k in 4:
+		var wv := 2.0 + k * 4.0
+		draw_rect(Rect2(c.x - wv * 0.5, c.y + dir * (k * 2.0 - 4.0), wv, 2.0), PX_ACCENT)
+
+func _draw_row(i: int, line_y: float, a: float) -> void:
+	var e: Dictionary = entries[i]
+	var action: String = e.action
+	var active := i == selected_index and not focus_on_sections and not focus_on_bottom
+	var lx := padding + 20.0 + (1.0 - a) * 14.0
+	var by := _baseline(line_y, line_height)
+	var col := PX_ACCENT if active else PX_TEXT
+	if action == "info":
+		col = PX_DIM
+	if binding_mode and active and action == "rebind":
+		col = accent_cyan
+	col.a = a
+	var right := _row_right()
+	var vcol := PX_ACCENT if active else Color(0.86, 0.68, 0.48)
+	vcol.a = a
+	if action == "adjust":
+		_str(Vector2(lx, by), str(e.get("label", "")), col)
+		var br: Rect2 = _get_entry_layout(i, line_y)["bar_rect"]
+		var v := float(_get_setting(e.param, e.min))
+		var ratio := clampf((v - float(e.min)) / maxf(float(e.max) - float(e.min), 1.0), 0.0, 1.0)
+		var cells := 16
+		var cw := floorf((br.size.x - 4.0) / cells)
+		var ch := maxf(8.0, floorf(line_height * 0.34))
+		var cy := floorf(line_y + (line_height - ch) * 0.5)
+		draw_rect(Rect2(br.position.x, cy - 3.0, cw * cells + 4.0, ch + 6.0), Color(0.015, 0.008, 0.008, a))
+		var lit := int(round(ratio * cells))
+		for c in cells:
+			var cr := Rect2(br.position.x + 3.0 + c * cw, cy, cw - 2.0, ch)
+			var cc := (PX_ACCENT if active else PX_EDGE.lightened(0.15)) if c < lit else PX_OFF
+			cc.a = a
+			draw_rect(cr, cc)
+			if c < lit:
+				draw_rect(Rect2(cr.position, Vector2(cr.size.x, 2.0)), Color(1, 1, 1, 0.25 * a))
+		var vt := str(int(v))
+		_str(Vector2(right - font.get_string_size(vt, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x, by), vt, vcol)
+		return
+	var t: String = e.text
+	var p := t.find(": ")
+	if p == -1 or action == "info":
+		_str(Vector2(lx, by), t, col)
+		return
+	_str(Vector2(lx, by), t.substr(0, p), col)
+	if action == "toggle":
+		var on := bool(_get_setting(e.param, false))
+		var sw := Rect2(floorf(right - 64.0), floorf(line_y + line_height * 0.5 - 11.0), 64.0, 22.0)
+		draw_rect(sw, Color(0.015, 0.008, 0.008, a))
+		var track := PX_ON.darkened(0.6) if on else PX_OFF
+		track.a = a
+		draw_rect(sw.grow(-3.0), track)
+		var knob := Rect2(sw.position.x + (sw.size.x - 27.0 if on else 3.0), sw.position.y + 3.0, 24.0, 16.0)
+		var kc := PX_ON if on else PX_DIM
+		kc.a = a
+		draw_rect(knob, kc)
+		draw_rect(Rect2(knob.position, Vector2(knob.size.x, 2.0)), Color(1, 1, 1, 0.3 * a))
+		var st := "ON" if on else "OFF"
+		var sc := PX_ON if on else PX_DIM
+		sc.a = a
+		_str(Vector2(sw.position.x - 14.0 - font.get_string_size(st, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x, by), st, sc)
+		return
+	var val := t.substr(p + 2).replace("< ", "").replace(" >", "")
+	if action in ["cycle", "graphics_tier_cycle"]:
+		val = "<  " + val + "  >"
+	_str(Vector2(right - font.get_string_size(val, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x, by), val, vcol)
