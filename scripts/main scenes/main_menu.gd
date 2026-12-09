@@ -80,6 +80,8 @@ var _confirm := false
 var _confirm_sel := 0                       ## 0 = cancel (safe default)
 var _confirm_hits: Array[Rect2] = []
 var _confirm_t := 0.0
+var _menu_a := 1.0          ## menu fade: 1 = shown, 0 = hidden behind a sub-screen
+var _menu_target := 1.0
 
 func _ready() -> void:
 	GameAudio.set_menu_music(true)
@@ -144,7 +146,13 @@ func _layout() -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
-	if _in_options:
+	var sub_open := _in_options or is_instance_valid(_book)
+	_menu_target = 0.0 if sub_open else 1.0
+	_menu_a = move_toward(_menu_a, _menu_target, delta * 4.5)
+	modulate.a = 1.0
+	if _planet != null:
+		_planet.modulate.a = _menu_a
+	if sub_open and _menu_a <= 0.0:
 		return
 	for i in _hover.size():
 		var target := 1.0 if i == _sel else 0.0
@@ -156,9 +164,11 @@ func _process(delta: float) -> void:
 
 # ------------------------------------------------------------------ drawing
 func _draw() -> void:
-	if _in_options:
+	if _menu_a <= 0.0:
 		return
 	var vs := size
+	self_modulate.a = _menu_a
+	draw_set_transform(Vector2(-(1.0 - _menu_a) * 40.0, 0.0), 0.0, Vector2.ONE)
 	# Clip: stars never draw over the planet disc (+ a little for the atmosphere rim).
 	var pc := _planet.position + _planet.size * 0.5
 	var pr := _planet.size.x * 0.5 * 0.84 + 3.0
@@ -329,6 +339,7 @@ func _activate() -> void:
 		"book":
 			_book = Encyclopedia.new()
 			add_child(_book)
+			_book.closed.connect(func() -> void: _book = null)
 		"options":
 			_open_options()
 		"quit":
@@ -375,7 +386,6 @@ func _open_options() -> void:
 	if scene == null:
 		return
 	_in_options = true
-	_planet.hide()
 	queue_redraw()
 	_options = scene.instantiate() as Control
 	_options.set_meta("no_polish", true)
@@ -384,8 +394,10 @@ func _open_options() -> void:
 	add_child(_options)
 	_options.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
+## Called by options as it starts fading out, so the menu fades back in at the same time.
+func _on_options_closing() -> void:
+	_in_options = false
+
 func _on_options_closed() -> void:
 	_options = null
 	_in_options = false
-	if is_instance_valid(_planet):
-		_planet.show()

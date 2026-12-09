@@ -9,6 +9,26 @@ var _quitting := false
 var _fullscreen_down := false
 var _quit_button: Button
 var _book: Control
+var _menu_tw: Tween
+
+## Fade + slide the pause panel instead of popping it. show=false hides it once the tween ends.
+func _animate_menu(show: bool, then: Callable = Callable()) -> void:
+	if _menu_tw != null and _menu_tw.is_valid():
+		_menu_tw.kill()
+	_menu_tw = create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC)
+	if show:
+		menu.show()
+		panel.position.y = 24.0
+		_menu_tw.set_ease(Tween.EASE_OUT)
+		_menu_tw.tween_property(menu, "modulate:a", 1.0, 0.22)
+		_menu_tw.tween_property(panel, "position:y", 0.0, 0.26)
+	else:
+		_menu_tw.set_ease(Tween.EASE_IN)
+		_menu_tw.tween_property(menu, "modulate:a", 0.0, 0.18)
+		_menu_tw.tween_property(panel, "position:y", -24.0, 0.18)
+		_menu_tw.chain().tween_callback(menu.hide)
+	if then.is_valid():
+		_menu_tw.chain().tween_callback(then)
 
 func _ready() -> void:
 	layer = 150
@@ -49,6 +69,9 @@ func _ready() -> void:
 	menu.hide()
 
 func _input(event: InputEvent) -> void:
+	if opened and _menu_tw != null and _menu_tw.is_running() and event is InputEventKey:
+		get_viewport().set_input_as_handled()   # mid-transition: swallow keys
+		return
 	if event.is_action_pressed("pause_game") and not event.is_echo():
 		if opened:
 			if is_instance_valid(_book):
@@ -102,7 +125,9 @@ func pause_game() -> void:
 	SaveManager.flush_checkpoint()   # pausing is the most common "about to quit" moment
 	# Only a real run saves; the tutorial just leaves.
 	_quit_button.text = "SAVE & QUIT" if SaveManager.can_write() else "QUIT TO MENU"
-	menu.show()
+	menu.modulate.a = 0.0
+	_animate_menu(true)
+	GameAudio.sfx("ui_slide", -10.0)
 	get_tree().paused = true
 	panel.get_child(0).get_child(1).grab_focus()
 
@@ -114,20 +139,31 @@ func resume() -> void:
 		options.queue_free()
 	options = null
 	opened = false
-	menu.hide()
-	get_tree().paused = false
+	if menu.visible and not _quitting:
+		GameAudio.sfx("ui_back", -10.0)
+		_animate_menu(false, func() -> void:
+			if not opened:
+				get_tree().paused = false)
+	else:
+		if _menu_tw != null and _menu_tw.is_valid():
+			_menu_tw.kill()
+		menu.hide()
+		get_tree().paused = false
 
 func open_book() -> void:
 	if not opened or is_instance_valid(_book) or is_instance_valid(options):
 		return
-	menu.hide()
-	_book = Encyclopedia.new()
-	_book.closed.connect(func() -> void:
+	GameAudio.sfx("ui_select", -10.0)
+	var book := Encyclopedia.new()
+	_book = book
+	book.closed.connect(func() -> void:
 		_book = null
 		if opened and not _quitting:
-			menu.show()
-			panel.get_child(0).get_child(1).grab_focus())
-	add_child(_book)
+			_animate_menu(true)
+			panel.get_child(0).get_child(3).grab_focus())
+	_animate_menu(false, func() -> void:
+		if is_instance_valid(book) and not book.is_inside_tree() and opened:
+			add_child(book))
 
 func open_options() -> void:
 	if not opened or is_instance_valid(options):
@@ -136,8 +172,11 @@ func open_options() -> void:
 	options.process_mode = Node.PROCESS_MODE_ALWAYS
 	options.set_meta("embedded_options", true)
 	options.tree_exited.connect(_options_closed)
-	menu.hide()
-	add_child(options)
+	GameAudio.sfx("ui_select", -10.0)
+	var o := options
+	_animate_menu(false, func() -> void:
+		if is_instance_valid(o) and not o.is_inside_tree() and opened:
+			add_child(o))
 
 func _options_closed() -> void:
 	if not is_inside_tree():
@@ -148,7 +187,8 @@ func _options_closed() -> void:
 	options = null
 	if opened and not _quitting:
 		if is_instance_valid(menu):
-			menu.show()
+			_animate_menu(true)
+			panel.get_child(0).get_child(2).grab_focus()
 		tree.paused = true
 func quit_to_menu() -> void:
 	if _quitting:

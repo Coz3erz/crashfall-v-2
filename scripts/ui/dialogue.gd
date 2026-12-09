@@ -177,21 +177,44 @@ func show_dialogue(text: String, location: Variant = null, character: String = "
 	_finished = false
 	_dismissible = dismissible
 	hint_label.visible = false
+	var was_visible := _line_visible and dialogue_box.visible and dialogue_box.modulate.a > 0.5
 	_line_visible = true
 	dialogue_box.show()
 	_follow_anchor()
+	if not was_visible:
+		_fade_box(true)
 
 func hide_dialogue() -> void:
 	_cancel_serial += 1
 	if is_instance_valid(dim_rect):
 		_set_dim(false, null)
 	_line_visible = false
-	if dialogue_box != null:
-		dialogue_box.hide()
+	if dialogue_box != null and dialogue_box.visible:
+		_fade_box(false)
 	_anchor = null
 	_has_world_position = false
 	_screen_mode = false
 	_screen_top = false
+
+var _box_tw: Tween
+## Dialogue box pops in with a short fade + rise and fades out instead of vanishing.
+func _fade_box(show: bool) -> void:
+	if _box_tw != null and _box_tw.is_valid():
+		_box_tw.kill()
+	_box_tw = create_tween().set_trans(Tween.TRANS_CUBIC)
+	if show:
+		dialogue_box.modulate.a = 0.0
+		dialogue_box.scale = Vector2(0.96, 0.96)
+		dialogue_box.pivot_offset = dialogue_box.size * 0.5
+		_box_tw.set_ease(Tween.EASE_OUT).set_parallel(true)
+		_box_tw.tween_property(dialogue_box, "modulate:a", 1.0, 0.16)
+		_box_tw.tween_property(dialogue_box, "scale", Vector2.ONE, 0.2)
+	else:
+		_box_tw.set_ease(Tween.EASE_IN)
+		_box_tw.tween_property(dialogue_box, "modulate:a", 0.0, 0.16)
+		_box_tw.tween_callback(func() -> void:
+			if not _line_visible:
+				dialogue_box.hide())
 
 func set_anchor(location: Variant) -> void:
 	_screen_mode = location is StringName and (location == SCREEN or location == SCREEN_TOP)

@@ -76,6 +76,30 @@ func _one_shot(stream: AudioStream, db: float = -10.0) -> void:
 	player.finished.connect(player.queue_free)
 	player.play()
 
+var _sfx_cache: Dictionary = {}
+var _sfx_last: Dictionary = {}
+
+## One-shot generated SFX (res://sounds/sfx/gen/<name>.wav) on the SFX bus, throttled per name.
+func sfx(name: String, db: float = -6.0, pitch_jitter: float = 0.05, min_gap: float = 0.05) -> void:
+	if name.begins_with("ui_") and not GameSettings.ui_sounds():
+		return
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - float(_sfx_last.get(name, -10.0)) < min_gap:
+		return
+	_sfx_last[name] = now
+	if not _sfx_cache.has(name):
+		var path := "res://sounds/sfx/gen/%s.wav" % name
+		_sfx_cache[name] = load(path) if ResourceLoader.exists(path) else null
+	var st: AudioStream = _sfx_cache[name]
+	if st == null:
+		return
+	var player := _player("SFX", db)
+	player.process_mode = Node.PROCESS_MODE_ALWAYS
+	player.stream = st
+	player.pitch_scale = 1.0 + randf_range(-pitch_jitter, pitch_jitter)
+	player.finished.connect(player.queue_free)
+	player.play()
+
 func play_plug() -> void:
 	_one_shot(_plug)
 
