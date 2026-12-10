@@ -377,7 +377,7 @@ func _process(delta: float) -> void:
 			_build_graphics_page()
 	time += delta
 	_page_t += delta
-	var ty := padding + line_height * 2 + (selected_index - scroll_offset) * line_height
+	var ty := _rows_top() + (selected_index - scroll_offset) * line_height
 	_sel_y = ty if _sel_y < 0.0 else lerpf(_sel_y, ty, 1.0 - exp(-22.0 * delta))
 	var tx := _tab_rect(selected_section).position.x
 	_tab_x = tx if _tab_x < 0.0 else lerpf(_tab_x, tx, 1.0 - exp(-18.0 * delta))
@@ -393,9 +393,8 @@ func _on_resized() -> void:
 			font_size -= 1
 	line_height = int(font_size * 2.1)
 	padding = maxf(24.0, font_size * 1.6)
-	var top_area := padding + line_height * 2
-	var bottom_area := line_height * 2 + padding * 0.4
-	max_visible_rows = maxi(1, int((size.y - top_area - bottom_area) / line_height))
+	line_height = int(font_size * 1.9)
+	max_visible_rows = maxi(1, int((size.y - padding - line_height * 1.4 - _rows_top()) / line_height))
 	_update_scroll_range()
 	queue_redraw()
 
@@ -410,44 +409,44 @@ func _get_entry_float_index(index: int) -> int:
 	return section_names.size() + (index - scroll_offset)
 
 func _draw() -> void:
-	text_float_index = 0
-	glow_positions.clear()
 	var vs := size
+	if _logo == null:
+		_logo = load("res://resources/fonts/Cynatar.otf") if ResourceLoader.exists("res://resources/fonts/Cynatar.otf") else font
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 7
+		for i in 140:
+			_stars.append(Vector3(rng.randf(), rng.randf(), rng.randf_range(0.6, 1.8)))
 	draw_rect(Rect2(Vector2.ZERO, vs), PX_BG)
-	var sy := 0.0
-	while sy < vs.y:
-		draw_rect(Rect2(0, sy, vs.x, 2), Color(1.0, 0.6, 0.4, 0.02))
-		sy += 6.0
-	_pframe(Rect2(padding * 0.4, padding * 0.4, vs.x - padding * 0.8, vs.y - padding * 0.8), PX_PANEL, PX_EDGE, 4.0)
-	# tabs
+	for st in _stars:
+		var tw := 0.55 + 0.45 * sin(time * (0.6 + st.z) + st.x * 40.0)
+		draw_rect(Rect2(floorf(st.x * vs.x), floorf(st.y * vs.y), 2, 2), Color(1, 0.96, 0.92, (0.15 + 0.35 * tw) * st.z / 1.8))
+	var lx := padding * 1.4
+	# title + tabs
+	var tfs := clampi(int(vs.y * 0.075), 34, 72)
+	var ty := padding + tfs * 0.8
+	draw_string(_logo, Vector2(lx + 3, ty + 4), "OPTIONS", HORIZONTAL_ALIGNMENT_LEFT, -1, tfs, Color(0, 0, 0, 0.6))
+	draw_string(_logo, Vector2(lx, ty), "OPTIONS", HORIZONTAL_ALIGNMENT_LEFT, -1, tfs, PX_TEXT)
 	for i in range(section_names.size()):
 		var r := _tab_rect(i)
 		var sel := i == selected_section
-		var edge := PX_ACCENT if (sel and focus_on_sections) else (PX_EDGE if sel else PX_EDGE_DK)
-		_pframe(r, PX_ROW if sel else Color(0.1, 0.055, 0.05), edge, 3.0)
-		var tw := font.get_string_size(section_names[i], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-		_str(Vector2(r.position.x + (r.size.x - tw) * 0.5, _baseline(r.position.y, r.size.y)), section_names[i], PX_ACCENT if sel else PX_DIM)
+		var c := PX_TEXT if sel else PX_DIM
+		if sel and focus_on_sections:
+			c = PX_ACCENT
+		_str(Vector2(r.position.x, _baseline(r.position.y, r.size.y)), section_names[i], c)
 	var tr := _tab_rect(selected_section)
-	draw_rect(Rect2(floorf(_tab_x) + 10.0, tr.end.y + 5.0, tr.size.x - 20.0, 3.0), PX_ACCENT)
+	var tw0 := font.get_string_size(section_names[selected_section], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	_stroke(Vector2(_tab_x, tr.end.y - 4.0), tw0, PX_ACCENT, selected_section)
 	# rows
-	var options_start_y := padding + line_height * 2
+	var y0 := _rows_top()
 	var end_idx := mini(scroll_offset + max_visible_rows, entries.size())
-	if not focus_on_sections and not focus_on_bottom and selected_index >= scroll_offset and selected_index < end_idx:
-		var hr := Rect2(padding, floorf(_sel_y) + 2.0, vs.x - padding * 2.0, line_height - 4.0)
-		draw_rect(hr, PX_ROW)
-		draw_rect(Rect2(hr.position, Vector2(4.0, hr.size.y)), PX_ACCENT)
 	for i in range(scroll_offset, end_idx):
 		var k := i - scroll_offset
-		var a := clampf((_page_t - k * 0.025) / 0.14, 0.0, 1.0)
+		var a := clampf((_page_t - k * 0.03) / 0.18, 0.0, 1.0)
 		if a > 0.0:
-			_draw_row(i, options_start_y + k * line_height, a)
-	# scroll markers
+			_draw_row(i, y0 + k * line_height, a)
 	if entries.size() > max_visible_rows:
-		var mx := vs.x - padding * 0.4 - 18.0
-		if scroll_offset > 0:
-			_pix_arrow(Vector2(mx, options_start_y + 6.0), -1.0)
-		if end_idx < entries.size():
-			_pix_arrow(Vector2(mx, options_start_y + max_visible_rows * line_height - 10.0), 1.0)
+		var hint := ("more above  " if scroll_offset > 0 else "") + ("more below" if end_idx < entries.size() else "")
+		_str(Vector2(_row_right() - font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, int(font_size * 0.7)).x, y0 - 8.0), hint, Color(PX_DIM, 0.7), int(font_size * 0.7))
 	_draw_bottom_actions()
 	if binding_mode:
 		_draw_binding_prompt()
@@ -509,25 +508,19 @@ func _wrap_text(text: String, max_width: float) -> Array[String]:
 	return lines
 
 func _draw_bottom_actions() -> void:
+	draw_rect(Rect2(padding * 1.4, size.y - padding - line_height * 1.15, size.x - padding * 2.8, 1.0), Color(PX_DIM, 0.35))
 	for i in range(bottom_actions.size()):
 		var r := _bottom_rect(i)
 		var sel := focus_on_bottom and i == selected_bottom_index
 		var label := bottom_actions[i]
-		var edge := PX_EDGE_DK
-		var col := PX_TEXT
-		if label == "SAVE":
-			if _is_dirty():
-				label = "SAVE *"
-				edge = PX_ON.darkened(0.3)
-				col = PX_ON
-			else:
-				col = PX_DIM
+		var col := PX_TEXT if sel else PX_DIM
+		if label == "SAVE" and _is_dirty():
+			label = "SAVE *"
+			col = PX_ACCENT if not sel else PX_TEXT
+		var by := _baseline(r.position.y, r.size.y)
+		_str(Vector2(r.position.x + 8.0, by), label, col)
 		if sel:
-			edge = PX_ACCENT
-			col = PX_ACCENT
-		_pframe(r, PX_ROW if sel else Color(0.1, 0.055, 0.05), edge, 3.0)
-		var tw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-		_str(Vector2(r.position.x + (r.size.x - tw) * 0.5, _baseline(r.position.y, r.size.y)), label, col)
+			_stroke(Vector2(r.position.x + 8.0, by + font_size * 0.3), font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x, PX_ACCENT, 9 + i)
 
 func _draw_text_with_phase(pos: Vector2, text: String, color: Color, phase: float) -> void:
 	var f := _compute_float(phase)
@@ -812,9 +805,9 @@ func _get_entry_layout(i: int, line_y: float) -> Dictionary:
 	return layout
 
 func _line_index_from_pos(pos: Vector2) -> int:
-	if pos.y >= size.y - line_height * 2:
+	if pos.y >= size.y - padding - line_height * 1.2:
 		return -1
-	var options_start_y := padding + line_height * 2
+	var options_start_y := _rows_top()
 	var rel_y := pos.y - options_start_y
 	if rel_y < 0 or rel_y >= max_visible_rows * line_height:
 		return -1
@@ -885,7 +878,7 @@ func _input(event: InputEvent) -> void:
 					_handle_bottom_action(bottom_idx)
 					return
 
-				if event.position.y < padding + line_height * 1.9:
+				if _section_index_from_pos(event.position) != -1:
 					var sec_idx := _section_index_from_pos(event.position)
 					if sec_idx != -1:
 						selected_section = sec_idx
@@ -900,7 +893,7 @@ func _input(event: InputEvent) -> void:
 					focus_on_bottom = false
 					var entry := entries[idx]
 					if entry.action == "adjust":
-						var line_y := padding + line_height * 2 + (idx - scroll_offset) * line_height
+						var line_y := _rows_top() + (idx - scroll_offset) * line_height
 						var base_rect := _get_base_bar_rect(idx, line_y)
 						if base_rect.size.x > 0:
 							var float_offset := _get_float_offset_for_entry(idx)
@@ -1071,7 +1064,7 @@ func _back() -> void:
 func _handle_mouse_motion(pos: Vector2) -> void:
 	if not dragging_slider:
 		return
-	var line_y := padding + line_height * 2 + (selected_index - scroll_offset) * line_height
+	var line_y := _rows_top() + (selected_index - scroll_offset) * line_height
 	var base_rect := _get_base_bar_rect(selected_index, line_y)
 	if base_rect.size.x <= 0:
 		return
@@ -1286,7 +1279,7 @@ func _activate_selected() -> void:
 			dropdown_options = entry.options
 			dropdown_selected = maxi(0, entry.options.find(_get_graphics_tier()))
 			dropdown_parent_index = selected_index
-			var line_y := padding + line_height * 2 + (selected_index - scroll_offset) * line_height
+			var line_y := _rows_top() + (selected_index - scroll_offset) * line_height
 			dropdown_anchor = Vector2(padding + 200, line_y + line_height)
 			queue_redraw()
 		"cycle":
@@ -1295,7 +1288,7 @@ func _activate_selected() -> void:
 			dropdown_options = entry.options
 			dropdown_selected = maxi(0, entry.options.find(_get_setting(entry.param, entry.options[0])))
 			dropdown_parent_index = selected_index
-			var line_y := padding + line_height * 2 + (selected_index - scroll_offset) * line_height
+			var line_y := _rows_top() + (selected_index - scroll_offset) * line_height
 			dropdown_anchor = Vector2(padding + 200, line_y + line_height)
 			queue_redraw()
 		"control_device":
@@ -1408,20 +1401,22 @@ func _on_input_device_changed() -> void:
 	queue_redraw()
 
 # ------------------------------------------------------------------ pixel-art look
-const PX_BG := Color(0.035, 0.022, 0.024, 0.985)
+const PX_BG := Color(0.012, 0.012, 0.025, 1.0)
 const PX_PANEL := Color(0.07, 0.04, 0.04, 0.97)
 const PX_EDGE := Color(0.62, 0.36, 0.24)
 const PX_EDGE_DK := Color(0.24, 0.13, 0.1)
 const PX_ROW := Color(0.3, 0.13, 0.08)
-const PX_TEXT := Color(0.93, 0.85, 0.76)
-const PX_DIM := Color(0.56, 0.46, 0.41)
-const PX_ACCENT := Color(1.0, 0.7, 0.32)
+const PX_TEXT := Color(0.93, 0.9, 0.86)
+const PX_DIM := Color(0.5, 0.48, 0.5)
+const PX_ACCENT := Color(0.98, 0.45, 0.28)
 const PX_ON := Color(0.5, 0.95, 0.45)
 const PX_OFF := Color(0.2, 0.11, 0.1)
 var _page_t := 0.0
 var _sel_y := -1.0
 var _tab_x := -1.0
 var _closing := false
+var _logo: Font
+var _stars: Array[Vector3] = []
 
 ## Hard-edged bevelled frame with a 1-step drop shadow and notched corners.
 func _pframe(r: Rect2, bg: Color, edge: Color, bw: float = 3.0) -> void:
@@ -1435,28 +1430,46 @@ func _pframe(r: Rect2, bg: Color, edge: Color, bw: float = 3.0) -> void:
 	for c in [r.position, r.position + Vector2(r.size.x - bw, 0), r.position + Vector2(0, r.size.y - bw), r.end - Vector2(bw, bw)]:
 		draw_rect(Rect2(c, Vector2(bw, bw)), PX_BG)
 
-func _str(pos: Vector2, text: String, col: Color) -> void:
+func _str(pos: Vector2, text: String, col: Color, fs: int = -1) -> void:
+	if fs < 0:
+		fs = font_size
 	pos = pos.floor()
-	draw_string(font, pos + Vector2(2, 2), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(0, 0, 0, 0.8 * col.a))
-	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, col)
+	draw_string(font, pos + Vector2(2, 2), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0, 0, 0, 0.7 * col.a))
+	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+func _rows_top() -> float:
+	return _tab_rect(0).end.y + line_height * 0.6
+
+## Uneven brush-like underline, same as the title menu (seeded so it doesn't jitter).
+func _stroke(from: Vector2, length: float, col: Color, seed_i: int) -> void:
+	if length < 2.0:
+		return
+	var pts := PackedVector2Array()
+	for k in 11:
+		var f := float(k) / 10.0
+		pts.append(from + Vector2(f * length, sin(f * 5.0 + seed_i * 1.7) * 1.2 + sin(f * 13.0 + seed_i) * 0.5 - f * 1.5))
+	draw_polyline(pts, col, 3.0, true)
 
 func _baseline(top: float, h: float) -> float:
 	return top + (h + font.get_ascent(font_size) - font.get_descent(font_size)) * 0.5
 
 func _row_right() -> float:
-	return size.x - padding - 16.0
+	return minf(size.x - padding * 2.2, padding * 1.4 + 820.0)
 
 func _tab_rect(i: int) -> Rect2:
-	var n := maxi(1, section_names.size())
-	var w := (size.x - padding * 2.0) / n
-	return Rect2(floorf(padding + i * w + 4.0), floorf(padding * 0.9), floorf(w - 8.0), floorf(line_height * 1.1))
+	var tfs := clampi(int(size.y * 0.075), 34, 72)
+	var x := padding * 1.4
+	for k in i:
+		x += font.get_string_size(section_names[k], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x + font_size * 2.2
+	var w := font.get_string_size(section_names[i], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	return Rect2(floorf(x), floorf(padding + tfs * 1.25), floorf(w), floorf(line_height))
 
 func _bottom_rect(i: int) -> Rect2:
-	var n := bottom_actions.size()
-	var w := clampf((size.x - padding * 2.0 - 16.0 * (n - 1)) / n, 120.0, 240.0)
-	var total := w * n + 16.0 * (n - 1)
-	var h := floorf(line_height * 0.9)
-	return Rect2(floorf((size.x - total) * 0.5 + i * (w + 16.0)), floorf(size.y - line_height * 2.0 + (line_height - h) * 0.5), floorf(w), h)
+	var x := padding * 1.4
+	for k in i:
+		x += font.get_string_size(bottom_actions[k] + " *", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x + font_size * 2.4
+	var w := font.get_string_size(bottom_actions[i] + " *", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	return Rect2(floorf(x) - 8.0, floorf(size.y - padding - line_height), floorf(w) + 16.0, floorf(line_height))
 
 func _pix_arrow(c: Vector2, dir: float) -> void:
 	for k in 4:
@@ -1467,62 +1480,54 @@ func _draw_row(i: int, line_y: float, a: float) -> void:
 	var e: Dictionary = entries[i]
 	var action: String = e.action
 	var active := i == selected_index and not focus_on_sections and not focus_on_bottom
-	var lx := padding + 20.0 + (1.0 - a) * 14.0
+	var lx := padding * 1.4 + (12.0 if active else 0.0) - (1.0 - a) * 18.0
 	var by := _baseline(line_y, line_height)
-	var col := PX_ACCENT if active else PX_TEXT
+	var col := PX_TEXT if active else PX_DIM.lerp(PX_TEXT, 0.55)
 	if action == "info":
 		col = PX_DIM
-	if binding_mode and active and action == "rebind":
-		col = accent_cyan
 	col.a = a
 	var right := _row_right()
-	var vcol := PX_ACCENT if active else Color(0.86, 0.68, 0.48)
+	var vcol := PX_ACCENT if active else PX_TEXT
 	vcol.a = a
+	var label: String = str(e.get("label", "")) if action == "adjust" else str(e.text)
+	var p := label.find(": ")
+	if action != "adjust" and p != -1 and action != "info":
+		label = label.substr(0, p)
+	_str(Vector2(lx, by), label, col)
+	if active:
+		_stroke(Vector2(lx, by + font_size * 0.3), font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x, Color(PX_ACCENT, a), i)
 	if action == "adjust":
-		_str(Vector2(lx, by), str(e.get("label", "")), col)
 		var br: Rect2 = _get_entry_layout(i, line_y)["bar_rect"]
 		var v := float(_get_setting(e.param, e.min))
 		var ratio := clampf((v - float(e.min)) / maxf(float(e.max) - float(e.min), 1.0), 0.0, 1.0)
-		var cells := 16
-		var cw := floorf((br.size.x - 4.0) / cells)
-		var ch := maxf(8.0, floorf(line_height * 0.34))
-		var cy := floorf(line_y + (line_height - ch) * 0.5)
-		draw_rect(Rect2(br.position.x, cy - 3.0, cw * cells + 4.0, ch + 6.0), Color(0.015, 0.008, 0.008, a))
-		var lit := int(round(ratio * cells))
-		for c in cells:
-			var cr := Rect2(br.position.x + 3.0 + c * cw, cy, cw - 2.0, ch)
-			var cc := (PX_ACCENT if active else PX_EDGE.lightened(0.15)) if c < lit else PX_OFF
-			cc.a = a
-			draw_rect(cr, cc)
-			if c < lit:
-				draw_rect(Rect2(cr.position, Vector2(cr.size.x, 2.0)), Color(1, 1, 1, 0.25 * a))
+		var n := 20
+		var step := floorf(br.size.x / n)
+		var lit := int(round(ratio * n))
+		var cy := floorf(line_y + line_height * 0.5)
+		for c in n:
+			var h := 6.0 if c < lit else 2.0
+			var cc := (PX_ACCENT if active else PX_TEXT) if c < lit else PX_DIM
+			cc.a = a * (1.0 if c < lit else 0.5)
+			draw_rect(Rect2(br.position.x + c * step, cy - h * 0.5, step - 3.0, h), cc)
 		var vt := str(int(v))
 		_str(Vector2(right - font.get_string_size(vt, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x, by), vt, vcol)
 		return
-	var t: String = e.text
-	var p := t.find(": ")
 	if p == -1 or action == "info":
-		_str(Vector2(lx, by), t, col)
 		return
-	_str(Vector2(lx, by), t.substr(0, p), col)
 	if action == "toggle":
 		var on := bool(_get_setting(e.param, false))
-		var sw := Rect2(floorf(right - 64.0), floorf(line_y + line_height * 0.5 - 11.0), 64.0, 22.0)
-		draw_rect(sw, Color(0.015, 0.008, 0.008, a))
-		var track := PX_ON.darkened(0.6) if on else PX_OFF
-		track.a = a
-		draw_rect(sw.grow(-3.0), track)
-		var knob := Rect2(sw.position.x + (sw.size.x - 27.0 if on else 3.0), sw.position.y + 3.0, 24.0, 16.0)
-		var kc := PX_ON if on else PX_DIM
-		kc.a = a
-		draw_rect(knob, kc)
-		draw_rect(Rect2(knob.position, Vector2(knob.size.x, 2.0)), Color(1, 1, 1, 0.3 * a))
-		var st := "ON" if on else "OFF"
-		var sc := PX_ON if on else PX_DIM
-		sc.a = a
-		_str(Vector2(sw.position.x - 14.0 - font.get_string_size(st, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x, by), st, sc)
+		var off_w := font.get_string_size("OFF", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+		var on_w := font.get_string_size("ON", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+		var x_off := right - off_w
+		var x_on := x_off - font_size * 1.4 - on_w
+		_str(Vector2(x_on, by), "ON", Color(vcol if on else PX_DIM, a * (1.0 if on else 0.6)))
+		_str(Vector2(x_off, by), "OFF", Color(vcol if not on else PX_DIM, a * (1.0 if not on else 0.6)))
+		var sx := x_on if on else x_off
+		draw_rect(Rect2(floorf(sx), floorf(by + 6.0), on_w if on else off_w, 2.0), Color(vcol if active else PX_DIM, a))
 		return
-	var val := t.substr(p + 2).replace("< ", "").replace(" >", "")
-	if action in ["cycle", "graphics_tier_cycle"]:
-		val = "<  " + val + "  >"
-	_str(Vector2(right - font.get_string_size(val, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x, by), val, vcol)
+	var val := str(e.text).substr(p + 2).replace("< ", "").replace(" >", "")
+	var vw := font.get_string_size(val, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	_str(Vector2(right - vw, by), val, vcol)
+	if active and action in ["cycle", "graphics_tier_cycle"]:
+		_str(Vector2(right - vw - font_size * 1.4, by), "<", Color(PX_ACCENT, a))
+		_str(Vector2(right + font_size * 0.5, by), ">", Color(PX_ACCENT, a))
