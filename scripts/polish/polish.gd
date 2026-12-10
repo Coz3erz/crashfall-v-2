@@ -756,44 +756,53 @@ func _setup_hud() -> void:
 	panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	panel.mouse_filter = Control.MOUSE_FILTER_PASS
-	var ps := _box(Color(0.03, 0.05, 0.08, 0.9), Color(0.35, 0.85, 1.0, 0.8), 2, 3, 0)
-	ps.border_width_left = 5
-	ps.content_margin_left = 14
-	ps.content_margin_right = 14
-	ps.content_margin_top = 10
-	ps.content_margin_bottom = 12
-	panel.add_theme_stylebox_override("panel", ps)
+	panel.add_theme_stylebox_override("panel", pixel_frame(Color(0.05, 0.035, 0.035, 0.94), Color(0.55, 0.32, 0.22)))
 	root.add_child(panel)
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 6)
 	panel.add_child(vb)
 	var head_row := HBoxContainer.new()
+	head_row.add_theme_constant_override("separation", 8)
 	vb.add_child(head_row)
-	var head := Label.new()
-	head.text = "BASE STATUS"
-	head.add_theme_font_override("font", mono)
-	head.add_theme_font_size_override("font_size", 17)
-	head.add_theme_color_override("font_color", C_CYAN)
+	_hud_lamp = ColorRect.new()
+	_hud_lamp.custom_minimum_size = Vector2(8, 8)
+	_hud_lamp.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_hud_lamp.color = C_GREEN
+	head_row.add_child(_hud_lamp)
+	var head := _px_label("BASE STATUS", 16, Color(0.95, 0.72, 0.5))
 	head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head_row.add_child(head)
 	var tog := Button.new()
 	tog.text = "-"
-	tog.flat = true
 	tog.focus_mode = Control.FOCUS_NONE
-	tog.custom_minimum_size = Vector2(28, 22)
+	tog.custom_minimum_size = Vector2(24, 22)
 	tog.add_theme_font_override("font", mono)
-	tog.add_theme_font_size_override("font_size", 20)
-	tog.add_theme_color_override("font_color", C_CYAN)
+	tog.add_theme_font_size_override("font_size", 16)
+	tog.add_theme_color_override("font_color", Color(0.95, 0.72, 0.5))
+	for st in ["normal", "hover", "pressed", "focus"]:
+		var bs := pixel_frame(Color(0.25, 0.13, 0.09) if st == "hover" else Color(0.12, 0.07, 0.06), Color(0.55, 0.32, 0.22), 2)
+		bs.content_margin_left = 4
+		bs.content_margin_right = 4
+		bs.content_margin_top = 0
+		bs.content_margin_bottom = 0
+		tog.add_theme_stylebox_override(st, bs)
 	head_row.add_child(tog)
 	var body := VBoxContainer.new()
-	body.add_theme_constant_override("separation", 8)
+	body.add_theme_constant_override("separation", 5)
 	vb.add_child(body)
-	body.add_child(HSeparator.new())
-	_add_bar(body, "AIR   ", "o2", C_CYAN)
-	_add_bar(body, "WARMTH", "temp", Color(1.0, 0.55, 0.25))
-	_add_bar(body, "HEALTH", "hp", Color(1.0, 0.4, 0.45))
-	_add_bar(body, "LOAD  ", "load", C_AMBER)
+	var rule := ColorRect.new()
+	rule.custom_minimum_size = Vector2(0, 2)
+	rule.color = Color(0.55, 0.32, 0.22, 0.6)
+	body.add_child(rule)
+	_add_bar(body, "AIR", "o2", Color(0.35, 0.8, 1.0))
+	_add_bar(body, "HEAT", "temp", Color(1.0, 0.55, 0.22))
+	_add_bar(body, "HULL", "hp", Color(0.95, 0.3, 0.32))
+	_add_bar(body, "CORE", "energy", Color(0.55, 1.0, 0.45))
+	_add_bar(body, "LOAD", "load", C_AMBER)
+	_power_label = _px_label("", 12, Color(0.75, 0.6, 0.5))
+	body.add_child(_power_label)
 	tog.pressed.connect(func() -> void:
+		GameAudio.sfx("ui_move", -12.0)
 		body.visible = not body.visible
 		tog.text = "-" if body.visible else "+")
 	_hud_panel = panel
@@ -820,58 +829,122 @@ func _setup_hud() -> void:
 	_hud_panel.modulate.a = 0.0
 
 var _hud_panel: PanelContainer
+var _hud_lamp: ColorRect
+var _power_label: Label
 
-func _add_bar(parent: Node, text: String, key: String, col: Color) -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
-	parent.add_child(row)
+## Hard-edged pixel frame: square corners, no anti-aliasing, offset hard shadow.
+func pixel_frame(bg: Color, edge: Color, bw: int = 3) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.set_corner_radius_all(0)
+	sb.anti_aliasing = false
+	sb.border_color = edge
+	sb.set_border_width_all(bw)
+	sb.shadow_color = Color(0, 0, 0, 0.6)
+	sb.shadow_offset = Vector2(bw, bw)
+	sb.content_margin_left = 12
+	sb.content_margin_right = 12
+	sb.content_margin_top = 8
+	sb.content_margin_bottom = 10
+	return sb
+
+func _px_label(text: String, fs: int, col: Color) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_override("font", mono)
-	l.add_theme_font_size_override("font_size", 16)
+	l.add_theme_font_size_override("font_size", fs)
 	l.add_theme_color_override("font_color", col)
+	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 1))
+	l.add_theme_constant_override("shadow_offset_x", 1)
+	l.add_theme_constant_override("shadow_offset_y", 1)
+	return l
+
+class PixelBar extends Control:
+	## Segmented pixel meter: chunky cells, lit/dim colour, bevel highlight.
+	const CELLS := 20
+	const CW := 8
+	const GAP := 2
+	var value := 100.0
+	var col := Color.WHITE
+	var blink := false
+	var t := 0.0
+	func _init() -> void:
+		custom_minimum_size = Vector2(CELLS * (CW + GAP) + GAP + 4, 16)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _draw() -> void:
+		var w := size.x
+		draw_rect(Rect2(0, 0, w, 16), Color(0.02, 0.015, 0.015))
+		draw_rect(Rect2(0, 14, w, 2), Color(0.3, 0.18, 0.14))
+		var lit := int(ceil(clampf(value, 0.0, 100.0) / 100.0 * CELLS - 0.001))
+		var on := Color(1.0, 0.25, 0.2) if blink and int(t * 6.0) % 2 == 0 else col
+		for i in CELLS:
+			var x := 2 + GAP + i * (CW + GAP)
+			if i < lit:
+				draw_rect(Rect2(x, 4, CW, 8), on)
+				draw_rect(Rect2(x, 4, CW, 2), on.lightened(0.35))
+				draw_rect(Rect2(x, 10, CW, 2), on.darkened(0.35))
+			else:
+				draw_rect(Rect2(x, 4, CW, 8), on.darkened(0.82))
+
+func _add_bar(parent: Node, text: String, key: String, col: Color) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	parent.add_child(row)
+	var icon := ColorRect.new()
+	icon.custom_minimum_size = Vector2(6, 12)
+	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	icon.color = col
+	row.add_child(icon)
+	var l := _px_label(text, 14, col)
+	l.custom_minimum_size = Vector2(54, 0)
 	row.add_child(l)
-	var pb := ProgressBar.new()
-	pb.custom_minimum_size = Vector2(190, 16)
-	pb.max_value = 100.0
-	pb.show_percentage = false
+	var pb := PixelBar.new()
+	pb.col = col
 	pb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	pb.modulate = col * Color(GLOW, GLOW, GLOW, 1.0)
 	row.add_child(pb)
-	var v := Label.new()
-	v.custom_minimum_size = Vector2(52, 0)
+	var v := _px_label("", 14, Color(0.9, 0.82, 0.75))
+	v.custom_minimum_size = Vector2(48, 0)
 	v.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	v.add_theme_font_override("font", mono)
-	v.add_theme_font_size_override("font_size", 16)
 	row.add_child(v)
-	_bars[key] = {"bar": pb, "val": v, "col": col}
+	_bars[key] = {"bar": pb, "val": v, "col": col, "shown": -1}
 
 func _update_hud(delta: float) -> void:
 	if _hud == null or not is_instance_valid(_hud):
 		return
 	var live = GameManager.current_phase == GameManager.Phase.SURVIVE or (is_instance_valid(_game) and _game.get_meta("show_hud", false))
-	_hud_panel.modulate.a = lerpf(_hud_panel.modulate.a, 1.0 if live else 0.0, delta * 4.0)
+	_hud_panel.modulate.a = move_toward(_hud_panel.modulate.a, 1.0 if live else 0.0, delta * 4.0)
 	if not live:
 		return
 	var vals := {
 		"o2": BaseManager.oxygen_level,
 		"temp": BaseManager.temp_level,
 		"hp": BaseManager.health,
+		"energy": BaseManager.reactor_energy,
 		"load": clampf(BaseManager.current_power_draw / maxf(BaseManager.total_power, 1.0) * 100.0, 0.0, 100.0)}
+	var worst := 100.0
 	for k in vals.keys():
 		var d: Dictionary = _bars[k]
-		var pb: ProgressBar = d["bar"]
-		pb.value = lerpf(pb.value, vals[k], delta * 8.0)
-		(d["val"] as Label).text = "%d%%" % int(vals[k])
-		var low: bool = vals[k] < 25.0 and k != "load"
-		var base: Color = d["col"]
-		if low:
-			var p := 0.5 + 0.5 * sin(_t * 9.0)
-			pb.modulate = base.lerp(C_RED, 0.7) * Color(1.0 + 0.3 * p, 1.0 + 0.3 * p, 1.0 + 0.3 * p, 1.0)
-			(d["val"] as Label).add_theme_color_override("font_color", C_RED)
-		else:
-			pb.modulate = base * Color(GLOW, GLOW, GLOW, 1.0)
-			(d["val"] as Label).add_theme_color_override("font_color", Color(0.85, 0.92, 0.95))
+		var pb: PixelBar = d["bar"]
+		var v: float = vals[k]
+		pb.value = move_toward(pb.value, v, delta * 60.0)
+		pb.t = _t
+		var low: bool = (v < 25.0 and k != "load") or (k == "load" and v >= 99.0)
+		pb.blink = low and not GameSettings.reduce_flashing()
+		pb.queue_redraw()
+		if int(v) != int(d["shown"]):
+			d["shown"] = int(v)
+			(d["val"] as Label).text = "%3d%%" % int(v)
+		(d["val"] as Label).add_theme_color_override("font_color", C_RED if low else Color(0.9, 0.82, 0.75))
+		if k != "load":
+			worst = minf(worst, v)
+	_power_label.text = "PWR %d/%d KW   %s" % [int(BaseManager.current_power_draw), int(BaseManager.total_power),
+		"OVERLOAD" if BaseManager.current_power_draw >= BaseManager.total_power and BaseManager.total_power > 0.0 else "STABLE"]
+	if worst < 25.0:
+		_hud_lamp.color = C_RED if int(_t * 4.0) % 2 == 0 else Color(0.25, 0.05, 0.05)
+	elif worst < 50.0:
+		_hud_lamp.color = C_AMBER
+	else:
+		_hud_lamp.color = C_GREEN
 	# danger overlay + post-fx
 	var danger := _danger_level()
 	if _post_mat != null:
@@ -899,7 +972,7 @@ func _on_game_over(reason: String) -> void:
 func _toast(msg: String, col: Color) -> void:
 	var p := PanelContainer.new()
 	p.theme = ui_theme
-	p.add_theme_stylebox_override("panel", _box(Color(0.12, 0.08, 0.04, 0.92), col, 2, 5, 22))
+	p.add_theme_stylebox_override("panel", pixel_frame(Color(0.08, 0.04, 0.03, 0.94), col))
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var l := Label.new()
 	l.text = msg
