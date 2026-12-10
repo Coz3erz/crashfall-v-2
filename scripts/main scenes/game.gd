@@ -891,7 +891,79 @@ func _generate_wind_loop_wav() -> AudioStreamWAV:
 	wav.data = data
 	return wav
 
+var _rover_shadow: Sprite2D
+var _rover_dust: CPUParticles2D
+var _rover_hum: AudioStreamPlayer2D
+
+## Shadow, wheel dust and motor hum for the rover (built once, lazily).
+func _rover_dress() -> void:
+	if rover == null or is_instance_valid(_rover_shadow):
+		return
+	var sp := rover as Sprite2D
+	_rover_shadow = Sprite2D.new()
+	if sp != null:
+		_rover_shadow.texture = sp.texture
+		_rover_shadow.hframes = sp.hframes
+		_rover_shadow.vframes = sp.vframes
+		_rover_shadow.frame = sp.frame
+		_rover_shadow.centered = sp.centered
+		_rover_shadow.offset = sp.offset
+	_rover_shadow.modulate = Color(0, 0, 0, 0.45)
+	_rover_shadow.position = Vector2(4, 7)
+	_rover_shadow.scale = Vector2(1.0, 0.92)
+	_rover_shadow.show_behind_parent = true
+	_rover_shadow.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	rover.add_child(_rover_shadow)
+	_rover_dust = CPUParticles2D.new()
+	_rover_dust.emitting = false
+	_rover_dust.amount = 24
+	_rover_dust.lifetime = 0.9
+	_rover_dust.local_coords = false
+	_rover_dust.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+	_rover_dust.emission_rect_extents = Vector2(18, 4)
+	_rover_dust.position = Vector2(0, 14)
+	_rover_dust.direction = Vector2(0, 1)
+	_rover_dust.spread = 60.0
+	_rover_dust.gravity = Vector2(0, -12)
+	_rover_dust.initial_velocity_min = 8.0
+	_rover_dust.initial_velocity_max = 26.0
+	_rover_dust.scale_amount_min = 2.0
+	_rover_dust.scale_amount_max = 4.0
+	var g := Gradient.new()
+	g.set_color(0, Color(0.75, 0.45, 0.3, 0.55))
+	g.set_color(1, Color(0.6, 0.35, 0.25, 0.0))
+	_rover_dust.color_ramp = g
+	_rover_dust.show_behind_parent = true
+	rover.add_child(_rover_dust)
+	_rover_hum = AudioStreamPlayer2D.new()
+	_rover_hum.bus = &"SFX"
+	_rover_hum.volume_db = -14.0
+	_rover_hum.max_distance = 1400.0
+	var st := DayLoop.gen_sfx("rover_hum")
+	if st is AudioStreamWAV:
+		st = st.duplicate()
+		st.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		st.loop_end = st.data.size() / 2
+	_rover_hum.stream = st
+	rover.add_child(_rover_hum)
+
+func _rover_driving(on: bool) -> void:
+	_rover_dress()
+	if is_instance_valid(_rover_dust):
+		_rover_dust.emitting = on and GameSettings.particles_enabled()
+	if is_instance_valid(_rover_hum):
+		if on and not _rover_hum.playing:
+			_rover_hum.play()
+		elif not on:
+			var tw := create_tween()
+			tw.tween_property(_rover_hum, "volume_db", -40.0, 0.5)
+			tw.tween_callback(func() -> void:
+				_rover_hum.stop()
+				_rover_hum.volume_db = -14.0)
+
 func _set_rover_frame(f_idx: int) -> void:
+	if is_instance_valid(_rover_shadow):
+		_rover_shadow.frame = f_idx
 	if rover == null:
 		return
 	if "frame" in rover:
@@ -1037,12 +1109,23 @@ func _start_rover_transition() -> void:
 	if rover != null:
 		var tw_in := _rover_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		tw_in.tween_property(rover, "global_position", pts.stop, 2.4)
+		_rover_driving(true)
 		await tw_in.finished
+		_rover_driving(false)
 		if not _rover_alive(gen):
 			return
+	if rover != null:   # wind-up before the throw
+		var bs := rover.scale
+		var wt := create_tween()
+		wt.tween_property(rover, "scale", Vector2(bs.x * 1.06, bs.y * 0.92), 0.18)
+		wt.tween_property(rover, "scale", Vector2(bs.x * 0.96, bs.y * 1.06), 0.08)
+		wt.tween_property(rover, "scale", bs, 0.12)
+		await SceneDelay.timer(self, 0.24, false).timeout
+	GameAudio.sfx("crate_whoosh", -8.0)
 	_spawn_crate()
 	var rover_ground_pos: Vector2 = rover.global_position if rover != null else pts.stop
 	await crate.launch_from_rover(rover_ground_pos, 32.0, pts.box, player)
+	GameAudio.sfx("crate_land", -4.0)
 	if not _rover_alive(gen):
 		return
 	if not has_supplies:
@@ -1056,7 +1139,9 @@ func _start_rover_transition() -> void:
 	if rover != null:
 		var tw_out := _rover_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 		tw_out.tween_property(rover, "global_position", pts.start, 2.0)
+		_rover_driving(true)
 		await tw_out.finished
+		_rover_driving(false)
 		if not _rover_alive(gen):
 			return
 		rover.visible = false
