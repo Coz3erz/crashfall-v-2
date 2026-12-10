@@ -92,6 +92,8 @@ func start_construction() -> void:
 		add_child(progress_bar)
 
 func _finish_build() -> void:
+	if is_constructing:
+		GameAudio.sfx("build_done", -6.0)
 	is_constructing = false
 	visible = true
 	build_progress = 100.0
@@ -130,6 +132,7 @@ func _process(delta: float) -> void:
 	if is_constructing:
 		if player != null and get_center().distance_to(player.global_position) <= interact_radius():
 			build_progress = minf(100.0, build_progress + (100.0 / maxf(build_time, 0.1)) * delta)
+			GameAudio.sfx("weld", -16.0, 0.12, 0.32)
 			if progress_bar != null:
 				progress_bar.value = build_progress
 			if build_progress >= 100.0:
@@ -147,6 +150,7 @@ func _process(delta: float) -> void:
 		var holding_e := Input.is_action_pressed("interact") or Input.is_physical_key_pressed(KEY_E)
 		if in_reach and holding_e:
 			fix_progress = minf(100.0, fix_progress + (100.0 / maxf(fix_time, 0.1)) * delta)
+			GameAudio.sfx("ratchet", -14.0, 0.1, 0.18)
 			if fix_progress >= 100.0:
 				repair_module()
 		else:
@@ -214,6 +218,7 @@ func repair_module() -> void:
 	if not is_broken:
 		return
 	is_broken = false
+	GameAudio.sfx("repair_done", -6.0)
 	fix_progress = 0.0
 	if get_node_or_null("/root/BaseManager") != null:
 		BaseManager.calculate_power()

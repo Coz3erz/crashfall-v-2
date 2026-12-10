@@ -112,166 +112,177 @@ def save(name, x, peak=0.85):
         w.writeframes((x * 32767).astype('<i2').tobytes())
 
 
-def chip(n, dur, vol=1.0, duty=0.25, kind='sq', vib=0.0):
-    f = note(n)
+
+def verb(x, size=0.35, mix=0.35):
+    """cheap dark reverb: several low-passed feedback echoes."""
+    out = np.concatenate([x, np.zeros(int(SR * size * 6))])
+    wet = np.zeros_like(out)
+    for d, g in ((0.031, .6), (0.047, .5), (0.067, .45), (0.089, .4), (0.113, .33)):
+        y = echo(x, d * size * 6, 0.55, 6)
+        wet[:len(y)] += lp(y, 0.25) * g
+    return out * (1 - mix) + wet * mix
+
+
+def drone(f, dur, det=0.6, vol=1.0):
     tt = t_(dur)
-    fr = f * (1 + vib * np.sin(2 * np.pi * 5.5 * tt) * np.clip(tt * 3 - 0.3, 0, 1))
-    w = sq(fr, dur, duty) if kind == 'sq' else tri(fr, dur)
-    return w * env(len(w), a=0.004, d=dur * 0.6, s=0.35, r=dur * 0.35) * vol
+    w = sine(f, dur) + 0.6 * sine(f * 1.5 + det, dur) + 0.35 * tri(f * 0.5, dur)
+    w *= 1 + 0.25 * np.sin(2 * np.pi * 0.7 * tt)
+    return w * env(len(w), a=dur * 0.25, d=0.01, s=1.0, r=dur * 0.45, sus_t=dur * 0.3) * vol
 
 
-# ------------------------------------------------------------------ blast door (shutter close / open)
+def boom(dur=1.2, f0=70, f1=28, vol=1.0):
+    tt = t_(dur)
+    fr = f1 + (f0 - f1) * np.exp(-tt * 6)
+    w = sine(fr, dur) + 0.4 * lp(noise(dur), 0.05)
+    return w * np.exp(-tt * 3.2) * vol
+
+
+def metal(f=180, dur=0.6, vol=1.0):
+    tt = t_(dur)
+    w = sum(sine(f * r, dur) * a for r, a in ((1, 1), (2.76, .6), (5.4, .4), (8.9, .25)))
+    w += bp(noise(dur), 0.2, 0.6) * np.exp(-tt * 40) * 2
+    return w * np.exp(-tt * 7) * vol
+
+
+def hiss(dur, k=0.3, vol=1.0):
+    return lp(noise(dur), k) * vol
+
+
 def door_close():
-    d = 0.62
-    rumble = lp(noise(d), np.linspace(0.02, 0.18, int(SR * d))) * np.linspace(0.2, 1.0, int(SR * d)) ** 2 * 0.9
-    servo = sq(np.linspace(110, 70, int(SR * d)), d, 0.3) * 0.08 * env(int(SR * d), a=0.05, d=0.5, s=0.4, r=0.05)
-    slam_t = 0.5
-    thud = sine(np.linspace(80, 38, int(SR * 0.45)), 0.45) * env(int(SR * 0.45), a=0.001, d=0.4, s=0, r=0.02) * 1.3
-    clank = mixdown(*[sine(f, 0.4) * env(int(SR * 0.4), a=0.001, d=0.3 + i * 0.05) * a
-                      for i, (f, a) in enumerate(((523, 0.25), (797, 0.18), (1240, 0.1), (1876, 0.06)))])
-    grit = lp(noise(0.08), 0.5) * env(int(SR * 0.08), a=0.001, d=0.07) * 0.6
-    return mixdown(rumble, servo, at(thud, slam_t), at(clank, slam_t), at(grit, slam_t))
+    d = 1.4
+    slide = bp(noise(0.9), 0.02, 0.15) * env(int(0.9 * SR), a=0.1, d=0.7, s=0.3, r=0.1)
+    return verb(mixdown(slide * 0.6, at(boom(1.1, 90, 30), 0.85), at(metal(110, 0.8, 0.6), 0.85)), 0.5, 0.4)
 
 
 def door_open():
-    d = 0.9
-    n = int(SR * d)
-    hiss = bp(noise(d), 0.25, 0.7) * env(n, a=0.01, d=0.7, s=0.0, r=0.1) * 0.55
-    servo = sq(np.linspace(70, 140, n), d, 0.3) * 0.07 * env(n, a=0.08, d=0.6, s=0.3, r=0.15)
-    whine = sine(np.linspace(300, 620, n), d) * 0.05 * env(n, a=0.1, d=0.6, s=0.2, r=0.1)
-    clunk = sine(np.linspace(120, 60, int(SR * 0.15)), 0.15) * env(int(SR * 0.15), a=0.001, d=0.14) * 0.7
-    return mixdown(at(clunk, 0.0), hiss, servo, whine)
+    return verb(mixdown(metal(140, 0.4, 0.5), at(bp(noise(1.0), 0.02, 0.12) * env(int(SR), a=0.05, d=0.8, s=0.2, r=0.1) * 0.7, 0.1),
+                        at(hiss(0.6, 0.6, 0.3) * env(int(0.6 * SR), a=0.01, d=0.5), 0.05)), 0.4, 0.35)
 
 
-# ------------------------------------------------------------------ stings
-def sting_dawn():
-    # little rising tune, triangle lead over a soft square pad, then echo
-    seq = [(60, 0.0), (64, 0.12), (67, 0.24), (72, 0.36), (71, 0.6), (72, 0.72)]
-    lead = mixdown(*[at(chip(n, 0.3 if i < 5 else 0.9, 0.9, kind='tri', vib=0.006), s) for i, (n, s) in enumerate(seq)])
-    pad = mixdown(*[at(chip(n, 1.4, 0.18, duty=0.5), 0.36) for n in (48, 55, 64)])
-    bass = at(chip(36, 1.5, 0.35, kind='tri'), 0.0)
-    return echo(mixdown(lead, pad, bass), 0.16, 0.3, 2)
+def sting_dawn():   # slow rising minor drone, uneasy second on top
+    return verb(mixdown(drone(note(38), 3.2), drone(note(45), 3.2, vol=0.5), at(drone(note(46), 2.0, vol=0.35), 1.0),
+                        boom(1.6, 60, 25, 0.8)), 0.7, 0.45)
 
 
-def sting_clear():
-    seq = [(67, 0.0), (72, 0.1), (76, 0.2), (79, 0.3), (84, 0.45)]
-    lead = mixdown(*[at(chip(n, 0.22 if i < 4 else 0.9, 0.8, duty=0.25, vib=0.008), s) for i, (n, s) in enumerate(seq)])
-    harm = mixdown(*[at(chip(n - 12, 0.22 if i < 4 else 0.9, 0.3, kind='tri'), s) for i, (n, s) in enumerate(seq)])
-    chord = mixdown(*[at(chip(n, 1.2, 0.14, duty=0.5), 0.45) for n in (60, 64, 67, 72)])
-    return echo(mixdown(lead, harm, chord), 0.14, 0.28, 2)
+def sting_clear():  # relief, but still cold: low fifth, no melody
+    return verb(mixdown(drone(note(41), 2.6), drone(note(48), 2.6, vol=0.6), at(metal(220, 1.2, 0.25), 0.2)), 0.7, 0.45)
 
 
 def sting_rescue():
-    seq = [(60, 0.0, 0.18), (60, 0.2, 0.12), (60, 0.34, 0.12), (65, 0.48, 0.5), (67, 1.0, 0.5),
-           (69, 1.5, 0.18), (67, 1.7, 0.18), (69, 1.9, 0.18), (72, 2.1, 1.3)]
-    lead = mixdown(*[at(chip(n, d, 0.85, duty=0.25, vib=0.01), s) for n, s, d in seq])
-    bass = mixdown(*[at(chip(n, d, 0.4, kind='tri'), s) for n, s, d in
-                     ((41, 0.0, 0.48), (41, 0.48, 0.5), (43, 1.0, 0.5), (45, 1.5, 0.6), (48, 2.1, 1.3))])
-    chord = mixdown(*[at(chip(n, 1.4, 0.13, duty=0.5), 2.1) for n in (60, 64, 67, 72)])
-    return echo(mixdown(lead, bass, chord), 0.15, 0.3, 2)
+    return verb(mixdown(drone(note(36), 4.0), at(drone(note(43), 3.0, vol=0.6), 0.6), at(drone(note(48), 2.4, vol=0.4), 1.3),
+                        boom(2.0, 50, 22)), 0.8, 0.5)
 
 
-def sting_fail():
-    seq = [(67, 0.0), (66, 0.18), (65, 0.36), (64, 0.54)]
-    lead = mixdown(*[at(chip(n, 0.2 if i < 3 else 1.1, 0.7, duty=0.5, vib=0.02 if i == 3 else 0), s) for i, (n, s) in enumerate(seq)])
-    bass = at(chip(40, 1.6, 0.4, kind='tri'), 0.0)
-    return echo(mixdown(lead, bass), 0.2, 0.3, 2)
+def sting_fail():   # falling sub + dissonant cluster
+    tt = t_(3.0)
+    fall = sine(note(40) * np.exp(-tt * 0.35), 3.0) * env(len(tt), a=0.05, d=2.6, s=0.0, r=0.3)
+    return verb(mixdown(fall, drone(note(41), 2.6, vol=0.5), drone(note(42), 2.6, vol=0.4), boom(2.2, 55, 20)), 0.8, 0.5)
 
 
-# ------------------------------------------------------------------ small sfx
 def scratch():
-    d = 0.32
-    n = int(SR * d)
-    g = bp(noise(d), 0.35, 0.85)
-    jitter = np.repeat(rng.uniform(0.35, 1.0, n // 220 + 1), 220)[:n]
-    return g * jitter * env(n, a=0.01, d=0.25, s=0.3, r=0.06) * 0.8
+    return verb(bp(noise(0.35), 0.1, 0.5) * env(int(0.35 * SR), a=0.01, d=0.3), 0.2, 0.2)
 
 
 def banner_hit():
-    thump = sine(np.linspace(140, 50, int(SR * 0.25)), 0.25) * env(int(SR * 0.25), a=0.001, d=0.24) * 1.0
-    blip = mixdown(chip(76, 0.07, 0.35), at(chip(83, 0.12, 0.3), 0.06))
-    tick = lp(noise(0.03), 0.6) * env(int(SR * 0.03), a=0.0005, d=0.03) * 0.5
-    return mixdown(thump, tick, blip)
+    return verb(mixdown(boom(1.0, 80, 30), metal(95, 0.9, 0.5)), 0.6, 0.4)
 
 
-def klaxon():
+def klaxon():       # slow, low two-tone alarm through a muffled wall
     parts = []
-    for k in range(2):
-        parts.append(at(sq(np.full(int(SR * 0.22), 440.0), 0.22, 0.5) * env(int(SR * 0.22), a=0.005, d=0.2, s=0.6, r=0.02) * 0.45, k * 0.3))
-        parts.append(at(sq(np.full(int(SR * 0.22), 349.0), 0.22, 0.5) * env(int(SR * 0.22), a=0.005, d=0.2, s=0.6, r=0.02) * 0.45, k * 0.3 + 0.15))
-    thump = sine(np.linspace(120, 45, int(SR * 0.3)), 0.3) * env(int(SR * 0.3), a=0.001, d=0.28) * 1.0
-    return lp(mixdown(thump, *parts), 0.5)
+    for i in range(3):
+        f = note(50) if i % 2 == 0 else note(49)
+        w = sq(f, 0.42, 0.5) * env(int(0.42 * SR), a=0.03, d=0.01, s=1, r=0.08, sus_t=0.3)
+        parts.append(at(lp(w, 0.12), i * 0.5))
+    return verb(mixdown(*parts), 0.5, 0.4)
 
 
 def card_out():
-    d = 0.22
-    return mixdown(chip(72, 0.08, 0.4), at(chip(67, 0.14, 0.3), 0.07)) * 0.8
+    return verb(bp(noise(0.5), 0.01, 0.08) * env(int(0.5 * SR), a=0.02, d=0.45) , 0.4, 0.3)
 
 
 def build_done():
-    clicks = mixdown(*[at(lp(noise(0.02), 0.7) * env(int(SR * 0.02), a=0.0005, d=0.02) * 0.6, k * 0.06) for k in range(4)])
-    ding = mixdown(sine(note(84), 0.8) * env(int(SR * 0.8), a=0.002, d=0.75) * 0.5,
-                   sine(note(91), 0.6) * env(int(SR * 0.6), a=0.002, d=0.5) * 0.25,
-                   at(chip(79, 0.1, 0.25), 0.0), at(chip(84, 0.25, 0.25), 0.08))
-    return mixdown(clicks, at(ding, 0.26))
+    return verb(mixdown(metal(160, 0.6, 0.8), at(metal(120, 0.8, 0.6), 0.12), boom(0.6, 90, 40, 0.5)), 0.35, 0.3)
 
 
 def repair_done():
-    seq = [(72, 0.0), (76, 0.07), (79, 0.14), (84, 0.21)]
-    return echo(mixdown(*[at(chip(n, 0.16 if i < 3 else 0.5, 0.6, duty=0.25), s) for i, (n, s) in enumerate(seq)]), 0.12, 0.25, 2)
+    return verb(mixdown(metal(200, 0.5, 0.7), at(drone(note(45), 0.8, vol=0.4), 0.05)), 0.3, 0.3)
 
 
 def ratchet():
-    d = 0.05
-    c = lp(noise(d), 0.8) * env(int(SR * d), a=0.0005, d=0.04) * 0.8
-    tone = sine(1800, d) * env(int(SR * d), a=0.0005, d=0.02) * 0.2
-    return mixdown(c, tone)
+    parts = [at(bp(noise(0.03), 0.3, 0.8) * np.exp(-t_(0.03) * 120), i * 0.05) for i in range(4)]
+    return mixdown(*parts)
 
 
 def weld():
-    d = 0.18
-    n = int(SR * d)
-    crackle = noise(d) * (rng.random(n) < 0.08) * 1.0
-    buzz = sq(np.full(n, 120.0), d, 0.5) * 0.12
-    return lp(mixdown(crackle, buzz), 0.6) * env(n, a=0.005, d=0.15, s=0.2, r=0.02)
+    tt = t_(0.35)
+    w = hp(noise(0.35), 0.4) * (0.5 + 0.5 * (np.random.default_rng(3).random(len(tt)) > 0.7))
+    return w * env(len(w), a=0.01, d=0.3)
 
 
 def power_on():
-    d = 0.7
-    n = int(SR * d)
-    relay = lp(noise(0.015), 0.8) * env(int(SR * 0.015), a=0.0005, d=0.015) * 0.9
-    f = np.linspace(55, 110, n)
-    hum = (sq(f, d, 0.5) * 0.25 + sine(f * 2, d) * 0.3) * env(n, a=0.05, d=0.5, s=0.3, r=0.15)
-    return lp(mixdown(relay, at(hum, 0.02)), 0.25)
+    tt = t_(0.9)
+    hum = sine(50 + 70 * (1 - np.exp(-tt * 5)), 0.9) + 0.4 * sq(100 + 140 * (1 - np.exp(-tt * 5)), 0.9)
+    return verb(mixdown(lp(hum, 0.2) * env(len(tt), a=0.2, d=0.6, s=0.3, r=0.1), metal(300, 0.15, 0.4)), 0.3, 0.3)
 
 
 def power_off():
-    d = 0.6
-    n = int(SR * d)
-    f = np.linspace(110, 40, n)
-    hum = (sq(f, d, 0.5) * 0.25 + sine(f * 2, d) * 0.3) * env(n, a=0.005, d=0.55, s=0.0, r=0.05)
-    relay = lp(noise(0.015), 0.8) * env(int(SR * 0.015), a=0.0005, d=0.015) * 0.7
-    return lp(mixdown(hum, at(relay, 0.0)), 0.25)
+    tt = t_(1.0)
+    hum = sine(120 * np.exp(-tt * 2.5) + 20, 1.0) + 0.3 * sq(240 * np.exp(-tt * 2.5) + 30, 1.0)
+    return verb(lp(hum, 0.2) * env(len(tt), a=0.005, d=0.95), 0.3, 0.3)
 
 
 def place():
-    thud = sine(np.linspace(160, 60, int(SR * 0.18)), 0.18) * env(int(SR * 0.18), a=0.001, d=0.17) * 1.0
-    clack = mixdown(*[sine(f, 0.12) * env(int(SR * 0.12), a=0.001, d=0.1) * a for f, a in ((700, 0.2), (1130, 0.12))])
-    return mixdown(thud, clack)
+    return verb(mixdown(boom(0.5, 110, 45, 0.9), metal(130, 0.35, 0.5)), 0.25, 0.25)
 
 
 def timer_start():
-    return mixdown(chip(84, 0.06, 0.5), at(chip(84, 0.06, 0.5), 0.12), at(chip(91, 0.3, 0.5), 0.24))
+    return verb(mixdown(metal(80, 1.0, 0.6), drone(note(38), 1.6, vol=0.6)), 0.5, 0.4)
+
+
+def crate_whoosh():
+    tt = t_(0.6)
+    return bp(noise(0.6), 0.02 + 0.1 * tt, 0.2 + 0.3 * tt) * env(len(tt), a=0.25, d=0.35)
+
+
+def crate_land():
+    return verb(mixdown(boom(0.7, 70, 30), metal(90, 0.5, 0.4), hiss(0.5, 0.08, 0.4) * np.exp(-t_(0.5) * 6)), 0.3, 0.3)
+
+
+def crate_open():
+    return verb(mixdown(metal(170, 0.4, 0.6), at(hiss(0.6, 0.5, 0.4) * env(int(0.6 * SR), a=0.01, d=0.55), 0.05)), 0.3, 0.3)
+
+
+def rover_hum():   # seamless-ish 2s loop
+    d = 2.0
+    w = lp(sq(55, d, 0.3), 0.08) + 0.5 * sine(110, d) + 0.25 * hiss(d, 0.05)
+    return w
+
+
+def unpowered():
+    return mixdown(lp(sq(note(40), 0.14, 0.5), 0.15), at(lp(sq(note(39), 0.2, 0.5), 0.15), 0.16))
+
+
+def ui_move():
+    return lp(sq(note(52), 0.03, 0.5), 0.3) * np.exp(-t_(0.03) * 80)
+
+
+def ui_select():
+    return verb(mixdown(metal(240, 0.18, 0.5), lp(sq(note(45), 0.08, 0.5), 0.2) * 0.4), 0.15, 0.2)
+
+
+def ui_back():
+    return verb(lp(sq(note(40), 0.1, 0.5), 0.15) * env(int(0.1 * SR), a=0.003, d=0.09), 0.15, 0.2)
+
+
+def ui_slide():
+    tt = t_(0.35)
+    return verb(bp(noise(0.35), 0.03, 0.12 + 0.2 * (1 - tt)) * env(len(tt), a=0.05, d=0.3), 0.2, 0.25)
 
 
 if __name__ == '__main__':
-    for name, fn, peak in (
-            ('door_close', door_close, 0.8), ('door_open', door_open, 0.65),
-            ('sting_dawn', sting_dawn, 0.7), ('sting_clear', sting_clear, 0.7),
-            ('sting_rescue', sting_rescue, 0.7), ('sting_fail', sting_fail, 0.7),
-            ('scratch', scratch, 0.6), ('banner_hit', banner_hit, 0.75), ('klaxon', klaxon, 0.6),
-            ('card_out', card_out, 0.5), ('build_done', build_done, 0.6), ('repair_done', repair_done, 0.55),
-            ('ratchet', ratchet, 0.5), ('weld', weld, 0.45), ('power_on', power_on, 0.55),
-            ('power_off', power_off, 0.5), ('place', place, 0.7), ('timer_start', timer_start, 0.5)):
-        save(name, fn(), peak)
+    peaks = dict(weld=0.4, ratchet=0.45, ui_move=0.35, ui_select=0.5, ui_back=0.45, ui_slide=0.45, rover_hum=0.5)
+    for name in ('door_close door_open sting_dawn sting_clear sting_rescue sting_fail scratch banner_hit klaxon card_out '
+                 'build_done repair_done ratchet weld power_on power_off place timer_start crate_whoosh crate_land '
+                 'crate_open rover_hum unpowered ui_move ui_select ui_back ui_slide').split():
+        save(name, globals()[name](), peaks.get(name, 0.7))
     print('ok')

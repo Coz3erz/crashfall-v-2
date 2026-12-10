@@ -98,6 +98,10 @@ func calculate_power() -> void:
 		if not is_instance_valid(active_modules[i]):
 			active_modules.remove_at(i)
 
+	var _was_powered: Dictionary = {}
+	for mod in active_modules:
+		_was_powered[mod] = mod.is_powered
+
 	current_power_draw = 0.0
 	total_power = 0.0
 
@@ -130,8 +134,28 @@ func calculate_power() -> void:
 		else:
 			mod.is_powered = false
 
+	_power_sfx(_was_powered)
+
 	if get_node_or_null("/root/EventBus") != null:
 		EventBus.power_changed.emit(current_power_draw, total_power)
+
+func _power_sfx(was: Dictionary) -> void:
+	var sm = get_node_or_null("/root/SaveManager")
+	if (sm != null and sm.restoring) or get_node_or_null("/root/GameAudio") == null:
+		return
+	var on := false
+	var off := false
+	for mod in active_modules:
+		if not was.has(mod) or mod.is_constructing or (mod.has_meta("is_ghost") and bool(mod.get_meta("is_ghost"))):
+			continue
+		if mod.is_powered and not was[mod]:
+			on = true
+		elif not mod.is_powered and was[mod] and not mod.is_broken:
+			off = true
+	if on:
+		GameAudio.sfx("power_on", -10.0, 0.05, 0.25)
+	elif off:
+		GameAudio.sfx("power_off", -10.0, 0.05, 0.25)
 
 func _tick_power_and_systems(delta: float) -> void:
 	if current_power_draw > 0.0 and total_power > 0.0 and reactor_energy > 0.0:

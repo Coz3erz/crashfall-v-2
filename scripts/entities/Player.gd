@@ -510,11 +510,14 @@ func _toggle_build_mode() -> void:
 		_pop(0.08)
 		return
 	is_build_mode = true
+	GameAudio.sfx("ui_select", -12.0)
 	_spawn_ghost()
 	_set_build_hud(true)
 	_pop(-0.12)
 
 func _exit_build_mode() -> void:
+	if is_build_mode:
+		GameAudio.sfx("ui_back", -12.0)
 	is_build_mode = false
 	_clear_ghost()
 	_set_build_hud(false)
@@ -577,6 +580,7 @@ func _cycle_ghost(dir: int) -> void:
 	if build_options.size() < 2:
 		return
 	selected_module_index = posmod(selected_module_index + dir, build_options.size())
+	GameAudio.sfx("ui_move", -12.0)
 	_spawn_ghost()
 	_pop(0.06)
 
@@ -722,6 +726,7 @@ func _draw() -> void:
 	pass
 
 func _deny() -> void:
+	GameAudio.sfx("unpowered", -10.0, 0.03, 0.2)
 	_ghost_flash = 0.25
 	_sq_vel.x += 3.5 * (1.0 if randf() > 0.5 else -1.0)
 	shake(0.18)
@@ -781,6 +786,7 @@ func _attempt_place() -> void:
 	m.position = p2d.to_local(_ghost_origin) if p2d != null else _ghost_origin
 	parent_node.add_child(m)
 	m.start_construction()
+	GameAudio.sfx("place", -6.0)
 	EventBus.module_placed.emit(m)
 	var fx := ConstructionFX.new()
 	fx.setup(m, self, _ghost_center_off, _ghost_half, _font)
@@ -1073,6 +1079,7 @@ func _wrong_receiver_near(w: Node2D) -> Node2D:
 	return null
 
 func _deny_wire(r: Node2D) -> void:
+	GameAudio.sfx("unpowered", -10.0, 0.03, 0.2)
 	var names := ""
 	if "accepted_sources" in r:
 		names = " or ".join(r.accepted_sources)
