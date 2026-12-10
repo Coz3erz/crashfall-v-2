@@ -155,7 +155,7 @@ func _process(delta: float) -> void:
 	if _planet != null:
 		_planet.modulate.a = _menu_a
 		var e := 1.0 - _menu_a
-		_planet.position = _planet_base + Vector2(-e * e * 40.0, 0.0)
+		_planet.position = _planet_base + Vector2(-e * 40.0, 0.0)   # same slide as the menu text
 	if sub_open and _menu_a <= 0.0:
 		return
 	for i in _hover.size():
