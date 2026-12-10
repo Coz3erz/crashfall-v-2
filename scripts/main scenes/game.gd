@@ -348,8 +348,8 @@ class SupplyCrate extends Node2D:
 			var rc := Color(0.55, 1.0, 0.55) if player_in_range else Color(1.0, 0.72, 0.3)
 			rc.a = 0.6 + 0.4 * pulse
 			var hs := snappedf(36.0 + (4.0 if player_in_range else 0.0) + (PX if blink else 0.0), PX)
-			for sx in [-1.0, 1.0]:
-				for sy in [-1.0, 1.0]:
+			for sx: float in [-1.0, 1.0]:
+				for sy: float in [-1.0, 1.0]:
 					var cx := sx * hs
 					var cy := sy * hs * 0.7 + 2.0
 					draw_rect(Rect2(cx - (PX * 3 if sx > 0 else 0.0), cy, PX * 3, PX), rc)
