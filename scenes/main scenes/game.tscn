@@ -35,7 +35,7 @@ wind_sfx = ExtResource("3_243y7")
 card_type_sfx = ExtResource("5_kcxwd")
 win_scene = "uid://43bvj7y0jh8b"
 day_length = 200.0
-debug_mode = true
+debug_mode = false
 
 [node name="spacestation" type="TileMapLayer" parent="." unique_id=1627280537]
 z_index = -2

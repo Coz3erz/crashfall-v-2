@@ -247,6 +247,8 @@ func _set_setting(key: String, val: Variant) -> void:
 	if gs != null and "settings" in gs:
 		gs.settings[key] = val
 		gs.dirty = true
+		if gs.has_method("apply_settings"):
+			gs.apply_settings()   # live preview; BACK without saving reverts
 		# Do not auto-apply; wait until SAVE is pressed
 
 func _is_dirty() -> bool:
@@ -316,6 +318,7 @@ func _set_graphics_tier(tier: String, mark_dirty: bool = true) -> void:
 			gs.settings["ultra_performance"] = true
 	if mark_dirty:
 		gs.dirty = true
+		gs.apply_settings()
 	# Do not auto-apply; wait until SAVE is pressed
 
 func _ready() -> void:
@@ -1076,6 +1079,7 @@ func _handle_mouse_motion(pos: Vector2) -> void:
 	if gs != null and "settings" in gs:
 		gs.settings[entry.param] = int(entry.min + ratio * (entry.max - entry.min))
 		gs.dirty = true
+		gs.apply_settings()
 	_rebuild_current_page()
 
 func _get_float_offset_for_entry(index: int) -> Vector2:

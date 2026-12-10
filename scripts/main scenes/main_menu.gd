@@ -82,6 +82,7 @@ var _confirm_hits: Array[Rect2] = []
 var _confirm_t := 0.0
 var _menu_a := 1.0          ## menu fade: 1 = shown, 0 = hidden behind a sub-screen
 var _menu_target := 1.0
+var _planet_base := Vector2.ZERO
 
 func _ready() -> void:
 	GameAudio.set_menu_music(true)
@@ -142,7 +143,8 @@ func _layout() -> void:
 	var d := maxf(vs.y * 1.25, 520.0)
 	# Mostly off the right edge, so it frames the menu instead of competing with it.
 	_planet.size = Vector2(d, d)
-	_planet.position = Vector2(vs.x - d * 0.52, vs.y * 0.5 - d * 0.42)
+	_planet_base = Vector2(vs.x - d * 0.52, vs.y * 0.5 - d * 0.42)
+	_planet.position = _planet_base
 
 func _process(delta: float) -> void:
 	_t += delta
@@ -152,6 +154,8 @@ func _process(delta: float) -> void:
 	modulate.a = 1.0
 	if _planet != null:
 		_planet.modulate.a = _menu_a
+		var e := 1.0 - _menu_a
+		_planet.position = _planet_base + Vector2(-e * e * 40.0, 0.0)
 	if sub_open and _menu_a <= 0.0:
 		return
 	for i in _hover.size():

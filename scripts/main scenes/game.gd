@@ -74,6 +74,9 @@ class SupplyCrate extends Node2D:
 	var dust_rings: Array[Dictionary] = []
 	var is_sliding: bool = false
 	var _slide_vel: Vector2 = Vector2.ZERO
+	var _ft := 0.0
+	var _fdur := 1.0
+	var _famp := 0.0
 
 	var pickup_sfx: AudioStreamPlayer
 	var thud_sfx: AudioStreamPlayer
@@ -177,7 +180,10 @@ class SupplyCrate extends Node2D:
 		vel_xy = (aimed - rover_ground_pos) / maxf(t_land, 0.01)
 
 		box_rot = 0.0
-		rot_speed = 4.5 * (1.0 if direction.x >= 0.0 else -1.0)
+		rot_speed = 0.0
+		_ft = 0.0
+		_fdur = t_land
+		_famp = 0.55 * (1.0 if direction.x >= 0.0 else -1.0)
 		box_scale = Vector2(0.55, 1.25)
 		bounce_count = 0
 		is_airborne = true
@@ -201,7 +207,9 @@ class SupplyCrate extends Node2D:
 		elif is_sliding:
 			_step_slide(delta)
 
-		box_scale = box_scale.lerp(Vector2.ONE, 1.0 - exp(-18.0 * delta))
+		box_scale = box_scale.lerp(Vector2.ONE, 1.0 - exp(-10.0 * delta))
+		if not is_airborne:
+			box_rot = lerpf(box_rot, 0.0, 1.0 - exp(-8.0 * delta))
 
 		if is_landed and not is_collected and player_ref != null and is_instance_valid(player_ref):
 			player_in_range = global_position.distance_to(player_ref.global_position) <= INTERACT_RADIUS
@@ -214,7 +222,8 @@ class SupplyCrate extends Node2D:
 		global_position += vel_xy * delta
 		vel_z += GRAVITY * delta
 		z_height += vel_z * delta
-		box_rot += rot_speed * delta
+		_ft += delta
+		box_rot = _famp * sin(clampf(_ft / maxf(_fdur, 0.01), 0.0, 1.0) * PI)   # tips forward, levels out for touchdown
 
 		if z_height < 0.0:
 			var air_stretch := clampf(absf(vel_z) / 550.0, 0.0, 0.24)
@@ -228,8 +237,9 @@ class SupplyCrate extends Node2D:
 				# Realistic vertical damping, keep more horizontal momentum.
 				vel_z = -impact_speed * BOUNCE_RESTITUTION
 				vel_xy *= HORIZONTAL_DAMP
-				rot_speed *= 0.55
-				box_rot *= 0.65
+				_ft = 0.0
+				_fdur = 2.0 * absf(vel_z) / GRAVITY
+				_famp *= -0.35
 
 				var squash := clampf(impact_speed / 500.0, 0.12, 0.34)
 				box_scale = Vector2(1.0 + squash, 1.0 - squash * 0.72)
@@ -247,8 +257,7 @@ class SupplyCrate extends Node2D:
 				_slide_vel = vel_xy * 0.55
 				vel_xy = Vector2.ZERO
 				rot_speed = 0.0
-				box_rot = snappedf(box_rot, PI * 0.5)
-				box_scale = Vector2(1.16, 0.84)
+				box_scale = Vector2(1.1, 0.9)
 				_spawn_impact_dust(0.35)
 
 				if thud_sfx != null:
@@ -265,9 +274,7 @@ class SupplyCrate extends Node2D:
 		if _slide_vel.length() < 4.0:
 			is_sliding = false
 			_slide_vel = Vector2.ZERO
-			box_rot = 0.0
 			rot_speed = 0.0
-			box_scale = Vector2.ONE
 			return
 
 		global_position += _slide_vel * delta
@@ -355,7 +362,7 @@ class SupplyCrate extends Node2D:
 					draw_rect(Rect2(cx - (PX * 3 if sx > 0 else 0.0), cy, PX * 3, PX), rc)
 					draw_rect(Rect2(cx - (PX if sx > 0 else 0.0), cy - (PX * 2 if sy > 0 else 0.0), PX, PX * 3), rc)
 		# crate body (11 x 9 art px), rotated/squashed around its base
-		draw_set_transform(Vector2(0, 12.0 + snappedf(z_height, PX)), snappedf(box_rot, PI / 8.0), box_scale)
+		draw_set_transform(Vector2(0, 12.0 + snappedf(z_height, PX)), box_rot, box_scale)
 		var ox := -5.5
 		var oy := -9.0
 		var dark := Color(0.16, 0.12, 0.11)

@@ -229,6 +229,8 @@ func _add_occluder_from_body(body: Node2D) -> void:
 	occ.occluder = poly
 	body.add_child(occ)
 
+const WALL_OCCLUDERS := false   ## top-down walls casting shadows made hard light cut-offs along wall edges
+
 func _build_wall_occluders_and_lamps() -> void:
 	var tm := _game.get_node_or_null("spacestation") as TileMapLayer
 	if tm == null or tm.tile_set == null:
@@ -250,7 +252,7 @@ func _build_wall_occluders_and_lamps() -> void:
 			if not solid.has(c + d):
 				edge = true
 				break
-		if not edge or made > 700:
+		if not WALL_OCCLUDERS or not edge or made > 700:
 			continue
 		var occ := LightOccluder2D.new()
 		var poly := OccluderPolygon2D.new()
@@ -796,9 +798,8 @@ func _setup_hud() -> void:
 	body.add_child(rule)
 	_add_bar(body, "AIR", "o2", Color(0.35, 0.8, 1.0))
 	_add_bar(body, "HEAT", "temp", Color(1.0, 0.55, 0.22))
-	_add_bar(body, "HULL", "hp", Color(0.95, 0.3, 0.32))
+	_add_bar(body, "HEALTH", "hp", Color(0.95, 0.3, 0.32))
 	_add_bar(body, "CORE", "energy", Color(0.55, 1.0, 0.45))
-	_add_bar(body, "LOAD", "load", C_AMBER)
 	_power_label = _px_label("", 12, Color(0.75, 0.6, 0.5))
 	body.add_child(_power_label)
 	tog.pressed.connect(func() -> void:
@@ -859,6 +860,32 @@ func _px_label(text: String, fs: int, col: Color) -> Label:
 	l.add_theme_constant_override("shadow_offset_y", 1)
 	return l
 
+class StatIcon extends Control:
+	## 8x8 hand-placed pixel glyph per stat, drawn at 2x with a hard drop shadow.
+	const GLYPHS := {
+		"o2": ["..XXXX..", ".X....X.", "X..OO..X", "X.O..X.X", "X.O..X.X", "X..XX..X", ".X....X.", "..XXXX.."],
+		"temp": ["...X....", "...XX...", "..XXX...", "..XXXX.X", ".XXOXXXX", "XXOOOXXX", "XXOOOOXX", ".XXXXXX."],
+		"hp": ["........", ".XX..XX.", "XOOXXXXX", "XOXXXXXX", ".XXXXXX.", "..XXXX..", "...XX...", "........"],
+		"energy": ["....XXX.", "...XOX..", "..XOX...", ".XXXXXX.", "...XOX..", "..XOX...", ".XX.....", "X......."]}
+	var kind := "o2"
+	var col := Color.WHITE
+	func _init() -> void:
+		custom_minimum_size = Vector2(16, 16)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _draw() -> void:
+		var g: Array = GLYPHS.get(kind, GLYPHS["o2"])
+		for pass_i in 2:
+			for y in 8:
+				var row: String = g[y]
+				for x in 8:
+					var ch := row[x]
+					if ch == ".":
+						continue
+					if pass_i == 0:
+						draw_rect(Rect2(x * 2 + 1, y * 2 + 1, 2, 2), Color(0, 0, 0, 0.8))
+					else:
+						draw_rect(Rect2(x * 2, y * 2, 2, 2), col.lightened(0.45) if ch == "O" else col)
+
 class PixelBar extends Control:
 	## Segmented pixel meter: chunky cells, lit/dim colour, bevel highlight.
 	const CELLS := 20
@@ -890,13 +917,13 @@ func _add_bar(parent: Node, text: String, key: String, col: Color) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	parent.add_child(row)
-	var icon := ColorRect.new()
-	icon.custom_minimum_size = Vector2(6, 12)
+	var icon := StatIcon.new()
+	icon.kind = key
+	icon.col = col
 	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	icon.color = col
 	row.add_child(icon)
 	var l := _px_label(text, 14, col)
-	l.custom_minimum_size = Vector2(54, 0)
+	l.custom_minimum_size = Vector2(68, 0)
 	row.add_child(l)
 	var pb := PixelBar.new()
 	pb.col = col
@@ -919,8 +946,7 @@ func _update_hud(delta: float) -> void:
 		"o2": BaseManager.oxygen_level,
 		"temp": BaseManager.temp_level,
 		"hp": BaseManager.health,
-		"energy": BaseManager.reactor_energy,
-		"load": clampf(BaseManager.current_power_draw / maxf(BaseManager.total_power, 1.0) * 100.0, 0.0, 100.0)}
+		"energy": BaseManager.reactor_energy}
 	var worst := 100.0
 	for k in vals.keys():
 		var d: Dictionary = _bars[k]
@@ -928,15 +954,14 @@ func _update_hud(delta: float) -> void:
 		var v: float = vals[k]
 		pb.value = move_toward(pb.value, v, delta * 60.0)
 		pb.t = _t
-		var low: bool = (v < 25.0 and k != "load") or (k == "load" and v >= 99.0)
+		var low: bool = v < 25.0
 		pb.blink = low and not GameSettings.reduce_flashing()
 		pb.queue_redraw()
 		if int(v) != int(d["shown"]):
 			d["shown"] = int(v)
 			(d["val"] as Label).text = "%3d%%" % int(v)
-		(d["val"] as Label).add_theme_color_override("font_color", C_RED if low else Color(0.9, 0.82, 0.75))
-		if k != "load":
-			worst = minf(worst, v)
+		(d["val"] as Label).add_theme_color_override("font_color", C_RED if low else (d["col"] as Color).lerp(Color.WHITE, 0.55))
+		worst = minf(worst, v)
 	_power_label.text = "PWR %d/%d KW   %s" % [int(BaseManager.current_power_draw), int(BaseManager.total_power),
 		"OVERLOAD" if BaseManager.current_power_draw >= BaseManager.total_power and BaseManager.total_power > 0.0 else "STABLE"]
 	if worst < 25.0:

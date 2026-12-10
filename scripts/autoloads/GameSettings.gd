@@ -229,7 +229,9 @@ func _apply_display() -> void:
 			DisplayServer.window_set_mode(target_mode)
 		DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, w_mode == "Borderless")
 		var res := str(settings.get("resolution", "1280x720"))
-		if not fullscreen and res != _applied_res and DisplayServer.get_name() != "headless":
+		if fullscreen:
+			_applied_res = ""
+		elif res != _applied_res and DisplayServer.get_name() != "headless":
 			_applied_res = res
 			var parts := res.split("x")
 			if parts.size() == 2:
