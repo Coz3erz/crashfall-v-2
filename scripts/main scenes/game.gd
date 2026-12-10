@@ -50,10 +50,11 @@ class SupplyCrate extends Node2D:
 	signal picked_up
 
 	const INTERACT_RADIUS := 85.0
-	const GRAVITY := 980.0
-	const BOUNCE_RESTITUTION := 0.42
-	const HORIZONTAL_DAMP := 0.75
-	const MAX_BOUNCES := 2
+	const GRAVITY := 560.0            # Mars: floatier arc than Earth
+	const BOUNCE_RESTITUTION := 0.32
+	const HORIZONTAL_DAMP := 0.6
+	const MAX_BOUNCES := 1
+	const PX := 4.0                   # one art pixel = 4 world units
 	const BOUNCE_THRESHOLD := 95.0
 
 	var player_ref: CharacterBody2D
@@ -157,7 +158,7 @@ class SupplyCrate extends Node2D:
 		z_height = -absf(head_height)
 
 		# Stronger upward launch so the arc reads clearly.
-		var v0 := 420.0
+		var v0 := 330.0
 		vel_z = -v0
 
 		# Compute actual time in air for this launch so horizontal velocity
@@ -175,8 +176,8 @@ class SupplyCrate extends Node2D:
 			aimed = target_pos + (direction / dist) * overshoot
 		vel_xy = (aimed - rover_ground_pos) / maxf(t_land, 0.01)
 
-		box_rot = -0.01
-		rot_speed = 3
+		box_rot = 0.0
+		rot_speed = 4.5 * (1.0 if direction.x >= 0.0 else -1.0)
 		box_scale = Vector2(0.55, 1.25)
 		bounce_count = 0
 		is_airborne = true
@@ -245,8 +246,9 @@ class SupplyCrate extends Node2D:
 				vel_z = 0.0
 				_slide_vel = vel_xy * 0.55
 				vel_xy = Vector2.ZERO
-				rot_speed *= 0.5
-				box_scale = Vector2(1.12, 0.88)
+				rot_speed = 0.0
+				box_rot = snappedf(box_rot, PI * 0.5)
+				box_scale = Vector2(1.16, 0.84)
 				_spawn_impact_dust(0.35)
 
 				if thud_sfx != null:
@@ -320,77 +322,74 @@ class SupplyCrate extends Node2D:
 		await tw.finished
 		queue_free()
 
+	## Pixel cell helper: draws an art pixel (PX world units) at grid coords.
+	func _p(x: float, y: float, w: float, h: float, c: Color) -> void:
+		draw_rect(Rect2(x * PX, y * PX, w * PX, h * PX), c)
+
 	func _draw() -> void:
-		if body_style == null:
-			_init_styles()
-
 		var pulse := 0.5 + 0.5 * sin(time * 5.5)
-
+		var blink := int(time * 3.0) % 2 == 0
+		# dust: square pixel puffs
 		for d in (dust_rings if GameSettings.particles_enabled() else []):
 			var t01: float = clampf(d["age"] / d["life"], 0.0, 1.0)
-			var ease_out: float = 1.0 - pow(1.0 - t01, 2.5)
-			var local_origin: Vector2 = d["origin"] - global_position
-			var puff_pos: Vector2 = local_origin + (d["dir"] as Vector2) * (float(d["dist"]) * ease_out) + Vector2(0, 8)
-			var rad: float = float(d["size"]) * (0.7 + 0.8 * ease_out)
-			draw_circle(puff_pos, rad, Color(0.86, 0.52, 0.34, (1.0 - t01) * 0.55))
-
-		var shadow_scale := clampf(1.0 + z_height / 130.0, 0.32, 1.0)
-		draw_set_transform(Vector2(0, 12), 0.0, Vector2(1.28 * shadow_scale * box_scale.x, 0.65 * shadow_scale))
-		draw_circle(Vector2.ZERO, 20.0, Color(0, 0, 0, 0.48 * shadow_scale))
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-
+			var e: float = 1.0 - pow(1.0 - t01, 2.5)
+			var lo: Vector2 = d["origin"] - global_position
+			var pp: Vector2 = lo + (d["dir"] as Vector2) * (float(d["dist"]) * e) + Vector2(0, 8)
+			var sz: float = snappedf(float(d["size"]) * (0.8 + 0.6 * e), PX)
+			draw_rect(Rect2(pp.snapped(Vector2(PX, PX)) - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), Color(0.78, 0.48, 0.32, (1.0 - t01) * 0.6))
+		# shadow: stepped pixel ellipse that shrinks with height
+		var sh := clampf(1.0 + z_height / 140.0, 0.35, 1.0)
+		var sw := snappedf(44.0 * sh * box_scale.x, PX)
+		draw_rect(Rect2(-sw * 0.5, 12, sw, PX * 2), Color(0, 0, 0, 0.45 * sh))
+		draw_rect(Rect2(-sw * 0.5 + PX, 12 - PX, sw - PX * 2, PX), Color(0, 0, 0, 0.3 * sh))
+		draw_rect(Rect2(-sw * 0.5 + PX, 12 + PX * 2, sw - PX * 2, PX), Color(0, 0, 0, 0.3 * sh))
+		# pickup marker: dashed pixel square corners
 		if is_landed and not is_collected:
-			var ring_col := Color(0.42, 1.0, 0.55) if player_in_range else Color(1.0, 0.85, 0.32)
-			var ring_r := (42.0 if player_in_range else 34.0) + pulse * 4.0
-			draw_circle(Vector2.ZERO, ring_r, Color(ring_col.r, ring_col.g, ring_col.b, 0.08 + 0.05 * pulse))
-			for i in range(12):
-				if i % 2 == 0:
-					var a := TAU * float(i) / 12.0 + time * (1.4 if player_in_range else 0.7)
-					draw_arc(Vector2.ZERO, ring_r, a, a + 0.34, 8, Color(ring_col.r, ring_col.g, ring_col.b, 0.65 + 0.35 * pulse), 3.0 if player_in_range else 2.2, true)
-
-		var pivot_pos := Vector2(0, 12.0 + z_height)
-		draw_set_transform(pivot_pos, box_rot, box_scale)
-
-		var bumper_col := Color(0.95, 0.68, 0.16)
-		var bumper_dark := Color(0.12, 0.14, 0.18)
-		for corner in [Vector2(-21, -29), Vector2(13, -29), Vector2(-21, -1), Vector2(13, -1)]:
-			draw_rect(Rect2(corner, Vector2(8, 8)), bumper_col)
-			draw_rect(Rect2(corner, Vector2(8, 8)), bumper_dark, false, 1.5)
-
-		draw_style_box(body_style, Rect2(-20, -26, 40, 30))
-		draw_style_box(lid_style, Rect2(-18, -28, 36, 24))
-
-		draw_rect(Rect2(-15, -25, 30, 4), Color(0.12, 0.15, 0.20))
-		for s in range(-12, 14, 6):
-			draw_line(Vector2(s, -25), Vector2(s + 3, -21), bumper_col, 2.0)
-
-		draw_rect(Rect2(-18, -16, 4, 6), Color(0.10, 0.12, 0.15))
-		draw_rect(Rect2(14, -16, 4, 6), Color(0.10, 0.12, 0.15))
-		draw_line(Vector2(-14, -13), Vector2(14, -13), Color(0.10, 0.12, 0.16), 2.0)
-
-		draw_style_box(core_style, Rect2(-9, -18, 18, 10))
-		var glow_col := Color(0.35, 0.92, 1.0, 0.65 + 0.35 * pulse)
-		draw_rect(Rect2(-6, -15, 12, 4), glow_col)
-
-		var led_col := Color(0.42, 1.0, 0.55) if pulse > 0.3 else Color(0.2, 0.55, 0.35)
-		draw_circle(Vector2(-13, -8), 1.8, led_col)
-		draw_circle(Vector2(13, -8), 1.8, led_col)
-
-		draw_rect(Rect2(-8, -2, 16, 4), Color(0.32, 0.37, 0.45))
-		draw_rect(Rect2(-6, -1, 12, 2), bumper_col)
-
+			var rc := Color(0.55, 1.0, 0.55) if player_in_range else Color(1.0, 0.72, 0.3)
+			rc.a = 0.6 + 0.4 * pulse
+			var hs := snappedf(36.0 + (4.0 if player_in_range else 0.0) + (PX if blink else 0.0), PX)
+			for sx in [-1.0, 1.0]:
+				for sy in [-1.0, 1.0]:
+					var cx := sx * hs
+					var cy := sy * hs * 0.7 + 2.0
+					draw_rect(Rect2(cx - (PX * 3 if sx > 0 else 0.0), cy, PX * 3, PX), rc)
+					draw_rect(Rect2(cx - (PX if sx > 0 else 0.0), cy - (PX * 2 if sy > 0 else 0.0), PX, PX * 3), rc)
+		# crate body (11 x 9 art px), rotated/squashed around its base
+		draw_set_transform(Vector2(0, 12.0 + snappedf(z_height, PX)), snappedf(box_rot, PI / 8.0), box_scale)
+		var ox := -5.5
+		var oy := -9.0
+		var dark := Color(0.16, 0.12, 0.11)
+		var steel := Color(0.36, 0.33, 0.33)
+		var steel_hi := Color(0.55, 0.5, 0.47)
+		var orange := Color(0.86, 0.42, 0.16)
+		var orange_hi := Color(1.0, 0.62, 0.3)
+		var orange_dk := Color(0.55, 0.24, 0.1)
+		_p(ox, oy, 11, 9, dark)                       # outline
+		_p(ox + 1, oy + 1, 9, 7, orange)              # panel
+		_p(ox + 1, oy + 1, 9, 1, orange_hi)           # top light
+		_p(ox + 1, oy + 7, 9, 1, orange_dk)           # bottom shade
+		_p(ox + 9, oy + 2, 1, 5, orange_dk)           # right shade
+		_p(ox + 1, oy + 4, 9, 1, steel)               # strap
+		_p(ox + 5, oy + 1, 1, 7, steel)               # strap
+		_p(ox + 5, oy + 4, 1, 1, steel_hi)            # strap buckle
+		for c in [Vector2(1, 1), Vector2(9, 1), Vector2(1, 7), Vector2(9, 7)]:
+			_p(ox + c.x, oy + c.y, 1, 1, steel_hi)     # corner rivets
+		_p(ox + 2, oy + 2, 2, 1, Color(0.95, 0.85, 0.6))   # hazard label
+		_p(ox + 7, oy + 2, 1, 1, Color(0.4, 1.0, 0.5) if blink else Color(0.15, 0.4, 0.2))   # status LED
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-
+		# prompt: pixel font on a hard-edged plate
 		if is_landed and not is_collected:
-			var f := ThemeDB.fallback_font
-			var msg := ("%s TO GRAB CARGO" % InputSupport.label("interact")) if player_in_range else ("WALK HERE (%s)" % InputSupport.movement_label())
-			var font_sz := 16 if player_in_range else 14
-			var w := f.get_string_size(msg, HORIZONTAL_ALIGNMENT_LEFT, -1, font_sz).x
-			var tag_y := -38.0 + z_height - pulse * 4.0
-			var tag_rect := Rect2(-w * 0.5 - 12.0, tag_y - 18.0, w + 24.0, 26.0)
-			draw_style_box(tag_style_near if player_in_range else tag_style_far, tag_rect)
-			var txt_col := Color(0.42, 1.0, 0.55) if player_in_range else Color(1.0, 0.85, 0.32)
-			draw_string(f, Vector2(-w * 0.5, tag_y), msg, HORIZONTAL_ALIGNMENT_LEFT, -1, font_sz, txt_col)
+			var f := GameFont.get_font()
+			var msg := ("%s  GRAB CARGO" % InputSupport.label("interact")) if player_in_range else ("WALK HERE (%s)" % InputSupport.movement_label())
+			var fs := 14
+			var w := snappedf(f.get_string_size(msg, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + PX * 4, PX)
+			var ty := snappedf(-52.0 - (PX if blink else 0.0), PX)
+			var col := Color(0.55, 1.0, 0.55) if player_in_range else Color(1.0, 0.72, 0.3)
+			draw_rect(Rect2(-w * 0.5 + PX, ty + PX, w, 24), Color(0, 0, 0, 0.6))
+			draw_rect(Rect2(-w * 0.5, ty, w, 24), Color(0.06, 0.04, 0.04, 0.95))
+			draw_rect(Rect2(-w * 0.5, ty, w, 2), col)
+			draw_rect(Rect2(-w * 0.5, ty + 22, w, 2), col.darkened(0.5))
+			draw_string(f, Vector2(-w * 0.5 + PX * 2, ty + 17), msg, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 	func _make_thud_wav() -> AudioStreamWAV:
 		var rate := 22050
