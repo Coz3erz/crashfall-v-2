@@ -102,9 +102,59 @@ static var _soft_tex: GradientTexture2D = null
 static var _blob_tex: GradientTexture2D = null
 
 # ───────────────────────────────────────────────────────── lifecycle ──
+## Pixel-art pass: the whole wreck (hull, smoke, fire, sparks) renders into this group, then is
+## resampled onto a world-aligned 4px grid, posterized and given a dark 1-cell outline.
+const PIXEL_SHADER := """
+shader_type canvas_item;
+uniform sampler2D screen_texture : hint_screen_texture, filter_nearest;
+uniform float cell = 4.0;          // one art pixel in screen pixels
+uniform vec2 grid_offset = vec2(0.0);
+uniform float levels = 10.0;
+void fragment() {
+	vec2 sps = SCREEN_PIXEL_SIZE;
+	vec2 px = SCREEN_UV / sps;
+	vec2 q = (floor((px - grid_offset) / cell) + 0.5) * cell + grid_offset;
+	vec3 c = textureLod(screen_texture, q * sps, 0.0).rgb;
+	c = floor(c * levels + 0.5) / levels;
+	// soft edge so the pixelated patch blends into the (already pixel) ground
+	vec2 e = min(UV, 1.0 - UV);
+	float m = smoothstep(0.0, 0.08, min(e.x, e.y));
+	COLOR = vec4(c, m);
+}
+"""
+var _px_mat: ShaderMaterial
+var _px_layer: CanvasLayer
+var _px_rect: ColorRect
+
 func _ready() -> void:
 	set_notify_transform(true)
+	material = null
+	if not Engine.is_editor_hint():
+		var sh := Shader.new()
+		sh.code = PIXEL_SHADER
+		_px_mat = ShaderMaterial.new()
+		_px_mat.shader = sh
+		_px_layer = CanvasLayer.new()
+		_px_layer.layer = 1
+		_px_layer.follow_viewport_enabled = true
+		add_child(_px_layer)
+		_px_rect = ColorRect.new()
+		_px_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_px_rect.material = _px_mat
+		_px_layer.add_child(_px_rect)
 	_rebuild()
+
+func _update_pixel_grid() -> void:
+	if _px_mat == null or not is_inside_tree() or not is_instance_valid(_px_rect):
+		return
+	var half := Vector2(ship_length, ship_length) * 1.25
+	_px_rect.position = global_position - half
+	_px_rect.size = half * 2.0
+	_px_rect.visible = visible and is_visible_in_tree()
+	var ct := get_viewport().get_final_transform() * get_viewport().get_canvas_transform()
+	var c := maxf(1.0, 4.0 * ct.get_scale().x)
+	_px_mat.set_shader_parameter("cell", c)
+	_px_mat.set_shader_parameter("grid_offset", Vector2(fposmod(ct.origin.x, c), fposmod(ct.origin.y, c)))
 
 func _request_rebuild() -> void:
 	if not is_inside_tree() or _dirty:
@@ -132,6 +182,7 @@ func _notification(what: int) -> void:
 				e.global_rotation = 0.0
 
 func _process(_d: float) -> void:
+	_update_pixel_grid()
 	if _light != null and is_instance_valid(_light):
 		var t := Time.get_ticks_msec() * 0.001
 		var flick := 0.82 + 0.12 * sin(t * 11.0) + 0.06 * sin(t * 27.0 + 1.3)
