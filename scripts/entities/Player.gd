@@ -1494,4 +1494,5 @@ class ConstructionFX extends Node2D:
 			draw_rect(Rect2(bx, pos.y, minf(14.0, pos.x + fw - bx), h), Color(1, 1, 1, 0.3))
 			draw_rect(Rect2(pos.x + fw - 2.0, pos.y, 2.0, h), Color(1, 1, 1, 0.9))
 		var label := "Building...  %d%%" % int(shown * 100.0) if near else "Come back inside the circle!"
-		draw_string(font, pos + Vector2(-60, -10), label, HORIZONTAL_ALIGNMENT_CENTER, w + 120, 17, Color(col.r, col.g, col.b, 1.0))
+		var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
+		draw_string(font, Vector2(-lw * 0.5, pos.y - 10.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(col.r, col.g, col.b, 1.0))
