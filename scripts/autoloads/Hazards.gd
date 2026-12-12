@@ -3,7 +3,7 @@ extends Node
 ## AUTOLOAD "Hazards". Runs Mars hazards in SURVIVE.
 ##
 ## Everyday: Dust Storm, Solar Flare.
-## Late (from SPECIAL_FROM_DAY, at most ONE per day): Meteorites, Power Outage.
+## Late (from SPECIAL_FROM_DAY, no daily limit, as likely as a flare): Meteorites, Power Outage.
 ##   Meteorites   -> scripts/hazards/MeteorShower.gd (rings, rocks, craters, fire)
 ##   Power Outage -> scripts/hazards/Breaker.gd      (outdoor breaker box, 3 s switch minigame)
 ##
@@ -211,12 +211,21 @@ func demo(kind: String) -> void:
 # ---------------------------------------------------------------- scheduling
 func _launch() -> void:
 	_hazard_count += 1
-	if special_allowed() and randf() < SPECIAL_CHANCE[mini(_hazard_count - 1, SPECIAL_CHANCE.size() - 1)]:
-		BaseManager.special_used = true   # one meteor shower OR one outage per day, never both
-		if randf() < 0.5 and BaseManager.has_module("Reactor") and is_instance_valid(breaker):
-			_start_outage()
-		else:
+	# From day 5, meteors and outages are as likely as a solar flare, with no per-day limit:
+	# storm 40%, flare 20%, meteors 20%, outage 20%.
+	if special_allowed():
+		var r := randf()
+		var can_outage := BaseManager.has_module("Reactor") and is_instance_valid(breaker) and not BaseManager.outage
+		if r < 0.2:
 			_start_meteors()
+			return
+		if r < 0.4 and can_outage:
+			_start_outage()
+			return
+		if r < 0.6:
+			_start_flare()
+			return
+		_start_storm()
 		return
 	var storm: bool = GameManager.current_sol >= STORM_FROM_DAY and randf() < STORM_CHANCE
 	if storm:
@@ -231,7 +240,7 @@ func _finish(hazard_name: String) -> void:
 	EventBus.hazard_ended.emit(hazard_name)
 
 func special_allowed() -> bool:
-	return GameManager.current_sol >= SPECIAL_FROM_DAY and not BaseManager.special_used
+	return GameManager.current_sol >= SPECIAL_FROM_DAY
 
 ## Seconds until the next hazard roll (dev console).
 func next_in(sec: float) -> void:

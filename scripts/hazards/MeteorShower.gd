@@ -15,13 +15,14 @@ const PX := 4.0
 const FALL := 1.45              ## seconds from telegraph to impact
 const FIRE_SECONDS := 4.0       ## how long a crater burns
 const SCORCH_SECONDS := 9.0     ## crater stays visible this long after impact (fades at the end)
-const RADIUS := 64.0            ## impact damage radius (the outer ring shows exactly this)
-const FIRE_RADIUS := 50.0       ## stepping this close to a burning crater ignites you
+const RADIUS := 160.0           ## impact damage radius (the outer ring shows exactly this)
+const FIRE_RADIUS := 90.0       ## stepping this close to a burning crater ignites you
 const ROCKS := 16
 const GAP := 1.05               ## seconds between rocks (shower lasts ~17 s)
-const SPREAD := 200.0           ## a new rock avoids landing this close to the last few
+const SPREAD := 420.0           ## a new rock avoids landing this close to the last few
 const REACTOR_HIT_CHANCE := 0.04   ## a rock that lands on the reactor almost always glances off
-const FROM := Vector2(150.0, -560.0)   ## where a rock starts relative to its target
+const FROM := Vector2(420.0, -1700.0)   ## far above the screen top, so the spawn is never visible
+   ## where a rock starts relative to its target
 const TRAIL := 14
 
 const RED := Color(1.0, 0.28, 0.2)
@@ -152,7 +153,10 @@ func _impact(pos: Vector2, player: Node2D) -> void:
 			BaseManager.break_module_with_fx(m, true)
 	if player != null and not player.is_outside and player.global_position.distance_to(pos) <= RADIUS:
 		Hazards.hit_player()
-	Hazards.shake(9.0)
+	var near := 1.0
+	if player != null:
+		near = clampf(1.0 - player.global_position.distance_to(pos) / 900.0, 0.25, 1.0)
+	Hazards.shake(26.0 * near)
 	var light := PointLight2D.new()
 	light.texture = Polish.soft_tex
 	light.texture_scale = 1.6
@@ -191,7 +195,7 @@ func _impact(pos: Vector2, player: Node2D) -> void:
 ## the reactor). Candidates near the last few impacts are rerolled so the shower spreads over the base.
 func _target(player: Node2D) -> Vector2:
 	var best := _pick(player)
-	for i in 6:
+	for i in 12:
 		var ok := true
 		for r in _recent:
 			if r.distance_to(best) < SPREAD:
@@ -200,10 +204,24 @@ func _target(player: Node2D) -> Vector2:
 		if ok:
 			break
 		best = _pick(player)
+	best = _snap_inside(best)
 	_recent.append(best)
 	if _recent.size() > 4:
 		_recent.pop_front()
 	return best
+
+## Rocks only ever land on walkable station floor: anything off the floor snaps to the nearest floor cell.
+func _snap_inside(p: Vector2) -> Vector2:
+	if _floor.is_empty():
+		return p
+	var best: Vector2 = _floor[0]
+	var bd := INF
+	for f in _floor:
+		var d := f.distance_squared_to(p)
+		if d < bd:
+			bd = d
+			best = f
+	return p if bd < 40.0 * 40.0 else best
 
 func _pick(player: Node2D) -> Vector2:
 	if player != null and not player.is_outside and remaining % 2 == 1:
