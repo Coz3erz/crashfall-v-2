@@ -509,10 +509,12 @@ func _apply_quality() -> void:
 		_post_mat.set_shader_parameter("grain", 0.05 if bool(st.get("film_grain", false)) else 0.0)
 		_post_mat.set_shader_parameter("scan", 0.08 if bool(st.get("scanlines", false)) else 0.0)
 	if is_instance_valid(_hud_panel):
-		var sc := clampf(float(GameSettings.settings.get("hud_scale", 100)) / 100.0, 0.6, 1.6)
+		var sc := hud_scale()
 		_hud_panel.pivot_offset = Vector2.ZERO
 		_hud_panel.scale = Vector2(sc, sc)
-		_hud_panel.self_modulate.a = clampf(float(GameSettings.settings.get("hud_opacity", 100)) / 100.0, 0.2, 1.0)
+		# opacity is applied to the WHOLE panel in _update_hud (self_modulate only faded the background,
+		# which made the panel look half see-through behind solid text)
+		_hud_panel.self_modulate.a = 1.0
 
 # - theme -
 func _build_theme() -> Theme:
@@ -781,7 +783,7 @@ func _setup_hud() -> void:
 	panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	panel.mouse_filter = Control.MOUSE_FILTER_PASS
-	panel.add_theme_stylebox_override("panel", pixel_frame(Color(0.106, 0.114, 0.169, 0.94), Color(0.047, 0.055, 0.094)))
+	panel.add_theme_stylebox_override("panel", pixel_frame(Color(0.106, 0.114, 0.169, 1.0), Color(0.047, 0.055, 0.094)))
 	root.add_child(panel)
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 6)
@@ -853,6 +855,13 @@ func _setup_hud() -> void:
 	_hud_panel.modulate.a = 0.0
 
 var _hud_panel: PanelContainer
+var _hud_fade := 0.0
+
+static func hud_opacity() -> float:
+	return clampf(float(GameSettings.settings.get("hud_opacity", 100)) / 100.0, 0.2, 1.0)
+
+static func hud_scale() -> float:
+	return snappedf(clampf(float(GameSettings.settings.get("hud_scale", 100)) / 100.0, 0.6, 1.6), 0.05)
 var _hud_lamp: ColorRect
 var _power_label: Label
 
@@ -962,7 +971,8 @@ func _update_hud(delta: float) -> void:
 	if _hud == null or not is_instance_valid(_hud):
 		return
 	var live = GameManager.current_phase == GameManager.Phase.SURVIVE or (is_instance_valid(_game) and _game.get_meta("show_hud", false))
-	_hud_panel.modulate.a = move_toward(_hud_panel.modulate.a, 1.0 if live else 0.0, delta * 4.0)
+	_hud_fade = move_toward(_hud_fade, 1.0 if live else 0.0, delta * 4.0)
+	_hud_panel.modulate.a = _hud_fade * hud_opacity()
 	if not live:
 		return
 	var vals := {

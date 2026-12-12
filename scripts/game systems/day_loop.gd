@@ -44,6 +44,7 @@ var panel: PanelContainer
 var day_lbl: Label
 ## True while a non-interactive sequence plays (day intro, reveal, death). PauseMenu refuses to open.
 var cutscene := false
+var _entered := false   ## timer panel finished its entrance tween; HUD scale/opacity apply from then on
 var dev_lbl: Label
 var save_icon: SaveIcon
 
@@ -356,10 +357,18 @@ func start_timer() -> void:
 	panel.pivot_offset = Vector2(panel.size.x, 0.0)
 	panel.scale = Vector2(0.7, 0.7)
 	var tw := create_tween().set_parallel(true)
-	tw.tween_property(panel, "scale", Vector2.ONE, 0.5).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_property(panel, "modulate", Color.WHITE, 0.5)
+	var sc: float = Polish.hud_scale()
+	tw.tween_property(panel, "scale", Vector2(sc, sc), 0.5).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(panel, "modulate", Color(1, 1, 1, Polish.hud_opacity()), 0.5)
+	tw.chain().tween_callback(func() -> void: _entered = true)
 
 func _process(delta: float) -> void:
+	if panel != null and panel.visible and not (is_instance_valid(_intro_card)):
+		var sc: float = Polish.hud_scale()
+		if _entered:
+			panel.pivot_offset = Vector2(panel.size.x, 0.0)
+			panel.scale = Vector2(sc, sc)
+			panel.modulate.a = Polish.hud_opacity()
 	if dev_lbl != null:
 		dev_lbl.visible = PauseMenu.dev_unlocked
 	if _leaving:
