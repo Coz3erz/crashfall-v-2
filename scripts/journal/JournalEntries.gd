@@ -45,7 +45,7 @@ const ENTRIES: Array = [
 	{"id": "supply", "title": "The Crate", "unlock": "item:Solar Panel",
 		"text": "First crate came in. The rover's got a weight limit: 2400 kg today, 600 more each day, tops out at 4800 on day 5.\n\nPanel 350, Oxygen Maker 900, Heater 700, Comms 450, Med Kit 150. Two panels and five kits per order, max.\n\nEverything gets rebuilt from scratch each morning, don't ask me why the dust does that. So I order what I need. Every day."},
 	{"id": "panel_idea", "title": "Panels, Thinking Out Loud", "unlock": "item:Solar Panel",
-		"text": "One panel gives the reactor 50 kW. Two gives 100. Each extra one doubles it. That's a good deal.\n\nBut... hm. What if I plugged a machine straight into a panel, skip the reactor entirely? Would that even work?\n\n(later) It works. And anything wired straight to a panel doesn't break down on its own and shrugs off flares. Huh. Wish someone had told me."},
+		"text": "One panel gives the reactor 50 kW. Two gives 100. Each extra one doubles it. That's a good deal.\n\nBut... hm. What if I plugged a machine straight into a panel, skip the reactor entirely? Would that even work?"},
 	{"id": "reactor", "title": "The Reactor", "unlock": "item:Solar Panel",
 		"text": "The reactor doesn't make power. It just collects what the panels give it and shares it out, one machine at a time, until there's none left. Whatever doesn't fit stays dark.\n\nThe CORE bar drains faster the more I pull. Empty core, everything on it dies.",
 		"notes": [{"unlock": "hazard:Power Outage", "text": "The breaker tripped today and the reactor went dark with it. Nothing inside fixes that. The pole is OUTSIDE, right of the exit."}]},

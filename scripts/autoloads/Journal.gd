@@ -235,7 +235,7 @@ func _save() -> void:
 
 func _load() -> void:
 	var cfg := ConfigFile.new()
-	if cfg.load(PATH) != OK or int(cfg.get_value("journal", "version", 0)) != VERSION:
+	if cfg.load(PATH) != OK or int(cfg.get_value("journal", "version", 0)) not in [1, VERSION]:
 		return
 	var p: Variant = cfg.get_value("journal", "pages", {})
 	var o: Variant = cfg.get_value("journal", "order", [])
@@ -246,6 +246,12 @@ func _load() -> void:
 		_order = o
 		_fired = f
 		_queue = q
+		# v1 saves: keep what was written, forget pages that no longer exist, re-run "start"
+		for id in _pages.keys():
+			if not str(id).begins_with("item:") and _entry(str(id)).is_empty():
+				_pages.erase(id)
+		_order = _order.filter(func(id): return _pages.has(id))
+		_fired.erase("start")
 
 # ==================================================================
 ## The "Encyclopedia updated" paper slip: slides in bottom-right, holds, slides out.
