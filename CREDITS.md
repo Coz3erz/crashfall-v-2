@@ -58,3 +58,5 @@ See the SI section in [README.md](README.md) for details.
 - **Pixabay** — free sound effects hosting
 - **itch.io** — web build hosting
 - **GitHub** — source code hosting
+
+- Patrick Hand font by Patrick Wagesreiter (SIL Open Font License) - journal handwriting
