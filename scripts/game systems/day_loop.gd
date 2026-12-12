@@ -455,6 +455,48 @@ func _death_shake(v: float, cam: Camera2D) -> void:
 		var sv := v * GameSettings.shake_scale()
 		cam.offset = Vector2(randf_range(-sv, sv), randf_range(-sv, sv))
 
+## Visor cracks: jagged lines radiating from an impact point, plus a few rings. Pure _draw, no assets.
+class GlassCracks extends Control:
+	var lines: Array = []   # [PackedVector2Array, width]
+	var k := 0.0            # 0..1 reveal
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func build(sz: Vector2) -> void:
+		var r := RandomNumberGenerator.new()
+		r.randomize()
+		var c := Vector2(sz.x * r.randf_range(0.35, 0.65), sz.y * r.randf_range(0.3, 0.6))
+		var n := 16
+		var ends: Array = []
+		for i in n:
+			var ang := TAU * float(i) / n + r.randf_range(-0.18, 0.18)
+			var pts := PackedVector2Array([c])
+			var p := c
+			var steps := r.randi_range(5, 9)
+			for j in steps:
+				ang += r.randf_range(-0.35, 0.35)
+				p += Vector2.from_angle(ang) * r.randf_range(50, 130)
+				pts.append(p)
+				if r.randf() < 0.3:   # side branch
+					var q := p + Vector2.from_angle(ang + r.randf_range(-1.2, 1.2)) * r.randf_range(30, 90)
+					lines.append([PackedVector2Array([p, q]), 1.0])
+			lines.append([pts, 2.0 if i % 3 == 0 else 1.0])
+			ends.append(pts)
+		for ring: float in [26.0, 70.0, 140.0]:   # concentric fracture rings joining spokes
+			for i in n:
+				var a0: PackedVector2Array = ends[i]
+				var a1: PackedVector2Array = ends[(i + 1) % n]
+				var p0 := c + (a0[1] - c).normalized() * ring * r.randf_range(0.8, 1.2)
+				var p1 := c + (a1[1] - c).normalized() * ring * r.randf_range(0.8, 1.2)
+				if r.randf() < 0.8:
+					lines.append([PackedVector2Array([p0, p1]), 1.0])
+	func _draw() -> void:
+		for l in lines:
+			var pts: PackedVector2Array = l[0]
+			var m := maxi(2, int(ceil(pts.size() * k)))
+			var sub := pts.slice(0, mini(m, pts.size()))
+			draw_polyline(sub, Color(0.85, 0.9, 1.0, 0.55), l[1] + 1.0)
+			draw_polyline(sub, Color(1, 1, 1, 0.9), l[1])
+
 func _death_sequence(reason: String) -> void:
 	cutscene = true
 	if PauseMenu.opened:
@@ -463,64 +505,67 @@ func _death_sequence(reason: String) -> void:
 	layer_fx.layer = 95
 	layer_fx.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(layer_fx)
-	var flash := ColorRect.new()
-	flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	flash.color = Color(1.0, 0.38, 0.1, 0.65)
-	flash.mouse_filter = Control.MOUSE_FILTER_STOP
-	layer_fx.add_child(flash)
+	# 1. sudden black. no fade.
 	var black := ColorRect.new()
 	black.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	black.color = Color(0, 0, 0, 0)
-	black.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	black.color = Color(0, 0, 0, 1)
+	black.mouse_filter = Control.MOUSE_FILTER_STOP
 	layer_fx.add_child(black)
-	var msg := Label.new()
-	msg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	msg.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	msg.add_theme_font_override("font", font)
-	msg.add_theme_font_size_override("font_size", 26)
-	msg.add_theme_color_override("font_color", Color(1.0, 0.62, 0.3))
-	var tip := "New notes were written in the Encyclopedia.\nRead them at the bench in the base." if Journal.has_news() \
-		else "Check the Encyclopedia on the bench in the base\nto learn what hit you."
-	msg.text = "SIGNAL LOST\n\n%s\n\nStarting day %d again..." % [reason.capitalize(), GameManager.current_sol]
-	var hint := Label.new()
-	hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	hint.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	hint.offset_bottom = -90
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint.add_theme_font_override("font", font)
-	hint.add_theme_font_size_override("font_size", 18)
-	hint.add_theme_color_override("font_color", Color(1.0, 0.95, 0.84))
-	hint.text = tip
-	hint.modulate.a = 0.0
-	layer_fx.add_child(hint)
-	msg.modulate.a = 0.0
-	layer_fx.add_child(msg)
+	# 2. visor cracks over the black
+	var cracks := GlassCracks.new()
+	cracks.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer_fx.add_child(cracks)
+	cracks.build(get_viewport().get_visible_rect().size)
+	var flash := ColorRect.new()
+	flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	flash.color = Color(1, 1, 1, 0.8)
+	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer_fx.add_child(flash)
+	# 3. centred terminal log
+	var term := Label.new()
+	term.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	term.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	term.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	term.add_theme_font_override("font", font)
+	term.add_theme_font_size_override("font_size", 18)
+	term.add_theme_color_override("font_color", Color(0.55, 1.0, 0.6))
+	term.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 1))
+	term.add_theme_constant_override("shadow_offset_x", 2)
+	term.add_theme_constant_override("shadow_offset_y", 2)
+	term.visible_characters = 0
+	var tip := "new notes in the journal. read them at the bench." if Journal.has_news() \
+		else "check the journal on the bench to learn what hit you."
+	term.text = "> SUIT TELEMETRY ....... NO RESPONSE\n> VISOR INTEGRITY ...... 0%%\n> VITALS ............... FLATLINE\n> CAUSE: %s\n\nASTRONAUT DECEASED - SOL %d\n\n> rewinding to the morning of day %d_\n\n%s" % [
+		reason.to_upper(), GameManager.current_sol, GameManager.current_sol, tip]
+	layer_fx.add_child(term)
 	var snd := AudioStreamPlayer.new()
-	snd.bus = &"SFX"
-	snd.stream = SynthSfx.crash_wav()
-	snd.volume_db = -1.0
+	snd.stream = gen_sfx("glass_shatter")
+	snd.volume_db = 0.0
 	if AudioServer.get_bus_index("SFX") != -1:
 		snd.bus = &"SFX"
 	layer_fx.add_child(snd)
 	snd.play()
-	_play(gen_sfx("sting_fail"), 1.0, -4.0)
 	var cam := get_viewport().get_camera_2d()
-	var tw_shake := create_tween()
-	tw_shake.tween_method(_death_shake.bind(cam), 26.0, 0.0, 1.5)
+	if is_instance_valid(cam):
+		cam.offset = Vector2.ZERO
 	var tw := create_tween()
-	tw.tween_property(flash, "color:a", 0.0, 0.9)
-	tw.parallel().tween_property(black, "color:a", 1.0, 1.7).set_delay(0.5)
-	tw.tween_property(msg, "modulate:a", 1.0, 0.6)
-	tw.tween_property(hint, "modulate:a", 1.0, 0.4)
+	tw.tween_property(flash, "color:a", 0.0, 0.12)
+	tw.parallel().tween_property(cracks, "k", 1.0, 0.22).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_method(func(_v: float) -> void: cracks.queue_redraw(), 0.0, 1.0, 0.22)
+	tw.tween_interval(0.5)
+	tw.tween_callback(func() -> void: _play(gen_sfx("sting_fail"), 1.0, -8.0))
+	var n := term.get_total_character_count()
+	tw.tween_method(func(v: float) -> void:
+		var prev := term.visible_characters
+		term.visible_characters = int(v)
+		if int(v) > prev and int(v) % 3 == 0:
+			_play(sfx_type, randf_range(0.95, 1.1), -14.0), 0.0, float(n), n * 0.028)
+	tw.parallel().tween_property(cracks, "modulate:a", 0.35, 1.5)
 	tw.tween_callback(Journal.present)
-	tw.tween_interval(2.6)
+	tw.tween_interval(2.4)
 	await tw.finished
 	if _leaving:
 		return
-	if is_instance_valid(cam):
-		cam.offset = Vector2.ZERO
 
 func _reload(col: Color = CYAN) -> void:
 	var trans := get_node_or_null("/root/Transition")

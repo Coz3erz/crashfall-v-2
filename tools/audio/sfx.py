@@ -385,12 +385,29 @@ def secret():   # dev console unlock: four muffled square notes
     return verb(mixdown(*parts), 0.3, 0.3)
 
 
+def glass_shatter():   # helmet visor cracks: hard crack, burst, then shards tinkling down
+    dur = 1.6
+    crack = hp(noise(0.05), 0.6) * env(int(0.05 * SR), a=0.0005, d=0.045) * 2.5
+    burst = bp(noise(0.5), 0.35, 0.95) * np.exp(-t_(0.5) * 9) * 1.4
+    thump = boom(0.4, 120, 40, 0.8)
+    r = np.random.default_rng(11)
+    shards = []
+    for i in range(46):
+        t0 = 0.02 + r.exponential(0.22)
+        f = r.uniform(2400, 7800)
+        d = r.uniform(0.04, 0.16)
+        tt = t_(d)
+        w = (sine(f, d) + 0.5 * sine(f * 1.73, d)) * np.exp(-tt * r.uniform(30, 60)) * r.uniform(0.15, 0.5)
+        shards.append(at(w, min(t0, dur - 0.2)))
+    return verb(mixdown(crack, burst, thump, *shards), 0.35, 0.25)
+
+
 if __name__ == '__main__':
     peaks = dict(weld=0.4, ratchet=0.45, ui_move=0.35, ui_select=0.5, ui_back=0.45, ui_slide=0.45, rover_hum=0.5, fire_loop=0.55, scribble=0.4, burn=0.6)
     for name in ('door_close door_open sting_dawn sting_clear sting_rescue sting_fail scratch banner_hit klaxon card_out '
                  'build_done repair_done ratchet weld power_on power_off place timer_start crate_whoosh crate_land '
                  'crate_open rover_hum unpowered ui_move ui_select ui_back ui_slide '
                  'meteor_fall meteor_impact meteor_alarm fire_loop burn outage breaker_flip breaker_zap reboot '
-                 'scribble journal_note secret').split():
+                 'scribble journal_note secret glass_shatter').split():
         save(name, globals()[name](), peaks.get(name, 0.7))
     print('ok')
