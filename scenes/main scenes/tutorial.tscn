@@ -5,6 +5,9 @@
 [ext_resource type="Texture2D" uid="uid://cr2sc6vym31xe" path="res://sprites/space station tileset/commander.png" id="3_b207k"]
 [ext_resource type="AudioStream" uid="uid://da630n6nxg37t" path="res://sounds/music/cozy-music-complete-lite/ogg/late-night-study-calm.ogg" id="4_c2b23"]
 
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_c2b23"]
+size = Vector2(159, 20)
+
 [node name="Tutorial" unique_id=1348475781 instance=ExtResource("1_world")]
 script = ExtResource("2_tutorial")
 enable_tutorial_dim = true
@@ -16,3 +19,9 @@ commander_name = "COMMANDER"
 stream = ExtResource("4_c2b23")
 autoplay = true
 parameters/looping = true
+
+[node name="StaticBody2D" type="StaticBody2D" parent="." index="12" unique_id=319501336]
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="StaticBody2D" index="0" unique_id=1521987938]
+position = Vector2(397, 861)
+shape = SubResource("RectangleShape2D_c2b23")
