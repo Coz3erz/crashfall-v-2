@@ -60,11 +60,10 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	# Handwriting (Patrick Hand, OFL) reads like a real notebook and stays legible at small sizes.
-	_font = load("res://resources/fonts/PatrickHand-Regular.ttf") as Font
-	if _font == null:
-		_font = GameFont.get_font()
-	_title_font = _font
+	_font = GameFont.get_font()
+	_title_font = load("res://resources/fonts/Cynatar.otf")
+	if _title_font == null:
+		_title_font = _font
 	for i in 2:
 		var vp := SubViewport.new()
 		vp.transparent_bg = true
@@ -94,8 +93,8 @@ func close() -> void:
 
 # ------------------------------------------------------------------ pagination
 func _metrics(ps: Vector2) -> Dictionary:
-	var bfs := int(ps.x * 0.052)
-	return {"pad": ps.x * 0.1, "hfs": int(ps.x * 0.075), "bfs": bfs, "lh": _font.get_height(bfs) * 1.12,
+	var bfs := int(ps.x * 0.04)
+	return {"pad": ps.x * 0.11, "hfs": int(ps.x * 0.062), "bfs": bfs, "lh": _font.get_height(bfs) * 1.25,
 		"diag_h": ps.y * 0.3, "bottom": ps.y - ps.x * 0.11 * 0.95}
 
 ## Returns [lines, offsets]: each wrapped line and the character index it starts at in `text`.
