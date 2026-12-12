@@ -29,7 +29,7 @@ class_name JournalEntries
 
 const ENTRIES: Array = [
 	# ---- written before the first day (keep this short: 4 pages)
-	{"id": "goal", "title": "Sol 1", "unlock": "start",
+	{"id": "goal", "title": "Day 1", "unlock": "start",
 		"text": "Okay. Writing this down so I don't lose my head.\n\nThe lander comes for me at the end of day 7. Seven sunrises. That's the whole job now: be breathing when it touches down.\n\nMornings I radio for supplies, the rover drops a crate outside, I build, I wire, and then I hold on until the sun comes back up.\n\nI walk with {move}. Everything hands-on (grabbing, plugging, fixing, reading this book) is {interact}.\n\nThree bars. AIR, WARMTH, HEALTH. If air or warmth runs out, health goes next. If health goes... I'd rather not find out twice.",
 		"diagram": [{"shape": "rect", "pos": [0.04, 0.3], "size": [0.24, 0.32]}, {"shape": "label", "pos": [0.16, 0.85], "text": "Order"}, {"shape": "arrow", "from": [0.3, 0.46], "to": [0.38, 0.46]}, {"shape": "rect", "pos": [0.4, 0.3], "size": [0.24, 0.32]}, {"shape": "label", "pos": [0.52, 0.85], "text": "Build"}, {"shape": "arrow", "from": [0.66, 0.46], "to": [0.74, 0.46]}, {"shape": "rect", "pos": [0.76, 0.3], "size": [0.2, 0.32], "fill": true}, {"shape": "label", "pos": [0.86, 0.85], "text": "Survive"}]},
 	{"id": "journal", "title": "This Notebook", "unlock": "start",
