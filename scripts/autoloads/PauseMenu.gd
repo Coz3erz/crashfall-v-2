@@ -1,11 +1,16 @@
 # CHANGELOG (2026-12-12): Encyclopedia moved to the bench in the base (Journal). Dev console unlocked with the
-# Konami code on the pause menu (up up down down left right left right B A), then F2 or the DEV CONSOLE button.
+# code on the pause menu: up up down down left right left right (arrows, WASD or d-pad). Mobile: tap the
+# "SIGNAL PAUSED" title 7 times quickly. Then F2 or the DEV CONSOLE button.
 # CHANGELOG (2026-11-15): Persistent pause/options owner; frozen gameplay and survival timers; global F11 shortcut.
 extends CanvasLayer
 
-const KONAMI := [KEY_UP, KEY_UP, KEY_DOWN, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_LEFT, KEY_RIGHT, KEY_B, KEY_A]
+const KONAMI := [KEY_UP, KEY_UP, KEY_DOWN, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_LEFT, KEY_RIGHT]
+const WASD := {KEY_W: KEY_UP, KEY_S: KEY_DOWN, KEY_A: KEY_LEFT, KEY_D: KEY_RIGHT}
 const KONAMI_PAD := [JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_LEFT,
-	JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_B, JOY_BUTTON_A]
+	JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT]
+const TAPS_TO_UNLOCK := 7
+var _taps := 0
+var _last_tap := 0
 var dev_unlocked := false
 var _code_pos := 0
 var _code_pad_pos := 0
@@ -18,7 +23,7 @@ var _quitting := false
 var _fullscreen_down := false
 var _quit_button: Button
 var _dev_button: Button
-var _dev_panel: PanelContainer
+var _dev_panel: Control
 var _book: Control
 var _menu_tw: Tween
 var _center: Control
@@ -68,6 +73,8 @@ func _ready() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_override("font", GameFont.get_font())
 	title.add_theme_font_size_override("font_size", 24)
+	title.mouse_filter = Control.MOUSE_FILTER_STOP
+	title.gui_input.connect(_on_title_input)
 	box.add_child(title)
 	for item in [["RESUME", resume], ["OPTIONS", open_options], ["SAVE & QUIT", quit_to_menu]]:
 		var button := Button.new()
@@ -103,6 +110,7 @@ func _track_code(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var k: int = event.physical_keycode if event.physical_keycode != 0 else event.keycode
+		k = WASD.get(k, k)
 		if k == KONAMI[_code_pos]:
 			_code_pos += 1
 		else:
@@ -118,6 +126,20 @@ func _track_code(event: InputEvent) -> void:
 		if _code_pad_pos >= KONAMI_PAD.size():
 			_code_pad_pos = 0
 			_unlock_dev()
+
+## Mobile / mouse unlock: tap the pause title TAPS_TO_UNLOCK times, each within 0.6 s of the last.
+func _on_title_input(event: InputEvent) -> void:
+	var tap := (event is InputEventScreenTouch and event.pressed) or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT)
+	if not tap:
+		return
+	var now := Time.get_ticks_msec()
+	_taps = _taps + 1 if now - _last_tap < 600 else 1
+	_last_tap = now
+	if _taps >= 3:
+		GameAudio.sfx("ui_move", -14.0, 0.0, 0.0)
+	if _taps >= TAPS_TO_UNLOCK:
+		_taps = 0
+		_unlock_dev()
 
 func _unlock_dev() -> void:
 	var first := not dev_unlocked
@@ -222,6 +244,7 @@ func pause_game() -> void:
 	opened = true
 	_code_pos = 0
 	_code_pad_pos = 0
+	_taps = 0
 	if _dev_button != null:
 		_dev_button.visible = _can_debug()
 	SaveManager.flush_checkpoint()   # pausing is the most common "about to quit" moment

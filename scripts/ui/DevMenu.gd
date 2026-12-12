@@ -1,6 +1,6 @@
 extends Control
-## DEV CONSOLE. Unlocked by the Konami code on the pause menu (up up down down left right left right B A,
-## or the same on a d-pad), then F2 / the DEV CONSOLE button. Every action affects the real run.
+## DEV CONSOLE. Unlock on the pause menu with up up down down left right left right (arrows, WASD or d-pad),
+## or on mobile by tapping the "SIGNAL PAUSED" title 7 times quickly. Then F2 / the DEV CONSOLE button. Every action affects the real run.
 ##
 ## Add a button: put a line in _build_tabs() -> _btn(tab, "Label", callable, "tooltip").
 ## Add a toggle: _toggle(tab, "Label", getter, setter).
@@ -50,7 +50,7 @@ func _ready() -> void:
 	var title := _label("  DEV CONSOLE", 22, AMBER)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
-	head.add_child(_label("SIMULATION PAUSED   F2 / ESC TO CLOSE", 12, MUTED))
+	head.add_child(_label("SIMULATION PAUSED   F2 / ESC / BACK TO CLOSE", 12, MUTED))
 	_stats = _label("", 14, Color(0.95, 0.9, 0.82))
 	_stats.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_stats.custom_minimum_size.x = 860
