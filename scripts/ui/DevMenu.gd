@@ -282,7 +282,7 @@ func _build_tabs(stack: Control) -> void:
 	_btn(jr, "TEST NOTIFICATION", Journal.debug_slip)
 	_btn(jr, "WRITE: METEORITES", Journal.trigger.bind("hazard:Meteorites", true))
 	_btn(jr, "WRITE: POWER OUTAGE", Journal.trigger.bind("hazard:Power Outage", true))
-	_btn(jr, "OPEN ENCYCLOPEDIA", func() -> void:
+	_btn(jr, "OPEN JOURNAL", func() -> void:
 		var b := get_tree().get_first_node_in_group("journal_bench")
 		if b != null:
 			PauseMenu.resume()

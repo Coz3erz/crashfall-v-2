@@ -252,7 +252,7 @@ func _run() -> void:
 	if _cancelled:
 		return
 	_objective("")
-	await _say("That's everything you need to get through a day. Everything else goes in your field journal, the Encyclopedia. It's lying on the bench inside the base. Walk up to it and press {interact} to read it.", true)
+	await _say("That's everything you need to get through a day. Everything else goes in your journal. It's on the workbench inside the base: walk up and press {interact}. Every control, every machine, every disaster you survive gets written in there in your own words, with hints for tricks I won't spell out here. Read it. It's how you get good at this.", true)
 	if _cancelled:
 		return
 	await _say("One last thing. Storms and flares are only the start. Worse disasters show up later in the week. When something new hits you, it gets written into the journal, so go to the bench and read it.", true)
@@ -361,7 +361,7 @@ func _chapter_repair() -> void:
 	if _cancelled:
 		return
 	_objective("")
-	await _say("Good as new. Tip: a machine plugged straight into a panel resists random failures and solar flares. More on that in the Encyclopedia.")
+	await _say("Good as new. Tip: a machine plugged straight into a panel resists random failures and solar flares. Your journal has more on that.")
 
 func _chapter_storm() -> void:
 	if _cancelled:

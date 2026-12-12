@@ -21,7 +21,7 @@ extends Node
 signal changed
 
 const PATH := "user://journal.cfg"
-const VERSION := 1
+const VERSION := 2
 
 var _pages: Dictionary = {}    # id -> {"sol": int, "read": bool, "seen": int, "notes": [[note_index, sol], ...]}
 var _order: Array = []         # ids in the order they were written
@@ -38,6 +38,7 @@ func _ready() -> void:
 	trigger("start", true)
 	EventBus.hazard_started.connect(_on_hazard)
 	EventBus.module_built.connect(_on_built)
+	EventBus.module_broken.connect(func(_n: String) -> void: trigger("event:first_break"))
 
 func _on_hazard(hazard_name: String) -> void:
 	trigger("hazard:" + hazard_name)
@@ -258,6 +259,7 @@ class Slip extends Control:
 
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST   # crisp pixel icon
 		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		_font = GameFont.get_font()
 		GameAudio.sfx("journal_note", -5.0, 0.0, 0.0)
@@ -281,7 +283,7 @@ class Slip extends Control:
 		return out
 
 	func _draw() -> void:
-		var head := "ENCYCLOPEDIA UPDATED"
+		var head := "JOURNAL UPDATED"
 		var foot := "Read it at the bench in the base"
 		var lines := _lines()
 		var tw := _font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x

@@ -128,7 +128,7 @@ func _build_items() -> void:
 		_items.append({"label": "Continue", "act": "continue", "note": "Day %d" % _snap.day})
 	_items.append({"label": "New Game", "act": "new"})
 	_items.append({"label": "How to Play", "act": "how"})
-	_items.append({"label": "Encyclopedia", "act": "book"})
+	_items.append({"label": "Journal", "act": "book"})
 	_items.append({"label": "Options", "act": "options"})
 	if not OS.has_feature("web"):
 		_items.append({"label": "Quit", "act": "quit"})
