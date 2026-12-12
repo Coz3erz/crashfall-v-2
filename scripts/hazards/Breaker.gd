@@ -193,7 +193,8 @@ class Minigame extends CanvasLayer:
 			get_viewport().set_input_as_handled()
 			close(false)
 			return
-		if not event.is_action_pressed("interact") or event.is_echo():
+		var space: bool = event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_SPACE or event.physical_keycode == KEY_SPACE)
+		if not space and (not event.is_action_pressed("interact") or event.is_echo()):
 			return
 		get_viewport().set_input_as_handled()
 		if k >= bands[idx] - GRACE and k <= bands[idx] + BAND + GRACE:
@@ -227,7 +228,7 @@ class Minigame extends CanvasLayer:
 		_r(x0 + S * 2, y0 + S * 2, w - S * 4, S * 7, Color("1b1d2b"))
 		_ui.draw_string(f, Vector2(x0 + S * 4, y0 + S * 7.5), "BREAKER RESET", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, amber)
 		var key := InputSupport.label("interact")
-		var tip := "Press %s in the green" % key
+		var tip := "Press %s or SPACE in the green" % key
 		var tw := f.get_string_size(tip, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 		_ui.draw_string(f, Vector2(x0 + w - S * 4 - tw, y0 + S * 7), tip, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.75, 0.8, 0.9))
 		# three switch columns

@@ -16,14 +16,16 @@ const FALL := 1.45              ## seconds from telegraph to impact
 const FIRE_SECONDS := 4.0       ## how long a crater burns
 const SCORCH_SECONDS := 9.0     ## crater stays visible this long after impact (fades at the end)
 const RADIUS := 160.0           ## impact damage radius (the outer ring shows exactly this)
-const FIRE_RADIUS := 90.0       ## stepping this close to a burning crater ignites you
+const FIRE_RADIUS := RADIUS * 0.6      ## stepping this close to a burning crater ignites you
 const ROCKS := 16
 const GAP := 1.05               ## seconds between rocks (shower lasts ~17 s)
 const SPREAD := 420.0           ## a new rock avoids landing this close to the last few
 const REACTOR_HIT_CHANCE := 0.04   ## a rock that lands on the reactor almost always glances off
 const FROM := Vector2(420.0, -1700.0)   ## far above the screen top, so the spawn is never visible
    ## where a rock starts relative to its target
-const TRAIL := 14
+const TRAIL := 18
+const ROCK_PX := RADIUS * 0.7       ## rock sprite size on impact (scaled to the danger ring)
+const CRATER := Vector2(RADIUS * 1.6, RADIUS * 0.92)   ## crater footprint matches the ring
 
 const RED := Color(1.0, 0.28, 0.2)
 const AMBER := Color(1.0, 0.78, 0.3)
@@ -32,6 +34,8 @@ const HOT := Color(1.0, 0.55, 0.2)
 var lead_in := 0.0              ## quiet seconds before the first rock (the alarm plays meanwhile)
 var standalone := false         ## dev single rock: frees itself when done
 var remaining := ROCKS
+var _break_cap := 2 + randi() % 2   ## a shower disables at most 2-3 machines; later hits just scorch
+var _broken := 0
 var _next := 0.0
 var _rocks: Array[Dictionary] = []     # falling: {pos, t, frame_off}
 var _spots: Array[Dictionary] = []     # landed: {pos, age, light, flames:[Vector2]}
@@ -150,6 +154,9 @@ func _impact(pos: Vector2, player: Node2D) -> void:
 				# the core got hit: the sky goes quiet, nothing else falls this shower
 				remaining = 0
 				_rocks.clear()
+			if _broken >= _break_cap and m.module_name != "Reactor":
+				continue
+			_broken += 1
 			BaseManager.break_module_with_fx(m, true)
 	if player != null and not player.is_outside and player.global_position.distance_to(pos) <= RADIUS:
 		Hazards.hit_player()
@@ -159,7 +166,7 @@ func _impact(pos: Vector2, player: Node2D) -> void:
 	Hazards.shake(26.0 * near)
 	var light := PointLight2D.new()
 	light.texture = Polish.soft_tex
-	light.texture_scale = 1.6
+	light.texture_scale = RADIUS / 40.0
 	light.color = Color(1.0, 0.5, 0.18)
 	light.energy = 2.2
 	light.global_position = pos + Vector2(0, -10)
@@ -167,14 +174,14 @@ func _impact(pos: Vector2, player: Node2D) -> void:
 	var flames: Array[Vector2] = []
 	for k in 5:
 		var a := TAU * k / 5.0 + randf() * 0.6
-		flames.append((Vector2(cos(a) * randf_range(10, 34), sin(a) * randf_range(4, 14))).snapped(Vector2(PX, PX)))
+		flames.append((Vector2(cos(a) * randf_range(0.2, 0.55) * RADIUS, sin(a) * randf_range(0.08, 0.25) * RADIUS)).snapped(Vector2(PX, PX)))
 	flames.append(Vector2.ZERO)
 	flames.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.y < b.y)
 	var fires: Array = []
-	for off in flames.slice(0, 4):
+	for off in flames:
 		var sf := ShaderFire.new()
 		var big: bool = off == Vector2.ZERO
-		sf.size = Vector2(56, 80) if big else Vector2(40, 56)
+		sf.size = Vector2(RADIUS * 0.6, RADIUS * 0.85) if big else Vector2(RADIUS * 0.38, RADIUS * 0.55)
 		sf.position = pos + off
 		sf.z_as_relative = false
 		sf.z_index = 255
@@ -301,13 +308,13 @@ func _draw() -> void:
 		var p := _rock_pos(r)
 		var dir := (FROM * -2.0 * k).normalized() if k > 0.01 else -FROM.normalized()
 		for j in TRAIL:
-			var q := p - dir * (j * 9.0 + 14.0)
+			var q := p - dir * (j * ROCK_PX * 0.14 + ROCK_PX * 0.3)
 			var tk := 1.0 - float(j) / TRAIL
 			var c := Color(1.8, 1.25, 0.5, tk) if j < 4 else Color(1.4, 0.55, 0.22, tk * 0.8)
-			PixelKit.px(self, q + Vector2(sin(j * 1.7 + _t * 30.0) * 3.0, 0), c, PX * (3.0 if j < 3 else (2.0 if j < 8 else 1.0)))
+			PixelKit.px(self, q + Vector2(sin(j * 1.7 + _t * 30.0) * 5.0, 0), c, PX * (6.0 if j < 3 else (4.0 if j < 8 else 2.0)))
 		if mtex != null:
 			var f := (int(_t * 10.0) + int(r.frame_off)) % 4
-			var sz := 16.0 * PX * (0.75 + 0.25 * k)
+			var sz := snappedf(ROCK_PX * (0.75 + 0.25 * k), PX)
 			var rect := Rect2((p - Vector2(sz, sz) * 0.5).snapped(Vector2(PX, PX)), Vector2(sz, sz))
 			draw_texture_rect_region(mtex, rect, Rect2(f * 16, 0, 16, 16))
 			if mglow != null:
@@ -340,7 +347,7 @@ class Ground extends Node2D:
 			if crater == null:
 				break
 			var fade := clampf((SCORCH_SECONDS - s.age) / 1.5, 0.0, 1.0)
-			var r := Rect2((s.pos - Vector2(56, 32)).snapped(Vector2(PX, PX)), Vector2(112, 64))
+			var r := Rect2((s.pos - CRATER * 0.5).snapped(Vector2(PX, PX)), CRATER.snapped(Vector2(PX, PX)))
 			draw_texture_rect(crater, r, false, Color(1, 1, 1, fade))
 			if crater_glow != null:
 				var heat := clampf(1.0 - s.age / (FIRE_SECONDS + 2.0), 0.0, 1.0)
@@ -355,7 +362,7 @@ class Ground extends Node2D:
 			PixelKit.ring(self, p, RADIUS - PX, Color(0.35, 0.05, 0.05, 0.6))
 			PixelKit.ring(self, p, maxf(PX * 2.0, RADIUS * (1.0 - k)), Color(AMBER.r * 1.3, AMBER.g * 1.3, AMBER.b * 1.3, 0.9))
 			# shadow of the incoming rock grows as it gets closer
-			PixelKit.disc(self, p + Vector2(0, 6), 8.0 + 18.0 * k, Color(0, 0, 0, 0.25 + 0.35 * k))
+			PixelKit.disc(self, p + Vector2(0, 8), RADIUS * (0.08 + 0.3 * k), Color(0, 0, 0, 0.25 + 0.35 * k))
 			PixelKit.px(self, p, Color(1.5, 0.6, 0.3, blink), PX * 2.0)
 
 ## Attached to the astronaut while burning (shader flames that fade in/out) or dazed after a hit (orbiting sparks).
@@ -372,8 +379,9 @@ class PlayerFx extends Node2D:
 		if burning and not _burning:
 			for k in 3:
 				var sf := ShaderFire.new()
-				sf.size = Vector2(40, 64) if k == 1 else Vector2(32, 48)
-				sf.position = Vector2((k - 1) * 14.0, 26.0 - (k % 2) * 12.0)
+				sf.candle = true
+				sf.size = Vector2(36, 60) if k == 1 else Vector2(26, 40)
+				sf.position = Vector2((k - 1) * 13.0, 14.0 - (k % 2) * 16.0)
 				add_child(sf)
 				sf.fade_in(0.25)
 				_fires.append(sf)

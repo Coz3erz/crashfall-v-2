@@ -10,6 +10,13 @@ shader_type canvas_item;
 uniform float intensity = 1.0;
 uniform float seed = 0.0;
 uniform float px = 0.0625;   // UV size of one art pixel (snap)
+uniform bool candle = false;
+// candle: teardrop radius (uv units) at height y - round bulb at the bottom, tapering lick on top
+float candle_r(float y){
+	float c = 0.24;
+	if (y < c) { float k = (y - c) / c; return 0.3 * sqrt(max(0.0, 1.0 - k * k)); }
+	return 0.3 * pow(max(0.0, 1.0 - (y - c) / (1.0 - c)), 1.25);
+}
 float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n(vec2 p){ vec2 i = floor(p); vec2 f = fract(p); f = f*f*(3.0-2.0*f);
 	return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
@@ -21,6 +28,10 @@ void fragment(){
 	float x = (uv.x - 0.5) * 2.0;
 	x += (fbm(vec2(y * 3.0 - t * 0.6, seed)) - 0.5) * 0.6 * y;   // sway, more at the tip
 	float body = 1.0 - smoothstep(0.0, 1.0, abs(x) / max(0.05, (1.0 - y) * 0.95));
+	if (candle) {
+		float r = candle_r(y);
+		body = 1.0 - smoothstep(r * 0.45, r, abs(x) * 0.5);
+	}
 	float noise = fbm(vec2(uv.x * 4.0, y * 3.0 - t * 2.2));
 	float f = body * (noise * 1.25 + 0.25) - y * (1.15 - 0.35 * intensity);
 	f *= intensity;
@@ -37,6 +48,13 @@ render_mode blend_add;
 uniform float intensity = 1.0;
 uniform float seed = 0.0;
 uniform int octaves = 5;
+uniform bool candle = false;
+// candle: teardrop radius (uv units) at height y - round bulb at the bottom, tapering lick on top
+float candle_r(float y){
+	float c = 0.24;
+	if (y < c) { float k = (y - c) / c; return 0.3 * sqrt(max(0.0, 1.0 - k * k)); }
+	return 0.3 * pow(max(0.0, 1.0 - (y - c) / (1.0 - c)), 1.25);
+}
 float hash21(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float noise(vec2 p){ vec2 i = floor(p); vec2 f = fract(p); vec2 u = f*f*(3.0-2.0*f);
 	return mix(mix(hash21(i), hash21(i+vec2(1,0)), u.x), mix(hash21(i+vec2(0,1)), hash21(i+vec2(1,1)), u.x), u.y); }
@@ -52,6 +70,11 @@ void fragment(){
 	float width = mix(0.95, 0.12, pow(y, 0.8));
 	float shape = 1.0 - smoothstep(width * 0.55, width, abs(x));
 	float base = smoothstep(0.0, 0.08, y);
+	if (candle) {   // no flat floor cut: a rounded bulb like a candle flame, hot at its heart
+		float r = candle_r(y);
+		shape = 1.0 - smoothstep(r * 0.4, r, abs(x) * 0.5);
+		base = 1.0;
+	}
 	float f = shape * base * (n * 1.5 - y * (1.25 - 0.4 * intensity));
 	f *= intensity;
 	f = clamp(f, 0.0, 1.0);
@@ -71,6 +94,8 @@ static var _real: Shader
 var _is_real := false
 
 @export var size := Vector2(48, 64)
+## Candle shape (rounded bottom) for flames on characters / objects that aren't the floor.
+@export var candle := false
 var intensity := 0.0:
 	set(v):
 		intensity = v
@@ -98,6 +123,7 @@ func _ready() -> void:
 	_mat.set_shader_parameter("seed", randf() * 10.0)
 	_mat.set_shader_parameter("px", 4.0 / maxf(size.x, 4.0))
 	_mat.set_shader_parameter("intensity", intensity)
+	_mat.set_shader_parameter("candle", candle)
 	material = _mat
 	if not _is_real:
 		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -105,7 +131,9 @@ func _ready() -> void:
 func _draw() -> void:
 	# real fire gets a taller, wider canvas so the licks and glow have room
 	var sz := size * (Vector2(1.5, 1.35) if _is_real else Vector2.ONE)
-	draw_rect(Rect2(-sz.x * 0.5, -sz.y, sz.x, sz.y), Color.WHITE)
+	# candles hang a little below the origin so the round bulb is never clipped by the canvas edge
+	var drop := sz.y * 0.12 if candle else 0.0
+	draw_rect(Rect2(-sz.x * 0.5, -sz.y + drop, sz.x, sz.y), Color.WHITE)
 
 func fade_in(dur := 0.35, to := 1.0) -> void:
 	_tween_to(to, dur)

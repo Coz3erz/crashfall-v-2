@@ -50,4 +50,3 @@ See the SI section in [README.md](README.md) for details.
 - **itch.io** — web build hosting
 - **GitHub** — source code hosting
 
-- Patrick Hand font by Patrick Wagesreiter (SIL Open Font License) - journal handwriting

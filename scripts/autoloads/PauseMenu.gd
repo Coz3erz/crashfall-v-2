@@ -48,7 +48,7 @@ func _animate_menu(show: bool, then: Callable = Callable()) -> void:
 		_menu_tw.chain().tween_callback(then)
 
 func _ready() -> void:
-	layer = 150
+	layer = 210   # above the Transition fade (200) so a door/scene fade never covers the pause menu
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	menu = Control.new()
 	menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

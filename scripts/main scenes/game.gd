@@ -830,35 +830,32 @@ func _on_outside_mars_exited(body: Node2D) -> void:
 	if body == player:
 		_ignore_mars_trigger = false
 
-## Door transitions: the astronaut keeps walking through the door while the camera holds still and the
-## screen fades; on the other side he walks in a few steps (camera pinned), then the camera catches up.
+## Door transitions: the astronaut walks to the CENTRE of the doorway and through it (held keys and
+## sideways momentum are ignored), darkening to a deep purple silhouette as the screen fades. On the
+## other side he steps out of the doorway, the colour coming back as the fade lifts. Camera follows normally.
 const DOOR_FADE := 0.75
-const DOOR_WALK_IN := 0.55
+const DOOR_WALK_IN := 0.6
+const DOOR_DARK := Color(0.28, 0.16, 0.4)
 
-func _door_exit_dir(fallback: Vector2) -> Vector2:
-	var v: Vector2 = player.velocity if "velocity" in player else Vector2.ZERO
-	if v.length() > 20.0:
-		return v.normalized()
-	if "facing_vec" in player and player.facing_vec != Vector2.ZERO:
-		return player.facing_vec
-	return fallback
+func _player_sprite() -> CanvasItem:
+	return player.get_node_or_null("Sprite2D") as CanvasItem
 
-func _door_walk_out(fallback: Vector2) -> void:
-	player.scripted_dir = _door_exit_dir(fallback)
+func _tint_player(to: Color, dur: float) -> void:
+	var spr := _player_sprite()
+	if spr != null:
+		create_tween().tween_property(spr, "modulate", to, dur).set_trans(Tween.TRANS_SINE)
+
+func _door_walk(target: Vector2) -> void:
+	player.scripted_target = target
 	if player.has_method("set_input_locked"):
 		player.set_input_locked(true)
-	if player.has_method("freeze_camera"):
-		player.freeze_camera()
-
-func _door_walk_in(dir: Vector2) -> void:
-	player.scripted_dir = dir
-	if player.has_method("freeze_camera_at_self"):
-		player.freeze_camera_at_self()
 
 func _door_finish() -> void:
+	player.scripted_target = Vector2.INF
 	player.scripted_dir = Vector2.ZERO
-	if player.has_method("unfreeze_camera"):
-		player.unfreeze_camera()
+	var spr := _player_sprite()
+	if spr != null:
+		spr.modulate = Color.WHITE
 	if player.has_method("set_input_locked"):
 		player.set_input_locked(false)
 	is_teleporting = false
@@ -866,7 +863,9 @@ func _door_finish() -> void:
 func _transition_player_to_mars() -> void:
 	is_teleporting = true
 	_ignore_mars_trigger = true
-	_door_walk_out(Vector2.DOWN)
+	var door: Rect2 = _get_area_global_rect(outside_trigger)
+	_door_walk(Vector2(door.get_center().x, door.end.y + 90.0))   # straight down through the exit
+	_tint_player(DOOR_DARK, DOOR_FADE)
 
 	var trans = get_node_or_null("/root/Transition")
 	if trans != null:
@@ -874,11 +873,13 @@ func _transition_player_to_mars() -> void:
 
 	var mars_rect: Rect2 = _get_area_global_rect(outside_mars_area)
 	var spawn_pos := Vector2(mars_rect.get_center().x, mars_rect.end.y + 48.0)
-	player.scripted_dir = Vector2.ZERO
 	player.global_position = spawn_pos
 	if player.has_method("set_outside_mode"):
 		player.set_outside_mode(true, mars_bounds_rect)
-	_door_walk_in(Vector2.DOWN)   # away from the outside door
+	if player.player_camera != null:
+		player.player_camera.reset_smoothing()
+	player.scripted_target = spawn_pos + Vector2(0.0, 70.0)        # step out of the doorway
+	_tint_player(Color.WHITE, DOOR_FADE)
 
 	wind_particles.active = true
 	if not wind_player.playing:
@@ -897,7 +898,9 @@ func _transition_player_to_mars() -> void:
 func _transition_player_inside() -> void:
 	is_teleporting = true
 	_ignore_outside_trigger = true
-	_door_walk_out(Vector2.UP)
+	var door: Rect2 = _get_area_global_rect(outside_mars_area)
+	_door_walk(Vector2(door.get_center().x, door.position.y - 90.0))   # straight up into the door
+	_tint_player(DOOR_DARK, DOOR_FADE)
 
 	var trans = get_node_or_null("/root/Transition")
 	if trans != null:
@@ -905,11 +908,13 @@ func _transition_player_inside() -> void:
 
 	var inside_rect: Rect2 = _get_area_global_rect(outside_trigger)
 	var spawn_pos := Vector2(inside_rect.get_center().x, inside_rect.position.y - 48.0)
-	player.scripted_dir = Vector2.ZERO
 	player.global_position = spawn_pos
 	if player.has_method("set_outside_mode"):
 		player.set_outside_mode(false, Rect2())
-	_door_walk_in(Vector2.UP)   # into the base, away from the exit
+	if player.player_camera != null:
+		player.player_camera.reset_smoothing()
+	player.scripted_target = spawn_pos + Vector2(0.0, -70.0)       # into the base
+	_tint_player(Color.WHITE, DOOR_FADE)
 
 	wind_particles.active = false
 	var w_tw := create_tween()

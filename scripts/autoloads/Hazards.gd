@@ -288,7 +288,7 @@ func _tick_outage(_delta: float) -> void:
 	label.visible = true
 	label.add_theme_color_override("font_color", Color(1.0, 0.45, 0.32))
 	label.modulate.a = 1.0 if fmod(_fx._t, 1.0) < 0.6 else 0.55
-	label.text = "POWER OUTAGE  |  " + ("The breaker pole is right of the exit door" if player != null and player.is_outside else "Go outside and reset the breaker")
+	label.text = "POWER OUTAGE\n" + ("The breaker pole is right of the exit door" if player != null and player.is_outside else "Go outside and reset the breaker")
 
 func resolve_outage() -> void:
 	if _state != S.OUTAGE:
