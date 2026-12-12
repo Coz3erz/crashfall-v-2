@@ -80,10 +80,32 @@ func _process(delta: float) -> void:
 			_install(cs)
 	if not _installed or get_tree().paused:
 		return
+	_update_depth()
 	_update_lighting(delta)
 	_update_particles()
 	_update_shop(delta)
 	_update_hud(delta)
+
+## Depth sort against the astronaut: every standing world object (machines, reactor, breaker pole,
+## workbench) draws behind the player when its base is above the player's feet, in front otherwise.
+## Objects can't overlap each other, so sorting only against the player is enough and keeps the
+## absolute z of overlays (meteors, prompts, build rings) untouched.
+func _update_depth() -> void:
+	var pl := _game.get_node_or_null("Player") as Node2D
+	if pl == null:
+		return
+	var feet := pl.global_position.y + 28.0
+	for m in get_tree().get_nodes_in_group("modules"):
+		if m is BaseModule and is_instance_valid(m):
+			var mm := m as BaseModule
+			mm.z_as_relative = false
+			mm.z_index = 1 if mm.get_footprint().end.y - 12.0 < feet else 3
+	for b in get_tree().get_nodes_in_group("breaker"):
+		(b as Node2D).z_as_relative = false
+		(b as Node2D).z_index = 1 if (b as Node2D).global_position.y + 40.0 < feet else 3
+	for b in get_tree().get_nodes_in_group("journal_bench"):
+		(b as Node2D).z_as_relative = false
+		(b as Node2D).z_index = 1 if (b as Node2D).global_position.y + 116.0 < feet else 3
 
 func _teardown() -> void:
 	# The root viewport outlives scenes. Reset before another scene draws.
