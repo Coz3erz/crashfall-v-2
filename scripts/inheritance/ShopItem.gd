@@ -22,7 +22,7 @@ class_name ShopItem
 @export_group("Presentation")
 ## Scene placed in build mode. Empty = carried item.
 @export_file("*.tscn") var scene_path: String = ""
-## "Why it matters" note on the item card and encyclopedia page.
+## Unused (kept so older .tres files still load).
 @export_multiline var fact: String = ""
 @export var sort_order: int = 0
 ## Small doodle beside the row. Same shape format as Diagram.draw.

@@ -80,10 +80,32 @@ func _process(delta: float) -> void:
 			_install(cs)
 	if not _installed or get_tree().paused:
 		return
+	_update_depth()
 	_update_lighting(delta)
 	_update_particles()
 	_update_shop(delta)
 	_update_hud(delta)
+
+## Depth sort against the astronaut: every standing world object (machines, reactor, breaker pole,
+## workbench) draws behind the player when its base is above the player's feet, in front otherwise.
+## Objects can't overlap each other, so sorting only against the player is enough and keeps the
+## absolute z of overlays (meteors, prompts, build rings) untouched.
+func _update_depth() -> void:
+	var pl := _game.get_node_or_null("Player") as Node2D
+	if pl == null:
+		return
+	var feet := pl.global_position.y + 28.0
+	for m in get_tree().get_nodes_in_group("modules"):
+		if m is BaseModule and is_instance_valid(m):
+			var mm := m as BaseModule
+			mm.z_as_relative = false
+			mm.z_index = 1 if mm.get_footprint().end.y - 12.0 < feet else 3
+	for b in get_tree().get_nodes_in_group("breaker"):
+		(b as Node2D).z_as_relative = false
+		(b as Node2D).z_index = 1 if (b as Node2D).global_position.y + 40.0 < feet else 3
+	for b in get_tree().get_nodes_in_group("journal_bench"):
+		(b as Node2D).z_as_relative = false
+		(b as Node2D).z_index = 1 if (b as Node2D).global_position.y + 116.0 < feet else 3
 
 func _teardown() -> void:
 	# The root viewport outlives scenes. Reset before another scene draws.
@@ -487,10 +509,12 @@ func _apply_quality() -> void:
 		_post_mat.set_shader_parameter("grain", 0.05 if bool(st.get("film_grain", false)) else 0.0)
 		_post_mat.set_shader_parameter("scan", 0.08 if bool(st.get("scanlines", false)) else 0.0)
 	if is_instance_valid(_hud_panel):
-		var sc := clampf(float(GameSettings.settings.get("hud_scale", 100)) / 100.0, 0.6, 1.6)
+		var sc := hud_scale()
 		_hud_panel.pivot_offset = Vector2.ZERO
 		_hud_panel.scale = Vector2(sc, sc)
-		_hud_panel.self_modulate.a = clampf(float(GameSettings.settings.get("hud_opacity", 100)) / 100.0, 0.2, 1.0)
+		# opacity is applied to the WHOLE panel in _update_hud (self_modulate only faded the background,
+		# which made the panel look half see-through behind solid text)
+		_hud_panel.self_modulate.a = 1.0
 
 # - theme -
 func _build_theme() -> Theme:
@@ -634,7 +658,7 @@ func _update_shop(_delta: float) -> void:
 func _label_pop(l: Label, base: Color) -> void:
 	if l.size.x < 500.0:
 		l.pivot_offset = l.size * 0.5
-		l.scale = Vector2(1.18, 1.18)
+		l.scale = Vector2(1.09, 1.09)   # halved: the day timer ticks every second
 		create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT).tween_property(l, "scale", Vector2.ONE, 0.25)
 	l.modulate = Color(1.5, 1.5, 1.3)
 	create_tween().tween_property(l, "modulate", base, 0.4)
@@ -759,7 +783,7 @@ func _setup_hud() -> void:
 	panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	panel.mouse_filter = Control.MOUSE_FILTER_PASS
-	panel.add_theme_stylebox_override("panel", pixel_frame(Color(0.05, 0.035, 0.035, 0.94), Color(0.55, 0.32, 0.22)))
+	panel.add_theme_stylebox_override("panel", pixel_frame(Color(0.106, 0.114, 0.169, 1.0), Color(0.047, 0.055, 0.094)))
 	root.add_child(panel)
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 6)
@@ -772,7 +796,7 @@ func _setup_hud() -> void:
 	_hud_lamp.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_hud_lamp.color = C_GREEN
 	head_row.add_child(_hud_lamp)
-	var head := _px_label("BASE STATUS", 16, Color(0.95, 0.72, 0.5))
+	var head := _px_label("BASE STATUS", 16, Color(0.55, 0.85, 1.0))
 	head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head_row.add_child(head)
 	var tog := Button.new()
@@ -781,9 +805,9 @@ func _setup_hud() -> void:
 	tog.custom_minimum_size = Vector2(24, 22)
 	tog.add_theme_font_override("font", mono)
 	tog.add_theme_font_size_override("font_size", 16)
-	tog.add_theme_color_override("font_color", Color(0.95, 0.72, 0.5))
+	tog.add_theme_color_override("font_color", Color(0.55, 0.85, 1.0))
 	for st in ["normal", "hover", "pressed", "focus"]:
-		var bs := pixel_frame(Color(0.25, 0.13, 0.09) if st == "hover" else Color(0.12, 0.07, 0.06), Color(0.55, 0.32, 0.22), 2)
+		var bs := pixel_frame(Color(0.2, 0.24, 0.36) if st == "hover" else Color(0.07, 0.08, 0.13), Color(0.047, 0.055, 0.094), 2)
 		bs.content_margin_left = 4
 		bs.content_margin_right = 4
 		bs.content_margin_top = 0
@@ -795,13 +819,13 @@ func _setup_hud() -> void:
 	vb.add_child(body)
 	var rule := ColorRect.new()
 	rule.custom_minimum_size = Vector2(0, 2)
-	rule.color = Color(0.55, 0.32, 0.22, 0.6)
+	rule.color = Color(0.35, 0.55, 0.8, 0.45)
 	body.add_child(rule)
 	_add_bar(body, "AIR", "o2", Color(0.35, 0.8, 1.0))
 	_add_bar(body, "HEAT", "temp", Color(1.0, 0.55, 0.22))
 	_add_bar(body, "HEALTH", "hp", Color(0.95, 0.3, 0.32))
 	_add_bar(body, "CORE", "energy", Color(0.55, 1.0, 0.45))
-	_power_label = _px_label("", 12, Color(0.75, 0.6, 0.5))
+	_power_label = _px_label("", 12, Color(0.62, 0.72, 0.88))
 	body.add_child(_power_label)
 	tog.pressed.connect(func() -> void:
 		GameAudio.sfx("ui_move", -12.0)
@@ -831,6 +855,13 @@ func _setup_hud() -> void:
 	_hud_panel.modulate.a = 0.0
 
 var _hud_panel: PanelContainer
+var _hud_fade := 0.0
+
+static func hud_opacity() -> float:
+	return clampf(float(GameSettings.settings.get("hud_opacity", 100)) / 100.0, 0.2, 1.0)
+
+static func hud_scale() -> float:
+	return snappedf(clampf(float(GameSettings.settings.get("hud_scale", 100)) / 100.0, 0.6, 1.6), 0.05)
 var _hud_lamp: ColorRect
 var _power_label: Label
 
@@ -940,7 +971,8 @@ func _update_hud(delta: float) -> void:
 	if _hud == null or not is_instance_valid(_hud):
 		return
 	var live = GameManager.current_phase == GameManager.Phase.SURVIVE or (is_instance_valid(_game) and _game.get_meta("show_hud", false))
-	_hud_panel.modulate.a = move_toward(_hud_panel.modulate.a, 1.0 if live else 0.0, delta * 4.0)
+	_hud_fade = move_toward(_hud_fade, 1.0 if live else 0.0, delta * 4.0)
+	_hud_panel.modulate.a = _hud_fade * hud_opacity()
 	if not live:
 		return
 	var vals := {

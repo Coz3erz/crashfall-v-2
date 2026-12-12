@@ -284,12 +284,7 @@ func _draw_card(r: Rect2) -> void:
 		y += dh + 14.0
 	var bfs := clampi(int(r.size.x * 0.046), 11, 17)
 	var remain := bottom - y
-	var fact_h := remain * 0.42 if it.fact != "" else 0.0
-	y += Diagram.text_box(self, font, it.describe(), Rect2(x, y, w, remain - fact_h - 10.0), INK, bfs, 10) + 14.0
-	if it.fact != "":
-		var ffs := maxi(bfs - 2, 10)
-		draw_string(font, Vector2(x, y + ffs), "WHY IT MATTERS", HORIZONTAL_ALIGNMENT_LEFT, -1, ffs, STAMP)
-		Diagram.text_box(self, font, it.fact, Rect2(x, y + ffs + 8.0, w, bottom - y - ffs - 8.0), INK_SOFT, ffs, 9)
+	Diagram.text_box(self, font, it.describe(), Rect2(x, y, w, remain - 10.0), INK, bfs, 10)
 	draw_set_transform(Vector2.ZERO)
 
 # ------------------------------------------------------------------ input

@@ -11,7 +11,6 @@ cost = 150.0
 max_limit = 5
 effect_type = "heal"
 effect_value = 45.0
-fact = "The nearest hospital is millions of kilometers away, so every astronaut is trained in first aid."
 sort_order = 60
 icon = [{
 "pos": [0.15, 0.25],

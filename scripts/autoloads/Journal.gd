@@ -125,8 +125,6 @@ func _base_text(id: String) -> String:
 		if it == null:
 			return ""
 		var t := it.describe() + "\n\n" + it.stat_line()
-		if it.fact != "":
-			t += "\n\nWHY IT MATTERS\n" + it.fact
 		return t
 	return str(_entry(id).get("text", ""))
 

@@ -10,7 +10,6 @@ description = "Keeps the base warm. Uses {value} kW. Without it your warmth drai
 cost = 700.0
 effect_value = 20.0
 scene_path = "res://scenes/modules/thermal.tscn"
-fact = "Nights on Mars drop to around minus 60 C, colder than most of Antarctica, and the thin air barely holds heat."
 sort_order = 30
 icon = [{
 "amp": 0.08,

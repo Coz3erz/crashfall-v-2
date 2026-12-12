@@ -10,7 +10,6 @@ description = "Keeps the air breathable. Uses {value} kW. If it stops running, y
 cost = 900.0
 effect_value = 20.0
 scene_path = "res://scenes/modules/life_support.tscn"
-fact = "Mars air is 95% carbon dioxide. NASA's MOXIE experiment on the Perseverance rover split it with electricity and made real oxygen."
 sort_order = 20
 icon = [{
 "pos": [0.5, 0.5],

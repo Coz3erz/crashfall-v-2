@@ -14,8 +14,8 @@ signal closed
 
 const PAPER := Color(0.93, 0.88, 0.78)
 const PAPER_EDGE := Color(0.72, 0.64, 0.5)
-const INK := Color(0.22, 0.16, 0.12)
-const INK_SOFT := Color(0.45, 0.38, 0.32)
+const INK := Color(0.12, 0.1, 0.14)   ## near-black ink: high contrast on paper
+const INK_SOFT := Color(0.36, 0.32, 0.3)
 const LEATHER := Color(0.27, 0.25, 0.2)   ## olive canvas cover
 const GOLD := Color(0.86, 0.68, 0.36)
 const FLIP_TIME := 0.7
@@ -26,7 +26,7 @@ const CURL := 0.55          ## how far the free edge lags the spine (paper). Cov
 const CAM_DIST := 4.0       ## camera distance in page widths; lower = stronger perspective
 const OVERSAMPLE := 1.5
 const WRITE_CPS := 85.0     ## pencil speed for freshly written notes (characters per second)
-const PENCIL := Color(0.24, 0.26, 0.36)
+const PENCIL := Color(0.14, 0.2, 0.42)   ## fresh writing: blue biro
 
 static var _rustle_wav: AudioStreamWAV
 
@@ -60,10 +60,11 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	_font = GameFont.get_font()
-	_title_font = load("res://resources/fonts/Cynatar.otf")
-	if _title_font == null:
-		_title_font = _font
+	# Handwriting (Patrick Hand, OFL) reads like a real notebook and stays legible at small sizes.
+	_font = load("res://resources/fonts/PatrickHand-Regular.ttf") as Font
+	if _font == null:
+		_font = GameFont.get_font()
+	_title_font = _font
 	for i in 2:
 		var vp := SubViewport.new()
 		vp.transparent_bg = true
@@ -93,8 +94,8 @@ func close() -> void:
 
 # ------------------------------------------------------------------ pagination
 func _metrics(ps: Vector2) -> Dictionary:
-	var bfs := int(ps.x * 0.04)
-	return {"pad": ps.x * 0.11, "hfs": int(ps.x * 0.062), "bfs": bfs, "lh": _font.get_height(bfs) * 1.2,
+	var bfs := int(ps.x * 0.052)
+	return {"pad": ps.x * 0.1, "hfs": int(ps.x * 0.075), "bfs": bfs, "lh": _font.get_height(bfs) * 1.12,
 		"diag_h": ps.y * 0.3, "bottom": ps.y - ps.x * 0.11 * 0.95}
 
 ## Returns [lines, offsets]: each wrapped line and the character index it starts at in `text`.
@@ -523,7 +524,7 @@ func _draw_contents(ci: CanvasItem, page: Dictionary, ps: Vector2, m: Dictionary
 			ci.draw_string(_font, Vector2(pad - bfs * 0.9, y), "*", HORIZONTAL_ALIGNMENT_LEFT, -1, bfs, Color(0.7, 0.18, 0.1, mod.a))
 		var nw := _font.get_string_size(num, HORIZONTAL_ALIGNMENT_LEFT, -1, bfs).x
 		var tw := _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, bfs).x
-		ci.draw_string(_font, Vector2(pad, y), title, HORIZONTAL_ALIGNMENT_LEFT, -1, bfs, INK * mod)
+		ci.draw_string(_font, Vector2(pad, y), title, HORIZONTAL_ALIGNMENT_LEFT, -1, _fit_line(title, ps.x - pad * 2.0 - nw - 12.0, bfs), INK * mod)
 		ci.draw_string(_font, Vector2(ps.x - pad - nw, y), num, HORIZONTAL_ALIGNMENT_LEFT, -1, bfs, INK_SOFT * mod)
 		var dx := pad + tw + 8.0
 		while dx < ps.x - pad - nw - 8.0:
@@ -536,10 +537,14 @@ func _draw_contents(ci: CanvasItem, page: Dictionary, ps: Vector2, m: Dictionary
 func _draw_entry(ci: CanvasItem, page: Dictionary, ps: Vector2, m: Dictionary, mod: Color) -> void:
 	var pad: float = m.pad
 	if page.cont:
-		ci.draw_string(_font, Vector2(pad, pad + m.bfs), "%s, continued" % page.title, HORIZONTAL_ALIGNMENT_LEFT, ps.x - pad * 2.0, m.bfs, INK_SOFT * mod)
+		var ct := "%s (cont.)" % page.title
+		var cfs := _fit_line(ct, ps.x - pad * 2.0, m.bfs)
+		ci.draw_string(_font, Vector2(pad, pad + m.bfs), ct, HORIZONTAL_ALIGNMENT_LEFT, -1, cfs, INK_SOFT * mod)
 	else:
-		ci.draw_string(_font, Vector2(pad, pad + m.hfs), page.title, HORIZONTAL_ALIGNMENT_LEFT, ps.x - pad * 2.0, m.hfs, INK * mod)
-		var tw := minf(_font.get_string_size(page.title, HORIZONTAL_ALIGNMENT_LEFT, -1, m.hfs).x, ps.x - pad * 2.0)
+		# shrink long titles to fit (date stamp sits top-right above the title line)
+		var hfs := _fit_line(page.title, ps.x - pad * 2.0, m.hfs)
+		ci.draw_string(_font, Vector2(pad, pad + m.hfs), page.title, HORIZONTAL_ALIGNMENT_LEFT, -1, hfs, INK * mod)
+		var tw := _font.get_string_size(page.title, HORIZONTAL_ALIGNMENT_LEFT, -1, hfs).x
 		_stroke(ci, Vector2(pad, pad + m.hfs * 1.35), tw, Color(INK, 0.6 * mod.a), page.title.length())
 	if not page.diagram.is_empty():
 		var box := Rect2(Vector2(pad, pad + m.hfs * 2.1), Vector2(ps.x - pad * 2.0, m.diag_h))
@@ -576,6 +581,13 @@ func _draw_entry(ci: CanvasItem, page: Dictionary, ps: Vector2, m: Dictionary, m
 				ci.draw_line(Vector2(tx, y + 2.0), Vector2(tx + 9.0, y - m.bfs - 2.0), Color(0.86, 0.68, 0.36, mod.a), 3.0)
 				ci.draw_line(Vector2(tx, y + 2.0), Vector2(tx + 2.0, y - 2.0), Color(PENCIL, mod.a), 2.0)
 		y += m.lh
+
+## Largest font size <= max_fs at which `text` fits on one line of width w.
+func _fit_line(text: String, w: float, max_fs: int) -> int:
+	var fs := max_fs
+	while fs > 10 and _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > w:
+		fs -= 1
+	return fs
 
 func _draw_diagram(ci: CanvasItem, shapes: Array, box: Rect2, mod: Color) -> void:
 	var expanded: Array = []

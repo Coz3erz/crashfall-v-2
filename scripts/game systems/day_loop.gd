@@ -44,7 +44,36 @@ var panel: PanelContainer
 var day_lbl: Label
 ## True while a non-interactive sequence plays (day intro, reveal, death). PauseMenu refuses to open.
 var cutscene := false
+var _entered := false   ## timer panel finished its entrance tween; HUD scale/opacity apply from then on
 var dev_lbl: Label
+var save_icon: SaveIcon
+
+## Tiny pixel floppy disk next to the day counter: pops in, spins its shutter, fades out on every save.
+class SaveIcon extends Control:
+	var t := 99.0
+	func _init() -> void:
+		custom_minimum_size = Vector2(20, 20)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	func play() -> void:
+		t = 0.0
+	func _process(d: float) -> void:
+		if t < 2.0:
+			t += d
+			queue_redraw()
+	func _draw() -> void:
+		if t >= 2.0:
+			return
+		var a := clampf(t / 0.15, 0.0, 1.0) * clampf((2.0 - t) / 0.5, 0.0, 1.0)
+		var s := 2.0
+		var bob := -s if fmod(t, 0.4) < 0.2 and t < 1.2 else 0.0
+		var o := Vector2(2, 2 + bob)
+		var body := Color(0.45, 0.85, 1.0, a)
+		draw_rect(Rect2(o, Vector2(8, 8) * s), Color(0.047, 0.055, 0.094, a))
+		draw_rect(Rect2(o + Vector2(1, 1) * s, Vector2(6, 6) * s), body)
+		var sh := int(t * 8.0) % 2   # shutter slides while writing
+		draw_rect(Rect2(o + Vector2(2 + sh, 1) * s, Vector2(3, 2) * s), Color(0.85, 0.92, 1.0, a))
+		draw_rect(Rect2(o + Vector2(2, 5) * s, Vector2(4, 2) * s), Color(0.106, 0.114, 0.169, a))
 var time_lbl: Label
 var bar: ProgressBar
 var kit_lbl: Label
@@ -148,6 +177,10 @@ func _build_panel() -> void:
 	dev_lbl.text = "DEV CONSOLE ENABLED"
 	dev_lbl.visible = PauseMenu.dev_unlocked
 	day_row.add_child(dev_lbl)
+	save_icon = SaveIcon.new()
+	day_row.add_child(save_icon)
+	if not SaveManager.saved_toast.is_connected(save_icon.play):
+		SaveManager.saved_toast.connect(save_icon.play)
 	day_row.add_child(day_lbl)
 	vb.add_child(day_row)
 	time_lbl = _lbl(32, Color(1.0, 0.95, 0.84))
@@ -324,10 +357,18 @@ func start_timer() -> void:
 	panel.pivot_offset = Vector2(panel.size.x, 0.0)
 	panel.scale = Vector2(0.7, 0.7)
 	var tw := create_tween().set_parallel(true)
-	tw.tween_property(panel, "scale", Vector2.ONE, 0.5).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_property(panel, "modulate", Color.WHITE, 0.5)
+	var sc: float = Polish.hud_scale()
+	tw.tween_property(panel, "scale", Vector2(sc, sc), 0.5).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(panel, "modulate", Color(1, 1, 1, Polish.hud_opacity()), 0.5)
+	tw.chain().tween_callback(func() -> void: _entered = true)
 
 func _process(delta: float) -> void:
+	if panel != null and panel.visible and not (is_instance_valid(_intro_card)):
+		var sc: float = Polish.hud_scale()
+		if _entered:
+			panel.pivot_offset = Vector2(panel.size.x, 0.0)
+			panel.scale = Vector2(sc, sc)
+			panel.modulate.a = Polish.hud_opacity()
 	if dev_lbl != null:
 		dev_lbl.visible = PauseMenu.dev_unlocked
 	if _leaving:
