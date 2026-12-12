@@ -127,6 +127,26 @@ func _finish(hazard_name: String) -> void:
 	_next_at = maxf(20.0, BaseManager.hazard_interval * randf_range(0.8, 1.2))
 	EventBus.hazard_ended.emit(hazard_name)
 
+func _restore_grid() -> void:
+	BaseManager.outage = false
+	for m in BaseManager.active_modules:
+		if is_instance_valid(m) and m.module_name == "Reactor":
+			m.repair_module()
+	BaseManager.calculate_power()
+
+## Debug launches replace the current event without rolling or consuming a daily slot.
+func debug_hazard(kind: String) -> void:
+	if not OS.is_debug_build() or GameManager.current_phase != GameManager.Phase.SURVIVE:
+		return
+	if BaseManager.outage:
+		_restore_grid()
+	clear()
+	match kind:
+		"Solar Flare": _start_flare()
+		"Dust Storm": _start_storm()
+		"Meteorites": _start_meteors()
+		"Power Outage": _start_outage()
+
 func _start_outage() -> void:
 	_state = S.OUTAGE
 	_reset_time = 0.0
@@ -160,11 +180,7 @@ func _tick_outage(delta: float) -> void:
 		return
 	if _reset_time >= 3.0:
 		_reset_time = 0.0
-		BaseManager.outage = false
-		for m in BaseManager.active_modules:
-			if is_instance_valid(m) and m.module_name == "Reactor":
-				m.repair_module()
-		BaseManager.calculate_power()
+		_restore_grid()
 		label.hide()
 		_fx.toast("Reactor reset. Power grid reconnected.", CYAN)
 		_finish("Power Outage")

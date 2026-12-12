@@ -8,6 +8,8 @@ var opened := false
 var _quitting := false
 var _fullscreen_down := false
 var _quit_button: Button
+var _dev_button: Button
+var _dev_panel: PanelContainer
 var _book: Control
 var _menu_tw: Tween
 var _center: Control
@@ -68,9 +70,51 @@ func _ready() -> void:
 		button.mouse_entered.connect(button.grab_focus)
 		box.add_child(button)
 		_quit_button = button
+	if OS.is_debug_build():
+		_dev_button = Button.new()
+		_dev_button.text = "DEV TOOLS   [F2]"
+		_dev_button.custom_minimum_size.y = 46
+		_dev_button.add_theme_font_override("font", GameFont.get_font())
+		GlassUI.style_button(_dev_button, 18)
+		_dev_button.pressed.connect(_open_dev)
+		box.add_child(_dev_button)
 	menu.hide()
 
+func _can_debug() -> bool:
+	if not OS.is_debug_build() or Transition.transitioning or _quitting:
+		return false
+	var world := get_tree().current_scene
+	return world != null and world.scene_file_path == "res://scenes/main scenes/game.tscn" \
+		and world.checkpoint_phase() == "SURVIVE" and not world.player.input_locked
+
+func _open_dev() -> void:
+	if not _can_debug() or is_instance_valid(_dev_panel):
+		return
+	panel.hide()
+	_dev_panel = load("res://scripts/ui/DevMenu.gd").new()
+	_center.add_child(_dev_panel)
+
+func _close_dev() -> void:
+	_dev_panel.hide()
+	_dev_panel.queue_free()
+	_dev_panel = null
+	panel.show()
+	_dev_button.grab_focus()
+
 func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F2 and _can_debug():
+		if is_instance_valid(_dev_panel):
+			resume()
+		elif not is_instance_valid(options) and not is_instance_valid(_book):
+			if not opened:
+				pause_game()
+			_open_dev()
+		get_viewport().set_input_as_handled()
+		return
+	if is_instance_valid(_dev_panel) and (event.is_action_pressed("pause_game") or event.is_action_pressed("ui_cancel")):
+		_close_dev()
+		get_viewport().set_input_as_handled()
+		return
 	if opened and _menu_tw != null and _menu_tw.is_running() and event is InputEventKey:
 		get_viewport().set_input_as_handled()   # mid-transition: swallow keys
 		return
@@ -124,6 +168,8 @@ func pause_game() -> void:
 	if opened:
 		return
 	opened = true
+	if _dev_button != null:
+		_dev_button.visible = _can_debug()
 	SaveManager.flush_checkpoint()   # pausing is the most common "about to quit" moment
 	# Only a real run saves; the tutorial just leaves.
 	_quit_button.text = "SAVE & QUIT" if SaveManager.can_write() else "QUIT TO MENU"
@@ -134,6 +180,8 @@ func pause_game() -> void:
 	panel.get_child(0).get_child(1).grab_focus()
 
 func resume() -> void:
+	if is_instance_valid(_dev_panel):
+		_close_dev()
 	if is_instance_valid(_book):
 		_book.queue_free()
 	_book = null
