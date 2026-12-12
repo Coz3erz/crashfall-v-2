@@ -52,6 +52,8 @@ var is_active: bool = false
 var input_locked: bool = false
 ## Cutscene walking (door transitions): while input is locked, the astronaut keeps walking this way.
 var scripted_dir := Vector2.ZERO
+## If set (not INF), the cutscene walk heads for this world point instead (door centre), ignoring held keys/momentum.
+var scripted_target := Vector2.INF
 var _cam_frozen := false
 var is_outside: bool = false
 var current_wire: Node2D = null
@@ -283,6 +285,9 @@ func _physics_process(delta: float) -> void:
 	if not is_active:
 		return
 	if input_locked:
+		if scripted_target != Vector2.INF:
+			var to := scripted_target - global_position
+			scripted_dir = to.normalized() if to.length() > 6.0 else Vector2.ZERO
 		if scripted_dir != Vector2.ZERO:
 			var d := scripted_dir.normalized()
 			facing_dir = ("right" if d.x > 0.0 else "left") if absf(d.x) > absf(d.y) else ("down" if d.y > 0.0 else "up")
