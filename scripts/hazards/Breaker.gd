@@ -11,7 +11,8 @@ const PX := 4.0
 const REACH := 120.0
 const SWITCHES := 3
 const SWEEP := 1.0              ## seconds per switch
-const BAND := 0.24              ## green band width (0..1 of the gauge)
+const BAND := 0.30              ## green band width (0..1 of the gauge)
+const GRACE := 0.07             ## invisible extra hit margin on each side of the band
 
 var _t := 0.0
 var _near := false
@@ -147,7 +148,7 @@ class Minigame extends CanvasLayer:
 		bands.clear()
 		thrown.clear()
 		for i in SWITCHES:
-			bands.append(randf_range(0.38, 0.86 - BAND))
+			bands.append(randf_range(0.34, 0.9 - BAND))
 			thrown.append(false)
 
 	func close(success: bool) -> void:
@@ -195,7 +196,7 @@ class Minigame extends CanvasLayer:
 		if not event.is_action_pressed("interact") or event.is_echo():
 			return
 		get_viewport().set_input_as_handled()
-		if k >= bands[idx] and k <= bands[idx] + BAND:
+		if k >= bands[idx] - GRACE and k <= bands[idx] + BAND + GRACE:
 			thrown[idx] = true
 			GameAudio.sfx("breaker_flip", -4.0, 0.06, 0.0)
 			flash = 0.6
