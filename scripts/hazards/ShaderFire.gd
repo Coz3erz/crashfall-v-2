@@ -29,7 +29,46 @@ void fragment(){
 	COLOR = vec4(c, clamp(intensity * 1.6, 0.0, 1.0));
 }
 """
+## Normal / High: smooth fire built like the cutscene sun (domain-warped fbm, white-hot core ->
+## gold -> orange -> deep red edges, additive glow and rising licks). Low keeps the pixel shader above.
+const REAL_SHADER := """
+shader_type canvas_item;
+render_mode blend_add;
+uniform float intensity = 1.0;
+uniform float seed = 0.0;
+uniform int octaves = 5;
+float hash21(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float noise(vec2 p){ vec2 i = floor(p); vec2 f = fract(p); vec2 u = f*f*(3.0-2.0*f);
+	return mix(mix(hash21(i), hash21(i+vec2(1,0)), u.x), mix(hash21(i+vec2(0,1)), hash21(i+vec2(1,1)), u.x), u.y); }
+float fbm(vec2 p){ float v = 0.0; float a = 0.5; for (int i = 0; i < 6; i++){ if (i >= octaves) break; v += a*noise(p); p = p*2.03 + vec2(3.1, 7.3); a *= 0.5; } return v; }
+void fragment(){
+	vec2 uv = UV;
+	float y = 1.0 - uv.y;
+	float t = TIME + seed * 17.0;
+	// domain warp (the sun's surface trick) so licks curl instead of scrolling straight up
+	vec2 q = vec2(fbm(vec2(uv.x * 3.0, y * 2.0 - t * 1.3)), fbm(vec2(uv.x * 3.0 + 5.2, y * 2.0 - t * 1.1)));
+	float n = fbm(vec2(uv.x * 4.0, y * 3.0 - t * 2.6) + q * 1.6);
+	float x = (uv.x - 0.5) * 2.0 + (q.x - 0.5) * 0.5 * y;
+	float width = mix(0.95, 0.12, pow(y, 0.8));
+	float shape = 1.0 - smoothstep(width * 0.55, width, abs(x));
+	float base = smoothstep(0.0, 0.08, y);
+	float f = shape * base * (n * 1.5 - y * (1.25 - 0.4 * intensity));
+	f *= intensity;
+	f = clamp(f, 0.0, 1.0);
+	vec3 deep = vec3(0.55, 0.06, 0.02);
+	vec3 orange = vec3(1.0, 0.42, 0.08);
+	vec3 gold = vec3(1.0, 0.82, 0.38);
+	vec3 core = vec3(1.0, 0.98, 0.9);
+	vec3 c = mix(deep, orange, smoothstep(0.05, 0.3, f));
+	c = mix(c, gold, smoothstep(0.3, 0.55, f));
+	c = mix(c, core, smoothstep(0.6, 0.85, f));
+	float glow = shape * base * 0.18 * intensity * (1.0 - y);   // soft heat bloom around the flame
+	COLOR = vec4(c * (f * 1.6 + glow), 1.0);
+}
+"""
 static var _shader: Shader
+static var _real: Shader
+var _is_real := false
 
 @export var size := Vector2(48, 64)
 var intensity := 0.0:
@@ -41,19 +80,32 @@ var _mat: ShaderMaterial
 var _tw: Tween
 
 func _ready() -> void:
-	if _shader == null:
-		_shader = Shader.new()
-		_shader.code = SHADER
-	_mat = ShaderMaterial.new()
-	_mat.shader = _shader
+	_is_real = GameSettings.graphics_quality() != "Low"
+	if _is_real:
+		if _real == null:
+			_real = Shader.new()
+			_real.code = REAL_SHADER
+		_mat = ShaderMaterial.new()
+		_mat.shader = _real
+		_mat.set_shader_parameter("octaves", 6 if GameSettings.graphics_quality() == "High" else 4)
+		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	else:
+		if _shader == null:
+			_shader = Shader.new()
+			_shader.code = SHADER
+		_mat = ShaderMaterial.new()
+		_mat.shader = _shader
 	_mat.set_shader_parameter("seed", randf() * 10.0)
 	_mat.set_shader_parameter("px", 4.0 / maxf(size.x, 4.0))
 	_mat.set_shader_parameter("intensity", intensity)
 	material = _mat
-	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	if not _is_real:
+		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
 func _draw() -> void:
-	draw_rect(Rect2(-size.x * 0.5, -size.y, size.x, size.y), Color.WHITE)
+	# real fire gets a taller, wider canvas so the licks and glow have room
+	var sz := size * (Vector2(1.5, 1.35) if _is_real else Vector2.ONE)
+	draw_rect(Rect2(-sz.x * 0.5, -sz.y, sz.x, sz.y), Color.WHITE)
 
 func fade_in(dur := 0.35, to := 1.0) -> void:
 	_tween_to(to, dur)

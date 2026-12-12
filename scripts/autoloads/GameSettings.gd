@@ -18,7 +18,7 @@ var default_settings: Dictionary = {
 	"film_grain": false,
 	"scanlines": false,
 	"low_detail": false,
-	"ultra_performance": false,
+	"graphics_quality": "Normal",  # High / Normal / Low (Low = cheap pixel fire, no glow/particles)
 	"mobile_quality": "Auto",
 	"msaa": "Off",
 	# display
@@ -260,11 +260,16 @@ var _hdr_preference := false
 func baseline_enabled() -> bool:
 	return true
 
+## Ultra mode was removed; kept as a stub so older call sites stay valid.
 func ultra_enabled() -> bool:
-	return bool(settings.get("ultra_performance", false))
+	return false
+
+func graphics_quality() -> String:
+	var q := str(settings.get("graphics_quality", "Normal"))
+	return q if q in ["High", "Normal", "Low"] else "Normal"
 
 func reduced_detail() -> bool:
-	return ultra_enabled() or bool(settings.get("low_detail", false))
+	return graphics_quality() == "Low" or bool(settings.get("low_detail", false))
 
 func mobile_quality() -> bool:
 	var preference: Variant = settings.get("mobile_quality", "Auto")
@@ -301,7 +306,7 @@ func group_nodes(group: StringName) -> Array[Node]:
 	return _group_cache[group]
 
 func _apply_graphics_and_gameplay() -> void:
-	var key: Array = [reduced_detail(), ultra_enabled(), particles_enabled(), glow_enabled(), mobile_quality(),
+	var key: Array = [reduced_detail(), graphics_quality(), particles_enabled(), glow_enabled(), mobile_quality(),
 		particle_scale(), shadows_enabled(), str(settings.get("shadow_quality", "Soft")), post_fx_enabled(),
 		int(settings.get("vignette", 30)), bool(settings.get("film_grain", false)), bool(settings.get("scanlines", false)),
 		reduce_flashing(), bool(settings.get("camera_smoothing", true)), int(settings.get("hud_scale", 100)), int(settings.get("hud_opacity", 100))]

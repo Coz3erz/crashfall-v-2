@@ -267,59 +267,47 @@ func _set_dirty(val: bool) -> void:
 func _is_pc_platform() -> bool:
 	return OS.has_feature("windows") or OS.has_feature("macos") or OS.has_feature("linuxbsd")
 
+## Every device starts on Normal (once). Players pick High / Normal / Low in GRAPHICS.
 func _init_hardware_graphics_tier() -> void:
 	var gs := _gs()
 	if gs == null or not ("settings" in gs):
 		return
-	if gs.settings.get("graphics_tier_initialized", false):
+	if gs.settings.get("graphics_tier_v2", false):
 		return
-	
-	if _is_pc_platform():
-		# Condition 1: PC -> Automatically put highest tier ("Normal" = full quality)
-		_set_graphics_tier("Normal", false)
-	else:
-		# Condition 2: Not PC -> Switch to "Low Detail" or "Light" depending on hardware
-		var low_end_hw := OS.get_processor_count() <= 4
-		_set_graphics_tier("Low Detail" if low_end_hw else "Light", false)
-	
-	gs.settings["graphics_tier_initialized"] = true
+	_set_graphics_tier("Normal", false)
+	gs.settings["graphics_tier_v2"] = true
 	if gs.has_method("apply_settings"):
 		gs.apply_settings()
 
 func _get_graphics_tier() -> String:
-	if bool(_get_setting("ultra_performance", false)):
-		return "Ultra"
-	if bool(_get_setting("low_detail", false)):
-		return "Low Detail"
-	if str(_get_setting("mobile_quality", "Auto")) == "On":
-		return "Light"
-	return "Normal"
+	var q := str(_get_setting("graphics_quality", "Normal"))
+	return q if q in ["High", "Normal", "Low"] else "Normal"
 
 func _set_graphics_tier(tier: String, mark_dirty: bool = true) -> void:
 	var gs := _gs()
 	if gs == null or not ("settings" in gs):
 		return
+	gs.settings["graphics_quality"] = tier
+	gs.settings["ultra_performance"] = false
 	match tier:
+		"High":
+			gs.settings["mobile_quality"] = "Off"
+			gs.settings["low_detail"] = false
+			gs.settings["shadow_quality"] = "Soft"
+			gs.settings["particle_density"] = 100
 		"Normal":
 			gs.settings["mobile_quality"] = "Off"
 			gs.settings["low_detail"] = false
-			gs.settings["ultra_performance"] = false
-		"Light":
-			gs.settings["mobile_quality"] = "On"
-			gs.settings["low_detail"] = false
-			gs.settings["ultra_performance"] = false
-		"Low Detail":
+			gs.settings["shadow_quality"] = "Fast"
+			gs.settings["particle_density"] = 70
+		"Low":
 			gs.settings["mobile_quality"] = "On"
 			gs.settings["low_detail"] = true
-			gs.settings["ultra_performance"] = false
-		"Ultra":
-			gs.settings["mobile_quality"] = "On"
-			gs.settings["low_detail"] = false
-			gs.settings["ultra_performance"] = true
+			gs.settings["shadow_quality"] = "Hard"
+			gs.settings["particle_density"] = 40
 	if mark_dirty:
 		gs.dirty = true
 		gs.apply_settings()
-	# Do not auto-apply; wait until SAVE is pressed
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -596,12 +584,6 @@ func _draw_confirm_dialog() -> void:
 func _build_gameplay_page() -> void:
 	current_page = "gameplay"
 	entries.clear()
-	entries.append({
-		"text": "Graphics Quality: < %s >" % _get_graphics_tier(),
-		"action": "graphics_tier_cycle",
-		"param": "graphics_tier",
-		"options": ["Normal", "Light", "Low Detail", "Ultra"]
-	})
 	entries.append(_slider_entry("Screen Shake %", "screen_shake", 0, 150))
 	entries.append({"text": _bool_text("Camera Smoothing", _get_setting("camera_smoothing", true)), "action": "toggle", "param": "camera_smoothing"})
 	entries.append(_cycle_entry("Text Speed", "text_speed", ["Slow", "Normal", "Fast", "Instant"]))
@@ -630,6 +612,12 @@ func _build_audio_page() -> void:
 func _build_graphics_page() -> void:
 	current_page = "graphics"
 	entries.clear()
+	entries.append({
+		"text": "Graphics Quality: < %s >" % _get_graphics_tier(),
+		"action": "graphics_tier_cycle",
+		"param": "graphics_tier",
+		"options": ["High", "Normal", "Low"]
+	})
 	entries.append({"text": _bool_text("VSync", _get_setting("vsync", true)), "action": "toggle", "param": "vsync"})
 	entries.append(_cycle_entry("Max FPS", "max_fps", [0, 30, 60, 120, 144, 240]))
 	entries.append(_cycle_entry("MSAA", "msaa", ["Off", "2x", "4x", "8x"]))
