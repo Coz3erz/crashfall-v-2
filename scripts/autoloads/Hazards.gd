@@ -43,6 +43,8 @@ const RED := Color(1.0, 0.4, 0.35)
 enum S { IDLE, WARNING, STORM, METEORS, OUTAGE, BUSY }
 var slow_left := 0.0                 ## Player.gd halves speed while > 0
 var burn_left := 0.0
+var burn_reason := "BURNED IN METEORITE FIRE"
+const FIRE_ZONE_RADIUS := 70.0   ## nodes in group "fire_zone" ignite the player this close
 var breaker: Breaker                 ## registered by the outdoor breaker box
 var _hazard_count := 0
 var _shower: MeteorShower
@@ -81,7 +83,14 @@ func _process(delta: float) -> void:
 	if burn_left > 0.0:
 		var step := minf(delta, burn_left)
 		burn_left -= step
-		_hurt(BURN_DAMAGE / BURN_SECONDS * step, "BURNED IN METEORITE FIRE", false)
+		_hurt(BURN_DAMAGE / BURN_SECONDS * step, burn_reason, false)
+	elif Engine.get_process_frames() % 4 == 0:
+		var pl := get_tree().get_first_node_in_group("player") as Node2D
+		if pl != null:
+			for z in get_tree().get_nodes_in_group("fire_zone"):
+				if (z as Node2D).global_position.distance_to(pl.global_position) <= FIRE_ZONE_RADIUS:
+					ignite("BURNED BY THE WRECK FIRE")
+					break
 	match _state:
 		S.OUTAGE:
 			_tick_outage(delta)
@@ -261,9 +270,10 @@ func hit_player() -> void:
 	_attach_player_fx()
 
 ## Burning crater: 10 damage over 4 s. Doesn't stack while already burning.
-func ignite() -> void:
+func ignite(reason := "BURNED IN METEORITE FIRE") -> void:
 	if burn_left > 0.0:
 		return
+	burn_reason = reason
 	burn_left = BURN_SECONDS
 	GameAudio.sfx("burn", -5.0, 0.08, 0.0)
 	_fx.hurt_flash(Color(1.0, 0.45, 0.05))

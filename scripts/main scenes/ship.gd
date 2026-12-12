@@ -543,20 +543,17 @@ func _build_effects() -> void:
 		s.scale_amount_curve = grow
 		s.color = Color(0.14, 0.14, 0.17, 0.62)
 		s.emitting = true
-	for pos in [break_pos, eng_b]:                           # flames
-		var f := _emitter(pos, true)
-		f.amount = 10
-		f.lifetime = 0.8
-		f.preprocess = 0.8
-		f.spread = 22.0
-		f.initial_velocity_min = 12.0
-		f.initial_velocity_max = 30.0
-		f.gravity = Vector2(0, -22)
-		f.scale_amount_min = 0.22 * _s * 2.0
-		f.scale_amount_max = 0.42 * _s * 2.0
-		f.scale_amount_curve = shrink
-		f.color = Color(1.9, 0.62, 0.15, 0.95)
-		f.emitting = true
+	for pos in [break_pos, eng_b]:                           # flames (shader) + burn zone
+		for k in 3:
+			var sf := ShaderFire.new()
+			sf.size = Vector2(48, 72) * (1.0 if k == 1 else 0.75) * maxf(_s, 0.6)
+			sf.position = pos + Vector2((k - 1) * 18.0, 8.0 - (k % 2) * 6.0) * maxf(_s, 0.6)
+			sf.z_index = 6
+			sf.intensity = 1.0
+			if k == 1:
+				sf.add_to_group("fire_zone")
+			add_child(_tag(sf))
+			sf.global_rotation = 0.0
 	var sp := _emitter(break_pos, true)                      # sparks from the torn hull
 	sp.amount = 6
 	sp.lifetime = 1.5

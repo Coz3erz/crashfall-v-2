@@ -92,6 +92,11 @@ func _process(delta: float) -> void:
 		var s: Dictionary = _spots[i]
 		s.age += delta
 		var on_fire: bool = s.age < FIRE_SECONDS
+		if not s.out and s.age >= FIRE_SECONDS - 0.8:
+			s.out = true
+			for sf in s.fires:
+				if is_instance_valid(sf):
+					sf.fade_out(0.8)
 		if on_fire:
 			burning += 1
 			if player != null and not player.is_outside and player.global_position.distance_to(s.pos) <= FIRE_RADIUS:
@@ -161,7 +166,18 @@ func _impact(pos: Vector2, player: Node2D) -> void:
 		flames.append((Vector2(cos(a) * randf_range(10, 34), sin(a) * randf_range(4, 14))).snapped(Vector2(PX, PX)))
 	flames.append(Vector2.ZERO)
 	flames.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.y < b.y)
-	_spots.append({"pos": pos, "age": 0.0, "light": light, "flames": flames})
+	var fires: Array = []
+	for off in flames.slice(0, 4):
+		var sf := ShaderFire.new()
+		var big: bool = off == Vector2.ZERO
+		sf.size = Vector2(56, 80) if big else Vector2(40, 56)
+		sf.position = pos + off
+		sf.z_as_relative = false
+		sf.z_index = 255
+		add_child(sf)
+		sf.fade_in(0.25 + randf() * 0.15)
+		fires.append(sf)
+	_spots.append({"pos": pos, "age": 0.0, "light": light, "flames": flames, "fires": fires, "out": false})
 	if GameSettings.particles_enabled():
 		for k in 14:
 			var a := randf() * TAU
@@ -235,8 +251,8 @@ func _draw() -> void:
 	var mtex := PixelKit.tex("meteor")
 	var mglow := PixelKit.tex("meteor_glow")
 	var ftex := PixelKit.tex("fire")
-	# burning craters: flame tongues (they stand up out of the crater, so they sit in this layer)
-	if ftex != null:
+	# burning craters: flames are ShaderFire children (see _impact); the old sprite path is off
+	if false and ftex != null:
 		for s in _spots:
 			if s.age >= FIRE_SECONDS:
 				continue
@@ -324,25 +340,36 @@ class Ground extends Node2D:
 			PixelKit.disc(self, p + Vector2(0, 6), 8.0 + 18.0 * k, Color(0, 0, 0, 0.25 + 0.35 * k))
 			PixelKit.px(self, p, Color(1.5, 0.6, 0.3, blink), PX * 2.0)
 
-## Attached to the astronaut while burning (flames) or dazed after a hit (orbiting sparks).
+## Attached to the astronaut while burning (shader flames that fade in/out) or dazed after a hit (orbiting sparks).
 class PlayerFx extends Node2D:
 	var t := 0.0
+	var _fires: Array = []
+	var _burning := false
 	func _ready() -> void:
 		z_index = 6
 		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	func _process(d: float) -> void:
 		t += d
-		if Hazards.burn_left <= 0.0 and Hazards.slow_left <= 0.0:
+		var burning := Hazards.burn_left > 0.0
+		if burning and not _burning:
+			for k in 3:
+				var sf := ShaderFire.new()
+				sf.size = Vector2(40, 64) if k == 1 else Vector2(32, 48)
+				sf.position = Vector2((k - 1) * 14.0, 26.0 - (k % 2) * 12.0)
+				add_child(sf)
+				sf.fade_in(0.25)
+				_fires.append(sf)
+		elif not burning and _burning:
+			for sf in _fires:
+				if is_instance_valid(sf):
+					sf.fade_out(0.5)
+			_fires.clear()
+		_burning = burning
+		if not burning and Hazards.slow_left <= 0.0 and _fires.is_empty() and get_child_count() == 0:
 			queue_free()
 		queue_redraw()
 	func _draw() -> void:
-		var ftex := PixelKit.tex("fire")
-		if Hazards.burn_left > 0.0 and ftex != null:
-			for k in 3:
-				var f := int(t * 12.0 + k * 2) % 6
-				var x := (k - 1) * 14.0
-				var h := 40.0 if k == 1 else 28.0
-				draw_texture_rect_region(ftex, Rect2(Vector2(x - h * 0.36, 26.0 - h - (k % 2) * 16.0).snapped(Vector2(PX, PX)), Vector2(snappedf(h * 0.72, PX), h)), Rect2(f * 10, 0, 10, 14), Color(1.7, 1.4, 1.1, 0.95))
+		if Hazards.burn_left > 0.0:
 			if fmod(t, 0.3) < 0.15:
 				PixelKit.px(self, Vector2(sin(t * 7.0) * 12.0, -40.0 - fmod(t * 40.0, 20.0)), Color(1.8, 1.0, 0.4))
 		if Hazards.slow_left > 0.0:
