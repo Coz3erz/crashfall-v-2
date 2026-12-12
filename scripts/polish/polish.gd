@@ -171,7 +171,7 @@ func _setup_environment() -> void:
 func _setup_lighting() -> void:
 	_modulate = CanvasModulate.new()
 	_modulate.name = "AmbientDark"
-	_modulate.color = Color(0.36, 0.40, 0.52)
+	_modulate.color = Color(0.42, 0.46, 0.58)   # a touch brighter so flat floor pieces don't fall into black
 	_game.add_child(_modulate)
 
 	# soft blob shadow under the player (fake contact shadow)
@@ -211,8 +211,8 @@ func _make_light(col: Color, energy: float, scl: float, shadows: bool) -> PointL
 	l.shadow_enabled = shadows
 	if shadows:
 		l.shadow_filter = Light2D.SHADOW_FILTER_PCF13
-		l.shadow_filter_smooth = 6.0
-		l.shadow_color = Color(0, 0, 0, 0.55)
+		l.shadow_filter_smooth = 10.0
+		l.shadow_color = Color(0, 0, 0, 0.35)
 	return l
 
 func _add_occluder_from_body(body: Node2D) -> void:
@@ -269,7 +269,7 @@ func _build_wall_occluders_and_lamps() -> void:
 		if lamps >= 9:
 			break
 		if c.x % 7 == 0 and c.y % 6 == 0:
-			var lamp := _make_light(Color(0.62, 0.80, 1.0), 0.85, 3.6, lamps < 5)
+			var lamp := _make_light(Color(0.62, 0.80, 1.0), 0.85, 3.6, false)   # ceiling light: no hard floor shadows
 			lamp.position = tm.map_to_local(c)
 			tm.add_child(lamp)
 			lamps += 1
@@ -287,7 +287,8 @@ func _update_lighting(delta: float) -> void:
 			l.position = vis.position + vis.size * 0.5
 			m.add_child(l)
 			_module_lights[m] = l
-			_add_occluder_from_body(m)   # modules now cast shadows from lamps / torch
+			# Modules sit flat on the floor in this top-down view: a box occluder made them throw hard
+			# square shadows / light cut-offs across the floor, so they no longer block light.
 		var light: PointLight2D = _module_lights[m]
 		var vis2 := m.get_node_or_null("Visual") as ColorRect
 		if vis2 == null:
