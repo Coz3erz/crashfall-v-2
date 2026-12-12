@@ -853,11 +853,27 @@ func _setup_hud() -> void:
 	_crit_label.add_theme_color_override("font_color", C_RED)
 	_crit_label.modulate = Color(1.3, 0.7, 0.6, 0.0)
 	_crit_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_hud.add_child(_crit_label)
+	_crit_label.add_theme_font_override("font", mono)
+	_crit_label.add_theme_font_size_override("font_size", 26)
+	_crit_label.add_theme_color_override("font_color", HUD_CREAM)
+	_crit_label.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	_crit_label.modulate = Color.WHITE
+	_crit_panel = PanelContainer.new()
+	_crit_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_crit_panel.add_theme_stylebox_override("panel", alert_plate(C_RED))
+	_crit_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_crit_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_crit_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_crit_panel.offset_top = -160
+	_crit_panel.offset_bottom = -110
+	_crit_panel.modulate.a = 0.0
+	_crit_panel.add_child(_crit_label)
+	_hud.add_child(_crit_panel)
 	_hud_panel.modulate.a = 0.0
 
 var _hud_panel: PanelContainer
 var _hud_fade := 0.0
+var _crit_panel: PanelContainer
 
 ## Shared HUD plate (same as the day counter): navy body, near-black frame with a thick right edge,
 ## hard offset shadow, square corners.
@@ -866,6 +882,26 @@ const HUD_EDGE := Color(0.047, 0.055, 0.094)
 const HUD_AMBER := Color(1.0, 0.78, 0.36)
 const HUD_CREAM := Color(1.0, 0.95, 0.84)
 const HUD_MUTED := Color(0.55, 0.6, 0.75)
+## Warning / alert plate: HUD navy body, accent-coloured frame with a thick left stripe.
+static func alert_plate(accent: Color) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.075, 0.08, 0.125, 0.95)
+	sb.border_color = Color(accent.r, accent.g, accent.b, 1.0)
+	sb.border_width_left = 8
+	sb.border_width_top = 2
+	sb.border_width_bottom = 4
+	sb.border_width_right = 2
+	sb.set_corner_radius_all(0)
+	sb.shadow_color = Color(0, 0, 0, 0.5)
+	sb.shadow_size = 1
+	sb.shadow_offset = Vector2(4, 4)
+	sb.anti_aliasing = false
+	sb.content_margin_left = 22
+	sb.content_margin_right = 18
+	sb.content_margin_top = 10
+	sb.content_margin_bottom = 12
+	return sb
+
 static func hud_plate() -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = HUD_BG
@@ -1035,7 +1071,10 @@ func _update_hud(delta: float) -> void:
 		_post_mat.set_shader_parameter("danger", danger * (0.8 if GameSettings.reduce_flashing() else 0.7 + 0.3 * sin(_t * 6.0)))
 	_crit_flash.color.a = danger * (0.05 if GameSettings.reduce_flashing() else 0.10 * (0.5 + 0.5 * sin(_t * 6.0)))
 	_crit_time = maxf(0.0, _crit_time - delta)
-	_crit_label.modulate.a = clampf(_crit_time, 0.0, 1.0) * (0.6 + 0.4 * sin(_t * 12.0))
+	_crit_panel.modulate.a = clampf(_crit_time, 0.0, 1.0)
+	var cs := _crit_panel.get_theme_stylebox("panel") as StyleBoxFlat
+	if cs != null:   # pulse the accent edge instead of flashing the whole text
+		cs.border_color = C_RED.lerp(Color(0.35, 0.05, 0.05), 0.5 + 0.5 * sin(_t * (4.0 if GameSettings.reduce_flashing() else 9.0)))
 func _on_module_broken(module_name: String) -> void:
 	if not _installed or _alert_box == null:
 		return
@@ -1058,13 +1097,18 @@ func _on_game_over(reason: String) -> void:
 func _toast(msg: String, col: Color) -> void:
 	var p := PanelContainer.new()
 	p.theme = ui_theme
-	p.add_theme_stylebox_override("panel", pixel_frame(Color(0.08, 0.04, 0.03, 0.94), col))
+	p.add_theme_stylebox_override("panel", alert_plate(col))
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	var l := Label.new()
 	l.text = msg
-	l.add_theme_font_size_override("font_size", 18)
-	l.add_theme_color_override("font_color", col)
-	l.modulate = Color(GLOW, GLOW, GLOW)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_override("font", mono)
+	l.add_theme_font_size_override("font_size", 16)
+	l.add_theme_color_override("font_color", HUD_CREAM)
+	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
+	l.add_theme_constant_override("shadow_offset_x", 2)
+	l.add_theme_constant_override("shadow_offset_y", 2)
 	p.add_child(l)
 	_alert_box.add_child(p)
 	p.modulate.a = 0.0
