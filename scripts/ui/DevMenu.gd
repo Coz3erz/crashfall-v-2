@@ -6,13 +6,26 @@ extends Control
 ## Add a toggle: _toggle(tab, "Label", getter, setter).
 
 const S := 4.0
-const AMBER := Color(1.0, 0.82, 0.35)
-const GREEN := Color(0.45, 1.0, 0.6)
-const RED := Color(1.0, 0.4, 0.35)
-const CYAN := Color(0.4, 0.9, 1.0)
-const MUTED := Color(0.65, 0.7, 0.8)
-const BG := Color(0.07, 0.05, 0.06, 0.97)
-const EDGE := Color(0.55, 0.32, 0.22)
+const AMBER := Color(0.86, 0.86, 0.82)
+const GREEN := Color(0.62, 0.86, 0.6)
+const RED := Color(0.9, 0.45, 0.4)
+const CYAN := Color(0.6, 0.8, 0.85)
+const MUTED := Color(0.48, 0.48, 0.46)
+const BG := Color(0.035, 0.035, 0.04, 0.97)
+const EDGE := Color(0.22, 0.22, 0.22)
+const TEXT := Color(0.78, 0.78, 0.74)
+
+static func _flat(col: Color, border := Color(0, 0, 0, 0), left := 0) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = col
+	sb.border_color = border
+	sb.border_width_left = left
+	sb.anti_aliasing = false
+	sb.content_margin_left = 10
+	sb.content_margin_right = 10
+	sb.content_margin_top = 4
+	sb.content_margin_bottom = 4
+	return sb
 const GAME := "res://scenes/main scenes/game.tscn"
 
 var _font: Font
@@ -33,8 +46,10 @@ func _ready() -> void:
 	add_child(center)
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size = Vector2(900, 0)
-	var sb := Polish.pixel_frame(BG, EDGE, 4)
-	sb.set_content_margin_all(20)
+	var sb := _flat(BG)
+	sb.border_color = EDGE
+	sb.set_border_width_all(1)
+	sb.set_content_margin_all(16)
 	panel.add_theme_stylebox_override("panel", sb)
 	center.add_child(panel)
 	var box := VBoxContainer.new()
@@ -42,28 +57,23 @@ func _ready() -> void:
 	panel.add_child(box)
 	var head := HBoxContainer.new()
 	box.add_child(head)
-	var lamp := ColorRect.new()
-	lamp.custom_minimum_size = Vector2(10, 10)
-	lamp.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	lamp.color = GREEN
-	head.add_child(lamp)
-	var title := _label("  DEV CONSOLE", 22, AMBER)
+	var title := _label("debug", 16, TEXT)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
-	head.add_child(_label("SIMULATION PAUSED   F2 / ESC / BACK TO CLOSE", 12, MUTED))
-	_stats = _label("", 14, Color(0.95, 0.9, 0.82))
+	head.add_child(_label("f2 / esc", 12, MUTED))
+	_stats = _label("", 12, MUTED)
 	_stats.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_stats.custom_minimum_size.x = 860
 	box.add_child(_stats)
 	box.add_child(_rule())
 	_tabs = TabBar.new()
 	_tabs.add_theme_font_override("font", _font)
-	_tabs.add_theme_font_size_override("font_size", 15)
-	_tabs.add_theme_color_override("font_selected_color", AMBER)
+	_tabs.add_theme_font_size_override("font_size", 13)
+	_tabs.add_theme_color_override("font_selected_color", Color.WHITE)
 	_tabs.add_theme_color_override("font_unselected_color", MUTED)
 	_tabs.add_theme_color_override("font_hovered_color", Color.WHITE)
 	for st in ["tab_selected", "tab_unselected", "tab_hovered", "tab_focus"]:
-		var t := Polish.pixel_frame(Color(0.2, 0.11, 0.08) if st == "tab_selected" else Color(0.1, 0.06, 0.05), EDGE if st != "tab_selected" else AMBER, 2)
+		var t := _flat(Color(0.12, 0.12, 0.12) if st == "tab_selected" else Color(0, 0, 0, 0))
 		t.content_margin_top = 6
 		t.content_margin_bottom = 6
 		_tabs.add_theme_stylebox_override(st, t)
@@ -75,14 +85,14 @@ func _ready() -> void:
 	_tabs.tab_changed.connect(_show_tab)
 	_show_tab(0)
 	box.add_child(_rule())
-	_feedback = _label("Forced events ignore the day limit and the one-per-day rule.", 14, AMBER)
+	_feedback = _label("forced events ignore the day limit and the one-per-day rule", 12, MUTED)
 	box.add_child(_feedback)
 	var foot := HBoxContainer.new()
 	foot.add_theme_constant_override("separation", 10)
 	box.add_child(foot)
-	var back := _make_button("BACK TO PAUSE", PauseMenu._close_dev, "")
+	var back := _make_button("back", PauseMenu._close_dev, "")
 	foot.add_child(back)
-	var res := _make_button("RESUME GAME", PauseMenu.resume, "")
+	var res := _make_button("resume", PauseMenu.resume, "")
 	foot.add_child(res)
 	res.grab_focus()
 	_refresh()
@@ -107,19 +117,22 @@ func _rule() -> ColorRect:
 
 func _make_button(text: String, action: Callable, tip: String) -> Button:
 	var b := Button.new()
-	b.text = text
+	b.text = text.to_lower()
 	b.tooltip_text = tip
-	b.custom_minimum_size = Vector2(200, 40)
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.custom_minimum_size = Vector2(200, 28)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.add_theme_font_override("font", _font)
-	b.add_theme_font_size_override("font_size", 14)
-	b.add_theme_color_override("font_color", Color(0.95, 0.85, 0.72))
+	b.add_theme_font_size_override("font_size", 13)
+	b.add_theme_color_override("font_color", TEXT)
+	b.add_theme_color_override("font_pressed_color", GREEN)
 	b.add_theme_color_override("font_hover_color", Color.WHITE)
 	b.add_theme_color_override("font_focus_color", Color.WHITE)
-	b.add_theme_stylebox_override("normal", Polish.pixel_frame(Color(0.12, 0.07, 0.06), EDGE, 2))
-	b.add_theme_stylebox_override("hover", Polish.pixel_frame(Color(0.32, 0.15, 0.1), AMBER, 2))
-	b.add_theme_stylebox_override("pressed", Polish.pixel_frame(Color(0.45, 0.2, 0.12), AMBER, 2))
-	b.add_theme_stylebox_override("focus", Polish.pixel_frame(Color(0, 0, 0, 0), Color.WHITE, 2))
+	b.add_theme_stylebox_override("normal", _flat(Color(1, 1, 1, 0.03)))
+	b.add_theme_stylebox_override("hover", _flat(Color(1, 1, 1, 0.1), TEXT, 2))
+	b.add_theme_stylebox_override("pressed", _flat(Color(1, 1, 1, 0.06), GREEN, 2))
+	b.add_theme_stylebox_override("hover_pressed", _flat(Color(1, 1, 1, 0.1), GREEN, 2))
+	b.add_theme_stylebox_override("focus", _flat(Color(0, 0, 0, 0), TEXT, 2))
 	b.mouse_entered.connect(func() -> void: GameAudio.sfx("ui_move", -14.0))
 	b.pressed.connect(func() -> void:
 		GameAudio.sfx("ui_select", -10.0)
@@ -129,12 +142,12 @@ func _make_button(text: String, action: Callable, tip: String) -> Button:
 	return b
 
 func _page(stack: Control, name: String) -> GridContainer:
-	_tabs.add_tab(name)
+	_tabs.add_tab(name.strip_edges().to_lower())
 	var g := GridContainer.new()
 	g.columns = 3
 	g.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	g.add_theme_constant_override("h_separation", 10)
-	g.add_theme_constant_override("v_separation", 10)
+	g.add_theme_constant_override("h_separation", 4)
+	g.add_theme_constant_override("v_separation", 4)
 	stack.add_child(g)
 	_pages.append(g)
 	return g
@@ -161,7 +174,7 @@ func _show_tab(i: int) -> void:
 func _say(msg: String, col := GREEN) -> void:
 	if not is_inside_tree():
 		return
-	_feedback.text = "> " + msg
+	_feedback.text = msg.to_lower()
 	_feedback.add_theme_color_override("font_color", col)
 	_feed_t = 0.0
 
@@ -337,13 +350,13 @@ func _refresh() -> void:
 	var dl: DayLoop = w.day_loop
 	var hz: String = ["IDLE", "WARNING", "STORM", "METEORS", "OUTAGE", "BUSY"][Hazards._state]
 	var next: String = "-" if Hazards._next_at < 0.0 or Hazards._state != Hazards.S.IDLE else "%ds" % ceili(maxf(0.0, Hazards._next_at - Hazards._timer))
-	_stats.text = "DAY %d/%d  %s   CLOCK %d:%02d   HP %d  AIR %d  HEAT %d  CORE %d   PWR %d/%d KW\nHAZARD %s   NEXT %s   SPECIAL %s   BURN %.1fs   SLOW %.1fs   JOURNAL %d PAGES%s" % [
+	_stats.text = ("day %d/%d  %s   clock %d:%02d   hp %d  air %d  heat %d  core %d   pwr %d/%d kw\nhazard %s   next %s   special %s   burn %.1fs   slow %.1fs   journal %d pages%s" % [
 		GameManager.current_sol, GameManager.total_days, ["INTRO", "BUILD", "ROVER", "SURVIVE", "DEBRIEF"][GameManager.current_phase],
 		int(dl.time_left) / 60, int(dl.time_left) % 60, BaseManager.health, BaseManager.oxygen_level, BaseManager.temp_level,
 		BaseManager.reactor_energy, BaseManager.current_power_draw, BaseManager.total_power, hz, next,
 		"USED" if BaseManager.special_used else ("READY" if GameManager.current_sol >= Hazards.SPECIAL_FROM_DAY else "DAY %d+" % Hazards.SPECIAL_FROM_DAY),
-		Hazards.burn_left, Hazards.slow_left, Journal.pages().size(), "  (UNREAD)" if Journal.has_unread() else ""]
+		Hazards.burn_left, Hazards.slow_left, Journal.pages().size(), "  (unread)" if Journal.has_unread() else ""]).to_lower()
 	for t in _toggles:
 		var b: Button = t[0]
 		b.set_pressed_no_signal(t[1].call())
-		b.text = "%s  [%s]" % [t[2], "ON" if b.button_pressed else "OFF"]
+		b.text = "%s %s" % ["[x]" if b.button_pressed else "[ ]", String(t[2]).to_lower()]
