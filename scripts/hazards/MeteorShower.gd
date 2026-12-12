@@ -32,6 +32,8 @@ const HOT := Color(1.0, 0.55, 0.2)
 var lead_in := 0.0              ## quiet seconds before the first rock (the alarm plays meanwhile)
 var standalone := false         ## dev single rock: frees itself when done
 var remaining := ROCKS
+var _break_cap := 2 + randi() % 2   ## a shower disables at most 2-3 machines; later hits just scorch
+var _broken := 0
 var _next := 0.0
 var _rocks: Array[Dictionary] = []     # falling: {pos, t, frame_off}
 var _spots: Array[Dictionary] = []     # landed: {pos, age, light, flames:[Vector2]}
@@ -150,6 +152,9 @@ func _impact(pos: Vector2, player: Node2D) -> void:
 				# the core got hit: the sky goes quiet, nothing else falls this shower
 				remaining = 0
 				_rocks.clear()
+			if _broken >= _break_cap and m.module_name != "Reactor":
+				continue
+			_broken += 1
 			BaseManager.break_module_with_fx(m, true)
 	if player != null and not player.is_outside and player.global_position.distance_to(pos) <= RADIUS:
 		Hazards.hit_player()
