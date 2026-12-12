@@ -380,6 +380,7 @@ class PlayerFx extends Node2D:
 			for k in 3:
 				var sf := ShaderFire.new()
 				sf.candle = true
+				sf.force_pixel = true   # the pixel candle flame reads best on the sprite at every quality
 				sf.size = Vector2(36, 60) if k == 1 else Vector2(26, 40)
 				sf.position = Vector2((k - 1) * 13.0, 14.0 - (k % 2) * 16.0)
 				add_child(sf)
