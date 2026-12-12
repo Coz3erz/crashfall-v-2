@@ -1,5 +1,14 @@
+# CHANGELOG (2026-12-12): Encyclopedia moved to the bench in the base (Journal). Dev console unlocked with the
+# Konami code on the pause menu (up up down down left right left right B A), then F2 or the DEV CONSOLE button.
 # CHANGELOG (2026-11-15): Persistent pause/options owner; frozen gameplay and survival timers; global F11 shortcut.
 extends CanvasLayer
+
+const KONAMI := [KEY_UP, KEY_UP, KEY_DOWN, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_LEFT, KEY_RIGHT, KEY_B, KEY_A]
+const KONAMI_PAD := [JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_LEFT,
+	JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_B, JOY_BUTTON_A]
+var dev_unlocked := false
+var _code_pos := 0
+var _code_pad_pos := 0
 
 var menu: Control
 var panel: PanelContainer
@@ -60,7 +69,7 @@ func _ready() -> void:
 	title.add_theme_font_override("font", GameFont.get_font())
 	title.add_theme_font_size_override("font_size", 24)
 	box.add_child(title)
-	for item in [["RESUME", resume], ["OPTIONS", open_options], ["ENCYCLOPEDIA", open_book], ["SAVE & QUIT", quit_to_menu]]:
+	for item in [["RESUME", resume], ["OPTIONS", open_options], ["SAVE & QUIT", quit_to_menu]]:
 		var button := Button.new()
 		button.text = item[0]
 		button.custom_minimum_size = Vector2(300, 50)
@@ -70,42 +79,85 @@ func _ready() -> void:
 		button.mouse_entered.connect(button.grab_focus)
 		box.add_child(button)
 		_quit_button = button
-	if OS.is_debug_build():
-		_dev_button = Button.new()
-		_dev_button.text = "DEV TOOLS   [F2]"
-		_dev_button.custom_minimum_size.y = 46
-		_dev_button.add_theme_font_override("font", GameFont.get_font())
-		GlassUI.style_button(_dev_button, 18)
-		_dev_button.pressed.connect(_open_dev)
-		box.add_child(_dev_button)
+	_dev_button = Button.new()
+	_dev_button.text = "DEV CONSOLE   [F2]"
+	_dev_button.custom_minimum_size.y = 46
+	_dev_button.add_theme_font_override("font", GameFont.get_font())
+	GlassUI.style_button(_dev_button, 18)
+	_dev_button.pressed.connect(_open_dev)
+	_dev_button.visible = false
+	box.add_child(_dev_button)
+	dev_unlocked = SaveFlags.get_flag("dev_unlocked")
 	menu.hide()
 
 func _can_debug() -> bool:
-	if not OS.is_debug_build() or Transition.transitioning or _quitting:
+	if not dev_unlocked or Transition.transitioning or _quitting:
 		return false
 	var world := get_tree().current_scene
-	return world != null and world.scene_file_path == "res://scenes/main scenes/game.tscn" \
-		and world.checkpoint_phase() == "SURVIVE" and not world.player.input_locked
+	return world != null and world.scene_file_path == "res://scenes/main scenes/game.tscn" and world.day_loop != null \
+		and not world.day_loop.ended
+
+## Konami code, only while the plain pause panel is showing.
+func _track_code(event: InputEvent) -> void:
+	if not opened or is_instance_valid(_dev_panel) or is_instance_valid(options):
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		var k: int = event.physical_keycode if event.physical_keycode != 0 else event.keycode
+		if k == KONAMI[_code_pos]:
+			_code_pos += 1
+		else:
+			_code_pos = 1 if k == KONAMI[0] else 0
+		if _code_pos >= KONAMI.size():
+			_code_pos = 0
+			_unlock_dev()
+	elif event is InputEventJoypadButton and event.pressed:
+		if event.button_index == KONAMI_PAD[_code_pad_pos]:
+			_code_pad_pos += 1
+		else:
+			_code_pad_pos = 1 if event.button_index == KONAMI_PAD[0] else 0
+		if _code_pad_pos >= KONAMI_PAD.size():
+			_code_pad_pos = 0
+			_unlock_dev()
+
+func _unlock_dev() -> void:
+	var first := not dev_unlocked
+	dev_unlocked = true
+	SaveFlags.set_flag("dev_unlocked")
+	GameAudio.sfx("secret", -4.0, 0.0, 0.0)
+	_dev_button.visible = _can_debug()
+	var flash := ColorRect.new()
+	flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	flash.color = Color(0.4, 1.0, 0.6, 0.25)
+	menu.add_child(flash)
+	var tw := flash.create_tween()
+	tw.tween_property(flash, "color:a", 0.0, 0.5)
+	tw.tween_callback(flash.queue_free)
+	if first or _can_debug():
+		_open_dev.call_deferred()
 
 func _open_dev() -> void:
 	if not _can_debug() or is_instance_valid(_dev_panel):
 		return
 	panel.hide()
 	_dev_panel = load("res://scripts/ui/DevMenu.gd").new()
-	_center.add_child(_dev_panel)
+	menu.add_child(_dev_panel)
 
 func _close_dev() -> void:
 	_dev_panel.hide()
 	_dev_panel.queue_free()
 	_dev_panel = null
 	panel.show()
-	_dev_button.grab_focus()
+	_dev_button.visible = _can_debug()
+	if _dev_button.visible:
+		_dev_button.grab_focus()
 
 func _input(event: InputEvent) -> void:
+	_track_code(event)
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F2 and _can_debug():
 		if is_instance_valid(_dev_panel):
 			resume()
-		elif not is_instance_valid(options) and not is_instance_valid(_book):
+		elif not is_instance_valid(options):
 			if not opened:
 				pause_game()
 			_open_dev()
@@ -168,6 +220,8 @@ func pause_game() -> void:
 	if opened:
 		return
 	opened = true
+	_code_pos = 0
+	_code_pad_pos = 0
 	if _dev_button != null:
 		_dev_button.visible = _can_debug()
 	SaveManager.flush_checkpoint()   # pausing is the most common "about to quit" moment
@@ -199,21 +253,6 @@ func resume() -> void:
 			_menu_tw.kill()
 		menu.hide()
 		get_tree().paused = false
-
-func open_book() -> void:
-	if not opened or is_instance_valid(_book) or is_instance_valid(options):
-		return
-	GameAudio.sfx("ui_select", -10.0)
-	var book := Encyclopedia.new()
-	_book = book
-	book.closed.connect(func() -> void:
-		_book = null
-		if opened and not _quitting:
-			_animate_menu(true)
-			panel.get_child(0).get_child(3).grab_focus())
-	_animate_menu(false, func() -> void:
-		if is_instance_valid(book) and not book.is_inside_tree() and opened:
-			add_child(book))
 
 func open_options() -> void:
 	if not opened or is_instance_valid(options):

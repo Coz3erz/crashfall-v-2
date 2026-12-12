@@ -252,7 +252,10 @@ func _run() -> void:
 	if _cancelled:
 		return
 	_objective("")
-	await _say("That's everything you need to get through a day. The Encyclopedia has the rest, including a page for every item on the supply sheet. Open it from the main menu or the pause menu.", true)
+	await _say("That's everything you need to get through a day. Everything else goes in your field journal, the Encyclopedia. It's lying on the bench inside the base. Walk up to it and press {interact} to read it.", true)
+	if _cancelled:
+		return
+	await _say("One last thing. Storms and flares are only the start. Worse disasters show up later in the week. When something new hits you, it gets written into the journal, so go to the bench and read it.", true)
 	if _cancelled:
 		return
 	_leave(true)

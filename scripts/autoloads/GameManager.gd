@@ -100,7 +100,10 @@ func owned_loadout() -> Dictionary:
 	return out
 
 func deliver_pending_supplies() -> void:
+	var journal := get_node_or_null("/root/Journal")
 	for k in pending_delivery.keys():
+		if journal != null and int(pending_delivery[k]) > 0:
+			journal.trigger("item:" + str(k))
 		inventory[k] = inventory.get(k, 0) + pending_delivery[k]
 		pending_delivery[k] = 0
 

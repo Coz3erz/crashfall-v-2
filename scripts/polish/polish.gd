@@ -297,7 +297,7 @@ func _update_lighting(delta: float) -> void:
 			light.color = light.color.lerp(Color(1.0, 0.2, 0.12), delta * 6.0)
 			light.energy = 0.45 + (0.25 if GameSettings.settings.get("reduce_flashing", false) else 0.6) * pulse
 			vis2.modulate = Color(1.0 + 0.3 * pulse, 1.0, 1.0)
-		elif m.is_powered or m.module_name == "Reactor":
+		elif m.is_powered or (m.module_name == "Reactor" and not BaseManager.outage):
 			light.color = light.color.lerp(ModuleArt.light_color(m.module_name), delta * 4.0)
 			light.energy = lerpf(light.energy, 0.85 + 0.06 * sin(_t * 1.7 + m.get_instance_id() % 7), delta * 3.0)
 			vis2.modulate = Color(GLOW, GLOW, GLOW)
@@ -306,7 +306,7 @@ func _update_lighting(delta: float) -> void:
 			vis2.modulate = Color(1, 1, 1)
 	if _reactor_light != null and is_instance_valid(_reactor_light):
 		var e := clampf(BaseManager.reactor_energy / 100.0, 0.0, 1.0)
-		_reactor_light.energy = (0.4 + 1.1 * e) * (0.94 + 0.06 * sin(_t * 5.0))
+		_reactor_light.energy = 0.08 if BaseManager.outage else (0.4 + 1.1 * e) * (0.94 + 0.06 * sin(_t * 5.0))
 	if _player_light != null:
 		_player_light.energy = 1.15 + 0.06 * sin(_t * 2.3)
 	# critical ambient: tint the whole base red when a system is nearly dead
@@ -980,6 +980,8 @@ func _update_hud(delta: float) -> void:
 func _on_module_broken(module_name: String) -> void:
 	if not _installed or _alert_box == null:
 		return
+	if module_name == "Reactor" and BaseManager.outage:
+		return   # the outage has its own warning: the fix is outside, not "hold E"
 	_toast("%s broke! Stand close and hold E to fix it." % module_name, C_AMBER)
 	var cam := get_viewport().get_camera_2d()
 	if cam != null:

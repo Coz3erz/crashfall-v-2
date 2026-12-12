@@ -18,3 +18,4 @@ mono_crash.*.json
 zz_shot.gd
 zz_shot.gd.uid
 override.cfg
+.godot_bin/

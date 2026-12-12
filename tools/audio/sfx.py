@@ -279,10 +279,118 @@ def ui_slide():
     return verb(bp(noise(0.35), 0.03, 0.12 + 0.2 * (1 - tt)) * env(len(tt), a=0.05, d=0.3), 0.2, 0.25)
 
 
+# ---------------------------------------------------------------- hazards: meteorites
+def rattle(n=7, seed=11):
+    r = np.random.default_rng(seed)
+    parts = []
+    for i in range(n):
+        d = 0.04 + r.random() * 0.05
+        c = bp(noise(d), 0.15 + r.random() * 0.2, 0.6) * np.exp(-t_(d) * 70)
+        parts.append(at(c * (0.4 + r.random() * 0.6), i * 0.06 + r.random() * 0.05))
+    return mixdown(*parts)
+
+
+def meteor_fall():   # ~1.1 s: thin descending whistle that thickens into a roar
+    d = 1.15
+    tt = t_(d)
+    k = tt / d
+    f = 1500 * np.exp(-tt * 1.7) + 170
+    whistle = (sine(f, d) * 0.5 + 0.25 * tri(f * 0.5, d)) * (k ** 1.3)
+    roar = lp(noise(d), 0.02 + 0.3 * k) * (k ** 2.2) * 1.8
+    return verb(mixdown(whistle * 0.55, roar), 0.3, 0.25)
+
+
+def meteor_impact():
+    return verb(mixdown(boom(1.5, 100, 24, 1.3), metal(115, 0.7, 0.55),
+                        at(hiss(1.0, 0.14, 0.7) * np.exp(-t_(1.0) * 3.5), 0.02),
+                        at(rattle(), 0.1)), 0.5, 0.35)
+
+
+def meteor_alarm():   # three short rising pulses, muffled through the hull
+    parts = []
+    for i, n in enumerate((52, 55, 59)):
+        w = sq(note(n), 0.16, 0.5) * env(int(0.16 * SR), a=0.005, d=0.02, s=1, r=0.04, sus_t=0.1)
+        parts.append(at(lp(w, 0.16), i * 0.2))
+    return verb(mixdown(*parts), 0.4, 0.35)
+
+
+def fire_loop():   # 2 s seamless crackle bed
+    d = 2.0
+    n = int(SR * d)
+    bed = lp(noise(d), 0.035) * 1.6 + bp(noise(d), 0.08, 0.3) * 0.35
+    bed *= 0.75 + 0.25 * np.sin(2 * np.pi * 1.5 * t_(d))
+    r = np.random.default_rng(21)
+    pops = np.zeros(n)
+    for _ in range(26):
+        pos = r.integers(0, n - 800)
+        dd = 0.008 + r.random() * 0.02
+        c = bp(noise(dd), 0.25, 0.9) * np.exp(-t_(dd) * 220) * (0.4 + r.random())
+        pops[pos:pos + len(c)] += c
+    x = bed + pops * 1.4
+    fade = int(SR * 0.2)
+    x[-fade:] = x[-fade:] * np.linspace(1, 0, fade) + x[:fade] * np.linspace(0, 1, fade)
+    return x
+
+
+def burn():   # hot sizzle when you step in fire
+    tt = t_(0.55)
+    s = hp(noise(0.55), 0.55) * env(len(tt), a=0.01, d=0.5) * (0.7 + 0.3 * np.sin(2 * np.pi * 37 * tt))
+    return verb(mixdown(s, lp(noise(0.55), 0.06) * env(len(tt), a=0.02, d=0.4) * 0.8), 0.2, 0.2)
+
+
+# ---------------------------------------------------------------- hazards: power outage
+def outage():   # breaker trips: thunk, the hum dies, a far relay clicks
+    d = 1.8
+    tt = t_(d)
+    fr = 180 * np.exp(-tt * 2.2) + 18
+    whine = lp(sq(fr, d, 0.3), 0.15) * np.exp(-tt * 1.4) * 0.8 + sine(fr * 2, d) * np.exp(-tt * 2.0) * 0.3
+    return verb(mixdown(boom(0.7, 80, 30, 1.0), metal(70, 0.6, 0.7), whine, at(metal(900, 0.08, 0.2), 1.2)), 0.6, 0.4)
+
+
+def breaker_flip():
+    return verb(mixdown(metal(210, 0.25, 0.8), boom(0.25, 140, 60, 0.6)), 0.15, 0.2)
+
+
+def breaker_zap():
+    tt = t_(0.4)
+    buzz = sq(60 + 8 * np.sin(2 * np.pi * 30 * tt), 0.4, 0.5) * (np.random.default_rng(4).random(len(tt)) > 0.35)
+    return verb(mixdown(lp(buzz, 0.4) * env(len(tt), a=0.002, d=0.38) * 0.7, hp(noise(0.4), 0.5) * env(len(tt), a=0.002, d=0.2) * 0.6), 0.2, 0.25)
+
+
+def reboot():   # relays click in one by one, then the grid hums back up
+    tt = t_(1.6)
+    hum = sine(40 + 80 * (1 - np.exp(-np.maximum(tt - 0.45, 0) * 3)), 1.6) + 0.35 * sq(80 + 160 * (1 - np.exp(-np.maximum(tt - 0.45, 0) * 3)), 1.6)
+    hum = lp(hum, 0.18) * np.clip((tt - 0.45) * 2, 0, 1) * env(len(tt), a=0.01, d=0.01, s=1, r=0.3, sus_t=1.2)
+    clicks = mixdown(*[at(metal(500 + 200 * i, 0.07, 0.6), 0.12 * i) for i in range(3)])
+    return verb(mixdown(clicks, hum * 0.8), 0.4, 0.3)
+
+
+# ---------------------------------------------------------------- field journal
+def scribble():   # pencil on paper
+    tt = t_(0.32)
+    strokes = 0.5 + 0.5 * np.abs(np.sin(2 * np.pi * 9 * tt + 1.3 * np.sin(2 * np.pi * 3 * tt)))
+    return bp(noise(0.32), 0.25, 0.75) * strokes * env(len(tt), a=0.02, d=0.28) * 0.9
+
+
+def journal_note():   # paper slides in, a soft cold two-note mark
+    slide = bp(noise(0.3), 0.03, 0.25) * env(int(0.3 * SR), a=0.06, d=0.24)
+    a = tri(note(57), 0.5) * env(int(0.5 * SR), a=0.004, d=0.45) * 0.35
+    b = tri(note(64), 0.7) * env(int(0.7 * SR), a=0.004, d=0.65) * 0.3
+    return verb(mixdown(slide, at(lp(a, 0.3), 0.12), at(lp(b, 0.3), 0.26)), 0.4, 0.35)
+
+
+def secret():   # dev console unlock: four muffled square notes
+    parts = [at(lp(sq(note(n), 0.09, 0.25), 0.25) * env(int(0.09 * SR), a=0.003, d=0.08), i * 0.07)
+             for i, n in enumerate((57, 60, 64, 69))]
+    return verb(mixdown(*parts), 0.3, 0.3)
+
+
 if __name__ == '__main__':
-    peaks = dict(weld=0.4, ratchet=0.45, ui_move=0.35, ui_select=0.5, ui_back=0.45, ui_slide=0.45, rover_hum=0.5)
+    peaks = dict(weld=0.4, ratchet=0.45, ui_move=0.35, ui_select=0.5, ui_back=0.45, ui_slide=0.45, rover_hum=0.5, fire_loop=0.55, scribble=0.4, burn=0.6)
     for name in ('door_close door_open sting_dawn sting_clear sting_rescue sting_fail scratch banner_hit klaxon card_out '
                  'build_done repair_done ratchet weld power_on power_off place timer_start crate_whoosh crate_land '
-                 'crate_open rover_hum unpowered ui_move ui_select ui_back ui_slide').split():
+                 'crate_open rover_hum unpowered ui_move ui_select ui_back ui_slide '
+                 'meteor_fall meteor_impact meteor_alarm fire_loop burn outage breaker_flip breaker_zap reboot '
+                 'scribble journal_note secret').split():
         save(name, globals()[name](), peaks.get(name, 0.7))
     print('ok')

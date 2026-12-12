@@ -1,132 +1,349 @@
-extends PanelContainer
-## Created by PauseMenu only in a playable debug run. Actions affect the real run.
+extends Control
+## DEV CONSOLE. Unlocked by the Konami code on the pause menu (up up down down left right left right B A,
+## or the same on a d-pad), then F2 / the DEV CONSOLE button. Every action affects the real run.
+##
+## Add a button: put a line in _build_tabs() -> _btn(tab, "Label", callable, "tooltip").
+## Add a toggle: _toggle(tab, "Label", getter, setter).
 
+const S := 4.0
+const AMBER := Color(1.0, 0.82, 0.35)
+const GREEN := Color(0.45, 1.0, 0.6)
+const RED := Color(1.0, 0.4, 0.35)
+const CYAN := Color(0.4, 0.9, 1.0)
+const MUTED := Color(0.65, 0.7, 0.8)
+const BG := Color(0.07, 0.05, 0.06, 0.97)
+const EDGE := Color(0.55, 0.32, 0.22)
+const GAME := "res://scenes/main scenes/game.tscn"
+
+var _font: Font
 var _stats: Label
 var _feedback: Label
-var _box := VBoxContainer.new()
-var _loop: DayLoop
+var _tabs: TabBar
+var _pages: Array[Control] = []
+var _toggles: Array = []      # [CheckButton, getter]
+var _feed_t := 0.0
 
 func _ready() -> void:
-	_loop = get_tree().current_scene.day_loop
-	var style := GlassUI.panel()
-	style.set_content_margin_all(22)
-	add_theme_stylebox_override("panel", style)
-	_box.add_theme_constant_override("separation", 10)
-	add_child(_box)
-	_label("DEV TOOLS    /    SIMULATION PAUSED", 23, GlassUI.CYAN)
-	_stats = _label("", 16)
-	var hazards := _section("HAZARDS    /    Replaces active event and resumes play")
-	for kind in ["Solar Flare", "Dust Storm", "Meteorites", "Power Outage"]:
-		_button(hazards, kind, _spawn.bind(kind))
-	var vitals := _section("SURVIVAL    /    Set test conditions")
-	_button(vitals, "Full vitals", _restore)
-	_button(vitals, "Health 10%", BaseManager.set.bind("health", 10.0))
-	_button(vitals, "Empty oxygen", BaseManager.set.bind("oxygen_level", 0.0))
-	_button(vitals, "Zero warmth", BaseManager.set.bind("temp_level", 0.0))
-	var systems := _section("OUTPOST    /    Power and failures")
-	_button(systems, "Drain reactor", _energy.bind(0.0))
-	_button(systems, "Refill reactor", _energy.bind(100.0))
-	_button(systems, "Break nearest", _break_nearest)
-	_button(systems, "Repair all", _repair)
-	var run := _section("RUN    /    Supplies and clock")
-	_button(run, "+1 each item", _supplies)
-	_button(run, "+5 med kits", _kits)
-	_button(run, "Reset clock", _clock.bind(GameManager.day_length))
-	_button(run, "Last 5 seconds", _clock.bind(5.0))
-	_feedback = _label("Changes can be saved. Forced events ignore day and frequency limits.", 16, Hazards.AMBER)
-	var footer := _row()
-	_button(footer, "Clear hazard", Hazards.debug_hazard.bind("clear"))
-	_button(footer, "Back to pause", PauseMenu._close_dev)
-	_button(footer, "Resume  [F2]", PauseMenu.resume).grab_focus()
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	_font = GameFont.get_font()
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(center)
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(900, 0)
+	var sb := Polish.pixel_frame(BG, EDGE, 4)
+	sb.set_content_margin_all(20)
+	panel.add_theme_stylebox_override("panel", sb)
+	center.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	panel.add_child(box)
+	var head := HBoxContainer.new()
+	box.add_child(head)
+	var lamp := ColorRect.new()
+	lamp.custom_minimum_size = Vector2(10, 10)
+	lamp.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	lamp.color = GREEN
+	head.add_child(lamp)
+	var title := _label("  DEV CONSOLE", 22, AMBER)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title)
+	head.add_child(_label("SIMULATION PAUSED   F2 / ESC TO CLOSE", 12, MUTED))
+	_stats = _label("", 14, Color(0.95, 0.9, 0.82))
+	_stats.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_stats.custom_minimum_size.x = 860
+	box.add_child(_stats)
+	box.add_child(_rule())
+	_tabs = TabBar.new()
+	_tabs.add_theme_font_override("font", _font)
+	_tabs.add_theme_font_size_override("font_size", 15)
+	_tabs.add_theme_color_override("font_selected_color", AMBER)
+	_tabs.add_theme_color_override("font_unselected_color", MUTED)
+	_tabs.add_theme_color_override("font_hovered_color", Color.WHITE)
+	for st in ["tab_selected", "tab_unselected", "tab_hovered", "tab_focus"]:
+		var t := Polish.pixel_frame(Color(0.2, 0.11, 0.08) if st == "tab_selected" else Color(0.1, 0.06, 0.05), EDGE if st != "tab_selected" else AMBER, 2)
+		t.content_margin_top = 6
+		t.content_margin_bottom = 6
+		_tabs.add_theme_stylebox_override(st, t)
+	box.add_child(_tabs)
+	var stack := Control.new()
+	stack.custom_minimum_size = Vector2(860, 250)
+	box.add_child(stack)
+	_build_tabs(stack)
+	_tabs.tab_changed.connect(_show_tab)
+	_show_tab(0)
+	box.add_child(_rule())
+	_feedback = _label("Forced events ignore the day limit and the one-per-day rule.", 14, AMBER)
+	box.add_child(_feedback)
+	var foot := HBoxContainer.new()
+	foot.add_theme_constant_override("separation", 10)
+	box.add_child(foot)
+	var back := _make_button("BACK TO PAUSE", PauseMenu._close_dev, "")
+	foot.add_child(back)
+	var res := _make_button("RESUME GAME", PauseMenu.resume, "")
+	foot.add_child(res)
+	res.grab_focus()
 	_refresh()
 
-func _label(text: String, size: int, color := Color.WHITE) -> Label:
-	var label := Label.new()
-	label.text = text
-	label.add_theme_font_override("font", GameFont.get_font())
-	label.add_theme_font_size_override("font_size", size)
-	label.add_theme_color_override("font_color", color)
-	_box.add_child(label)
-	return label
+# ------------------------------------------------------------------ layout helpers
+func _label(text: String, size: int, col: Color) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_override("font", _font)
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", col)
+	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 1))
+	l.add_theme_constant_override("shadow_offset_x", 1)
+	l.add_theme_constant_override("shadow_offset_y", 1)
+	return l
 
-func _row() -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
-	_box.add_child(row)
-	return row
+func _rule() -> ColorRect:
+	var r := ColorRect.new()
+	r.custom_minimum_size = Vector2(0, 2)
+	r.color = Color(EDGE, 0.6)
+	return r
 
-func _section(title: String) -> HBoxContainer:
-	_label(title, 16, GlassUI.CYAN)
-	return _row()
-
-func _button(row: HBoxContainer, text: String, action: Callable) -> Button:
-	var button := Button.new()
-	button.text = text
-	button.custom_minimum_size = Vector2(180, 44)
-	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.add_theme_font_override("font", GameFont.get_font())
-	GlassUI.style_button(button, 17)
-	row.add_child(button)
-	button.pressed.connect(func() -> void:
-		_feedback.text = text + " applied."
+func _make_button(text: String, action: Callable, tip: String) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.tooltip_text = tip
+	b.custom_minimum_size = Vector2(200, 40)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.add_theme_font_override("font", _font)
+	b.add_theme_font_size_override("font_size", 14)
+	b.add_theme_color_override("font_color", Color(0.95, 0.85, 0.72))
+	b.add_theme_color_override("font_hover_color", Color.WHITE)
+	b.add_theme_color_override("font_focus_color", Color.WHITE)
+	b.add_theme_stylebox_override("normal", Polish.pixel_frame(Color(0.12, 0.07, 0.06), EDGE, 2))
+	b.add_theme_stylebox_override("hover", Polish.pixel_frame(Color(0.32, 0.15, 0.1), AMBER, 2))
+	b.add_theme_stylebox_override("pressed", Polish.pixel_frame(Color(0.45, 0.2, 0.12), AMBER, 2))
+	b.add_theme_stylebox_override("focus", Polish.pixel_frame(Color(0, 0, 0, 0), Color.WHITE, 2))
+	b.mouse_entered.connect(func() -> void: GameAudio.sfx("ui_move", -14.0))
+	b.pressed.connect(func() -> void:
+		GameAudio.sfx("ui_select", -10.0)
 		action.call()
-		if not is_queued_for_deletion():
+		if is_inside_tree():
 			_refresh())
-	return button
+	return b
 
-func _refresh() -> void:
-	_stats.text = "DAY %d    |    %ds left    |    HP %d    |    O2 %d    |    Heat %d    |    Energy %d    |    %.0f / %.0f kW" % [
-		GameManager.current_sol, ceili(_loop.time_left), BaseManager.health, BaseManager.oxygen_level,
-		BaseManager.temp_level, BaseManager.reactor_energy, BaseManager.current_power_draw, BaseManager.total_power]
+func _page(stack: Control, name: String) -> GridContainer:
+	_tabs.add_tab(name)
+	var g := GridContainer.new()
+	g.columns = 3
+	g.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	g.add_theme_constant_override("h_separation", 10)
+	g.add_theme_constant_override("v_separation", 10)
+	stack.add_child(g)
+	_pages.append(g)
+	return g
+
+func _btn(g: GridContainer, text: String, action: Callable, tip := "") -> void:
+	g.add_child(_make_button(text, func() -> void:
+		action.call()
+		_say(text), tip))
+
+func _toggle(g: GridContainer, text: String, getter: Callable, setter: Callable) -> void:
+	var b := _make_button(text, func() -> void: pass, "")
+	b.toggle_mode = true
+	b.button_pressed = getter.call()
+	b.toggled.connect(func(on: bool) -> void:
+		setter.call(on)
+		_say("%s %s" % [text, "ON" if on else "OFF"]))
+	g.add_child(b)
+	_toggles.append([b, getter, text])
+
+func _show_tab(i: int) -> void:
+	for k in _pages.size():
+		_pages[k].visible = k == i
+
+func _say(msg: String, col := GREEN) -> void:
+	if not is_inside_tree():
+		return
+	_feedback.text = "> " + msg
+	_feedback.add_theme_color_override("font_color", col)
+	_feed_t = 0.0
+
+# ------------------------------------------------------------------ actions
+func _world() -> Node:
+	return get_tree().current_scene
+
+func _surviving() -> bool:
+	if GameManager.current_phase != GameManager.Phase.SURVIVE:
+		_say("Only during the survival part of the day (after the rover).", RED)
+		return false
+	return true
+
+func _build_tabs(stack: Control) -> void:
+	var hz := _page(stack, " HAZARDS ")
+	for kind in ["Dust Storm", "Solar Flare", "Meteorites", "Power Outage"]:
+		_btn(hz, kind.to_upper(), _spawn.bind(kind), "Start now. Replaces whatever hazard is running.")
+	_btn(hz, "METEOR ON ME", func() -> void:
+		if _surviving():
+			PauseMenu.resume()
+			Hazards.drop_meteor_on_player())
+	_btn(hz, "NEXT HAZARD IN 3 S", func() -> void:
+		if _surviving():
+			Hazards.next_in(3.0))
+	_btn(hz, "END CURRENT HAZARD", func() -> void:
+		if BaseManager.outage:
+			Hazards._restore_grid()
+		Hazards.clear())
+	_btn(hz, "RESET DAILY SPECIAL", func() -> void: BaseManager.special_used = false, "Allows another meteor shower / outage today.")
+	_toggle(hz, "NO HAZARDS", func() -> bool: return Hazards.dev_no_hazards, func(on: bool) -> void: Hazards.dev_no_hazards = on)
+
+	var me := _page(stack, " SURVIVAL ")
+	_toggle(me, "GOD MODE", func() -> bool: return Hazards.dev_god, func(on: bool) -> void: Hazards.dev_god = on)
+	_btn(me, "FULL VITALS", func() -> void:
+		BaseManager.health = 100.0
+		BaseManager.oxygen_level = 100.0
+		BaseManager.temp_level = 100.0)
+	_btn(me, "HEALTH 10%", func() -> void: BaseManager.health = 10.0)
+	_btn(me, "EMPTY AIR", func() -> void: BaseManager.oxygen_level = 0.0)
+	_btn(me, "ZERO WARMTH", func() -> void: BaseManager.temp_level = 0.0)
+	_btn(me, "SET ME ON FIRE", func() -> void:
+		if _surviving():
+			Hazards.ignite())
+	_btn(me, "KILL ME", func() -> void:
+		if _surviving():
+			Hazards.dev_god = false
+			PauseMenu.resume()
+			Hazards._damage(999.0, "DEV CONSOLE"))
+	_btn(me, "TELEPORT: BENCH", _tp.bind("journal_bench", false))
+	_btn(me, "TELEPORT: BREAKER", _tp.bind("breaker", true))
+
+	var base := _page(stack, " OUTPOST ")
+	_btn(base, "DRAIN CORE", func() -> void:
+		BaseManager.reactor_energy = 0.0
+		BaseManager.calculate_power())
+	_btn(base, "REFILL CORE", func() -> void:
+		BaseManager.reactor_energy = 100.0
+		BaseManager.calculate_power())
+	_btn(base, "BREAK NEAREST", _break_nearest)
+	_btn(base, "BREAK EVERYTHING", func() -> void:
+		for m in BaseManager.active_modules.duplicate():
+			if is_instance_valid(m) and not m.is_constructing and not m.is_broken:
+				BaseManager.break_module_with_fx(m, true))
+	_btn(base, "REPAIR ALL", func() -> void:
+		if BaseManager.outage:
+			Hazards.resolve_outage()
+		for m in BaseManager.active_modules:
+			if is_instance_valid(m) and m.is_broken:
+				m.repair_module())
+	_btn(base, "FINISH BUILDS", func() -> void:
+		for m in get_tree().get_nodes_in_group("modules"):
+			if m is BaseModule and m.is_constructing:
+				m._finish_build())
+	_btn(base, "+1 OF EVERY ITEM", func() -> void:
+		for it in ShopCatalog.items():
+			GameManager.add_to_inventory(it.id))
+	_btn(base, "+5 MED KITS", func() -> void:
+		var kit := ShopCatalog.first_of("heal")
+		for i in 5:
+			GameManager.add_to_inventory(kit.id))
+	_btn(base, "DISCONNECT ALL CABLES", func() -> void:
+		BaseManager.begin_batch()
+		for c in get_tree().get_nodes_in_group("wires"):
+			if is_instance_valid(c) and c.has_method("disconnect_wire"):
+				c.disconnect_wire(c.hand_pos)
+		BaseManager.end_batch())
+
+	var run := _page(stack, " DAY & CLOCK ")
+	_toggle(run, "FREEZE CLOCK", func() -> bool: return Hazards.dev_freeze_clock, func(on: bool) -> void: Hazards.dev_freeze_clock = on)
+	_btn(run, "RESET CLOCK", func() -> void: _loop().time_left = GameManager.day_length)
+	_btn(run, "LAST 5 SECONDS", func() -> void: _loop().time_left = 5.0)
+	_btn(run, "CLEAR THIS DAY", func() -> void:
+		if _loop().running:
+			PauseMenu.resume()
+			_loop()._end_day()
+		else:
+			_say("The clock isn't running yet.", RED))
+	for d in [1, 3, 4, 5, 7]:
+		_btn(run, "JUMP TO DAY %d" % d, _jump.bind(d), "Starts that day fresh from the morning supply request.")
+
+	var jr := _page(stack, " JOURNAL ")
+	_btn(jr, "WRITE EVERY PAGE", Journal.write_all, "Fires every journal trigger.")
+	_btn(jr, "MARK ALL READ", Journal.mark_all_read)
+	_btn(jr, "WIPE JOURNAL", Journal.reset, "Back to the day-one basics.")
+	_btn(jr, "TEST NOTIFICATION", Journal.debug_slip)
+	_btn(jr, "WRITE: METEORITES", Journal.trigger.bind("hazard:Meteorites", true))
+	_btn(jr, "WRITE: POWER OUTAGE", Journal.trigger.bind("hazard:Power Outage", true))
+	_btn(jr, "OPEN ENCYCLOPEDIA", func() -> void:
+		var b := get_tree().get_first_node_in_group("journal_bench")
+		if b != null:
+			PauseMenu.resume()
+			b.call_deferred("open"))
+
+func _loop() -> DayLoop:
+	return _world().day_loop
 
 func _spawn(kind: String) -> void:
-	if kind == "Power Outage" and not BaseManager.has_module("Reactor"):
-		_feedback.text = "No reactor available."
+	if not _surviving():
+		return
+	if kind == "Power Outage" and (not BaseManager.has_module("Reactor") or not is_instance_valid(Hazards.breaker)):
+		_say("Needs the reactor and breaker box.", RED)
 		return
 	PauseMenu.resume()
 	Hazards.debug_hazard(kind)
 
-func _restore() -> void:
-	BaseManager.health = 100.0
-	BaseManager.oxygen_level = 100.0
-	BaseManager.temp_level = 100.0
-
-func _energy(amount: float) -> void:
-	BaseManager.reactor_energy = amount
-	BaseManager.calculate_power()
+func _tp(group: String, outside: bool) -> void:
+	var w := _world()
+	var target := get_tree().get_first_node_in_group(group) as Node2D
+	if target == null:
+		_say("Nothing to teleport to.", RED)
+		return
+	var p: Node2D = w.player
+	p.global_position = target.global_position + Vector2(0, 90)
+	p.set_outside_mode(outside, w.mars_bounds_rect if outside else Rect2())
+	w.wind_particles.active = outside
+	w.wind_player.volume_db = w.wind_volume_db if outside else -60.0
+	if outside and not w.wind_player.playing:
+		w.wind_player.play()
 
 func _break_nearest() -> void:
-	var pos: Vector2 = get_tree().current_scene.player.global_position
-	var nearest: BaseModule
-	var best := INF
+	var pos: Vector2 = _world().player.global_position
+	var best: BaseModule
+	var bd := INF
 	for m in BaseManager.active_modules:
-		if not is_instance_valid(m) or m.is_constructing or m.is_broken:
-			continue
-		var distance := pos.distance_squared_to(m.get_center())
-		if distance < best:
-			nearest = m
-			best = distance
-	if nearest == null:
-		_feedback.text = "No working modules left."
+		if is_instance_valid(m) and not m.is_constructing and not m.is_broken:
+			var d := pos.distance_squared_to(m.get_center())
+			if d < bd:
+				bd = d
+				best = m
+	if best == null:
+		_say("No working machines left.", RED)
 		return
-	BaseManager.break_module_with_fx(nearest, true)
-	_feedback.text = "Failed: " + nearest.module_name
+	BaseManager.break_module_with_fx(best, true)
 
-func _repair() -> void:
-	if BaseManager.outage:
-		Hazards.debug_hazard("clear")
-	for m in BaseManager.active_modules:
-		if is_instance_valid(m) and m.is_broken:
-			m.repair_module()
+func _jump(day: int) -> void:
+	PauseMenu.resume()
+	Hazards.clear()
+	GameManager.current_sol = clampi(day, 1, GameManager.total_days)
+	GameManager.begin_day()
+	SaveManager.save_day_start({}, GameManager.current_sol)
+	Transition.change_scene(GAME, 0.4)
 
-func _supplies() -> void:
-	for item in ShopCatalog.items():
-		GameManager.add_to_inventory(item.id)
+# ------------------------------------------------------------------ live readout
+func _process(delta: float) -> void:
+	_feed_t += delta
+	if Engine.get_process_frames() % 6 == 0:
+		_refresh()
 
-func _kits() -> void:
-	var kit := ShopCatalog.first_of("heal")
-	for i in 5:
-		GameManager.add_to_inventory(kit.id)
-
-func _clock(seconds: float) -> void:
-	_loop.time_left = seconds
+func _refresh() -> void:
+	var w := _world()
+	if w == null or not ("day_loop" in w) or w.day_loop == null:
+		return
+	var dl: DayLoop = w.day_loop
+	var hz: String = ["IDLE", "WARNING", "STORM", "METEORS", "OUTAGE", "BUSY"][Hazards._state]
+	var next: String = "-" if Hazards._next_at < 0.0 or Hazards._state != Hazards.S.IDLE else "%ds" % ceili(maxf(0.0, Hazards._next_at - Hazards._timer))
+	_stats.text = "DAY %d/%d  %s   CLOCK %d:%02d   HP %d  AIR %d  HEAT %d  CORE %d   PWR %d/%d KW\nHAZARD %s   NEXT %s   SPECIAL %s   BURN %.1fs   SLOW %.1fs   JOURNAL %d PAGES%s" % [
+		GameManager.current_sol, GameManager.total_days, ["INTRO", "BUILD", "ROVER", "SURVIVE", "DEBRIEF"][GameManager.current_phase],
+		int(dl.time_left) / 60, int(dl.time_left) % 60, BaseManager.health, BaseManager.oxygen_level, BaseManager.temp_level,
+		BaseManager.reactor_energy, BaseManager.current_power_draw, BaseManager.total_power, hz, next,
+		"USED" if BaseManager.special_used else ("READY" if GameManager.current_sol >= Hazards.SPECIAL_FROM_DAY else "DAY %d+" % Hazards.SPECIAL_FROM_DAY),
+		Hazards.burn_left, Hazards.slow_left, Journal.pages().size(), "  (UNREAD)" if Journal.has_unread() else ""]
+	for t in _toggles:
+		var b: Button = t[0]
+		b.set_pressed_no_signal(t[1].call())
+		b.text = "%s  [%s]" % [t[2], "ON" if b.button_pressed else "OFF"]

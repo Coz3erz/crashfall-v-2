@@ -551,9 +551,12 @@ func _ready() -> void:
 	_setup_background_music()
 	_setup_mars_zones_and_walls()
 	_setup_wind_effects()
+	_spawn_breaker()
+	_spawn_benches()
 	var snap: RunSnapshot = SaveManager.pending_resume
 	SaveManager.pending_resume = null
 	SaveManager.attach_world(self)
+	Journal.on_day_start()
 	if snap != null and snap.phase != "BUILD":
 		await _resume_run(snap)
 		return
@@ -565,6 +568,7 @@ func _ready() -> void:
 	await day_loop.reveal()
 	if day_loop._leaving:
 		return
+	Journal.present()   # morning is a quiet moment: tell the player what got written
 
 func _exit_tree() -> void:
 	SaveManager.detach_world(self)
@@ -628,6 +632,7 @@ func _resume_run(snap: RunSnapshot) -> void:
 	await day_loop.reveal()
 	if day_loop._leaving:
 		return
+	Journal.present()
 	if snap.phase == "SURVIVE":
 		var secs := int(ceil(day_loop.time_left))
 		await day_loop.banner("WELCOME BACK", "%d:%02d left until sunrise. Pick up where you left off." % [secs / 60, secs % 60], Color(0.4, 0.92, 1.0), 2.0)
@@ -637,6 +642,30 @@ func _resume_run(snap: RunSnapshot) -> void:
 	day_loop.start_timer()
 	player.set_input_locked(false)
 	SaveManager.request_checkpoint("resumed")
+
+## The breaker pole stands just outside, right of the exit door (Power Outage reset).
+func _spawn_breaker() -> void:
+	if outside_mars_area == null:
+		return
+	var b := Breaker.new()
+	b.name = "BreakerPole"
+	add_child(b)
+	b.global_position = _outside_spawn() + Vector2(250.0, 20.0)
+	b.anchor = _outside_spawn() + Vector2(128.0, -52.0)
+
+## The field journal lies on every bench in the base (bench = the two-tile seat in the tileset).
+const BENCH_LEFT := Vector2i(13, 3)
+const BENCH_RIGHT := Vector2i(14, 3)
+func _spawn_benches() -> void:
+	var tm := get_node_or_null("spacestation_layer_2") as TileMapLayer
+	if tm == null:
+		return
+	for c in tm.get_used_cells():
+		if tm.get_cell_source_id(c) == 2 and tm.get_cell_atlas_coords(c) == BENCH_LEFT \
+				and tm.get_cell_atlas_coords(c + Vector2i(1, 0)) == BENCH_RIGHT:
+			var bench := JournalBench.new()
+			add_child(bench)
+			bench.global_position = tm.to_global(tm.map_to_local(c)) + Vector2(32.0, -6.0)
 
 func _setup_background_music() -> void:
 	music_player = AudioStreamPlayer.new()

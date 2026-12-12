@@ -363,6 +363,7 @@ func _new_game() -> void:
 	if _busy:
 		return
 	SaveManager.begin_new_run()
+	Journal.reset()   # a new survivor starts a blank notebook
 	_start(play_scene)
 
 func _continue() -> void:

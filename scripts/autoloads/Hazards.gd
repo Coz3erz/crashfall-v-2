@@ -1,8 +1,15 @@
 # CHANGELOG (2026-11-16): Comms warning 8s; dust storms 65% of hazards; flare breaks go through BaseManager.break_module_with_fx; web builds use the cheap shader paths.
 extends Node
-## AUTOLOAD (name it Hazards, put it LAST in the autoload list).
-## Runs Mars hazards in SURVIVE. Direct solar links resist ordinary failures
-## and flares, but not meteorite impacts or a grid-wide outage.
+## AUTOLOAD "Hazards". Runs Mars hazards in SURVIVE.
+##
+## Everyday: Dust Storm, Solar Flare.
+## Late (from SPECIAL_FROM_DAY, at most ONE per day): Meteorites, Power Outage.
+##   Meteorites   -> scripts/hazards/MeteorShower.gd (rings, rocks, craters, fire)
+##   Power Outage -> scripts/hazards/Breaker.gd      (outdoor breaker box, 3 s switch minigame)
+##
+## Adding a hazard: write _start_xxx() that sets _state and emits EventBus.hazard_started("Name")
+## (the field journal listens), call _finish("Name") when done, give it a page in
+## scripts/journal/JournalEntries.gd (unlock "hazard:Name") and a button in scripts/ui/DevMenu.gd.
 @export_group("Hazard Audio")
 @export var solar_flare_sfx: AudioStream
 @export var solar_flare_volume_db: float = -8.0
@@ -19,6 +26,14 @@ const FLARE_FX_SECONDS := 5.25
 const STORM_FROM_DAY := 1
 const STORM_CHANCE := 0.65           # storms are now the more common hazard
 const COMMS := "Comms"
+const SPECIAL_FROM_DAY := 5                    ## meteorites / outages only after day 4
+const SPECIAL_CHANCE := [0.4, 0.6, 0.8, 1.0]   ## per hazard roll of the day, until one happens
+const METEOR_LEAD_IN := 2.6
+const METEOR_DAMAGE := 15.0
+const SLOW_SECONDS := 2.5
+const BURN_DAMAGE := 10.0
+const BURN_SECONDS := 4.0
+const SHOCK_DAMAGE := 4.0
 
 const AMBER := Color(1.0, 0.82, 0.35)
 const ORANGE := Color(1.0, 0.55, 0.25)
@@ -26,9 +41,15 @@ const CYAN := Color(0.45, 0.9, 1.0)
 const RED := Color(1.0, 0.4, 0.35)
 
 enum S { IDLE, WARNING, STORM, METEORS, OUTAGE, BUSY }
-var _reset_time := 0.0
-var slow_left := 0.0
+var slow_left := 0.0                 ## Player.gd halves speed while > 0
+var burn_left := 0.0
+var breaker: Breaker                 ## registered by the outdoor breaker box
+var _hazard_count := 0
 var _shower: MeteorShower
+# dev console toggles
+var dev_god := false
+var dev_freeze_clock := false
+var dev_no_hazards := false
 var _state: S = S.IDLE
 var _timer := 0.0
 var _next_at := -1.0
@@ -53,15 +74,26 @@ func _process(delta: float) -> void:
 		_next_at = BaseManager.hazard_interval * randf_range(0.6, 1.0)
 		_timer = 0.0
 	slow_left = maxf(0.0, slow_left - delta)
+	if dev_god:
+		BaseManager.health = 100.0
+		BaseManager.oxygen_level = 100.0
+		BaseManager.temp_level = 100.0
+	if burn_left > 0.0:
+		var step := minf(delta, burn_left)
+		burn_left -= step
+		_hurt(BURN_DAMAGE / BURN_SECONDS * step, "BURNED IN METEORITE FIRE", false)
 	match _state:
 		S.OUTAGE:
 			_tick_outage(delta)
 		S.METEORS:
-			if _shower.advance(delta):
-				_shower.queue_free()
+			if not is_instance_valid(_shower) or _shower.finished():
+				if is_instance_valid(_shower):
+					_shower.queue_free()
+				_shower = null
 				_finish("Meteorites")
 		S.IDLE:
-			_timer += delta
+			if not dev_no_hazards:
+				_timer += delta
 			if _timer >= _next_at:
 				_launch()
 		S.WARNING:
@@ -77,10 +109,16 @@ func _process(delta: float) -> void:
 # ---------------------------------------------------------------- public
 func clear() -> void:
 	_gen += 1
-	_reset_time = 0.0
 	slow_left = 0.0
+	burn_left = 0.0
+	_hazard_count = 0
 	if is_instance_valid(_shower):
 		_shower.queue_free()
+	_shower = null
+	if is_instance_valid(breaker):
+		breaker.cancel()
+	if _fx != null:
+		_fx.warn_label.hide()
 	_state = S.IDLE
 	_next_at = -1.0
 	_timer = 0.0
@@ -108,9 +146,10 @@ func demo(kind: String) -> void:
 
 # ---------------------------------------------------------------- scheduling
 func _launch() -> void:
-	if GameManager.current_sol > 4 and not BaseManager.special_used and randf() < 0.5:
-		BaseManager.special_used = true
-		if randf() < 0.5 and BaseManager.has_module("Reactor"):
+	_hazard_count += 1
+	if special_allowed() and randf() < SPECIAL_CHANCE[mini(_hazard_count - 1, SPECIAL_CHANCE.size() - 1)]:
+		BaseManager.special_used = true   # one meteor shower OR one outage per day, never both
+		if randf() < 0.5 and BaseManager.has_module("Reactor") and is_instance_valid(breaker):
 			_start_outage()
 		else:
 			_start_meteors()
@@ -127,6 +166,14 @@ func _finish(hazard_name: String) -> void:
 	_next_at = maxf(20.0, BaseManager.hazard_interval * randf_range(0.8, 1.2))
 	EventBus.hazard_ended.emit(hazard_name)
 
+func special_allowed() -> bool:
+	return GameManager.current_sol >= SPECIAL_FROM_DAY and not BaseManager.special_used
+
+## Seconds until the next hazard roll (dev console).
+func next_in(sec: float) -> void:
+	if _state == S.IDLE and _next_at >= 0.0:
+		_timer = maxf(0.0, _next_at - sec)
+
 func _restore_grid() -> void:
 	BaseManager.outage = false
 	for m in BaseManager.active_modules:
@@ -134,9 +181,9 @@ func _restore_grid() -> void:
 			m.repair_module()
 	BaseManager.calculate_power()
 
-## Debug launches replace the current event without rolling or consuming a daily slot.
+## Dev console launches replace the current event without rolling or using the daily slot.
 func debug_hazard(kind: String) -> void:
-	if not OS.is_debug_build() or GameManager.current_phase != GameManager.Phase.SURVIVE:
+	if GameManager.current_phase != GameManager.Phase.SURVIVE:
 		return
 	if BaseManager.outage:
 		_restore_grid()
@@ -147,55 +194,90 @@ func debug_hazard(kind: String) -> void:
 		"Meteorites": _start_meteors()
 		"Power Outage": _start_outage()
 
+# ---------------------------------------------------------------- power outage
 func _start_outage() -> void:
 	_state = S.OUTAGE
-	_reset_time = 0.0
-	BaseManager.outage = true
-	for m in BaseManager.active_modules:
-		if is_instance_valid(m) and m.module_name == "Reactor":
-			BaseManager.break_module_with_fx(m, true)
+	BaseManager.outage = true            # the reactor itself is fine; it just goes dark until the breaker is reset
 	BaseManager.calculate_power()
+	GameAudio.sfx("outage", -2.0, 0.0, 0.0)
+	_fx._shake = 7.0
+	_fx.blackout()
 	EventBus.hazard_started.emit("Power Outage")
+	_fx.toast("POWER OUTAGE! The reactor breaker tripped. Reset the breaker pole right outside the exit.", RED)
 
-# Check the switch at the end of each one-second beat. The player can
-# change it during the beat; leaving the exterior cancels the attempt.
-func _tick_outage(delta: float) -> void:
-	var player := get_tree().get_first_node_in_group("player")
+## Guidance only; Breaker.gd runs the reset and calls resolve_outage().
+func _tick_outage(_delta: float) -> void:
 	var label := _fx.warn_label
+	if is_instance_valid(breaker) and breaker.busy():
+		label.visible = false
+		return
+	var player := get_tree().get_first_node_in_group("player")
 	label.visible = true
-	if player == null or not player.is_outside or player.input_locked:
-		_reset_time = 0.0
-		label.text = "POWER OUTAGE  |  Go outside to reset"
-		return
-	var held := Input.is_action_pressed("interact")
-	var key := InputSupport.label("interact")
-	if _reset_time == 0.0 and not held:
-		label.text = "RESET  |  Hold %s to start" % key
-		return
-	var beat := int(_reset_time)
-	_reset_time += delta
-	if int(_reset_time) > beat and held != (beat != 1):
-		_reset_time = 0.0
-		_fx.toast("Missed switch. Retry: hold, release, hold.", RED)
-		return
-	if _reset_time >= 3.0:
-		_reset_time = 0.0
-		_restore_grid()
-		label.hide()
-		_fx.toast("Reactor reset. Power grid reconnected.", CYAN)
-		_finish("Power Outage")
-		return
-	beat = int(_reset_time)
-	var action := "RELEASE" if beat == 1 else "HOLD"
-	label.text = "RESET %d/3  |  %s %s  |  %.1f s" % [beat + 1, action, key, beat + 1 - _reset_time]
+	label.add_theme_color_override("font_color", Color(1.0, 0.45, 0.32))
+	label.modulate.a = 1.0 if fmod(_fx._t, 1.0) < 0.6 else 0.55
+	label.text = "POWER OUTAGE  |  " + ("The breaker pole is right of the exit door" if player != null and player.is_outside else "Go outside and reset the breaker")
 
+func resolve_outage() -> void:
+	if _state != S.OUTAGE:
+		return
+	_restore_grid()
+	_fx.warn_label.hide()
+	_fx.warn_label.add_theme_color_override("font_color", Color(1.0, 0.8, 0.3))
+	_fx.toast("Breaker reset. The grid is back online.", CYAN)
+	_finish("Power Outage")
+
+func shock() -> void:
+	_hurt(SHOCK_DAMAGE, "ELECTROCUTED AT THE BREAKER", true)
+	_fx._shake = 5.0
+
+# ---------------------------------------------------------------- meteorites
 func _start_meteors() -> void:
+	var world := get_tree().current_scene
+	if world == null:
+		return
 	_state = S.METEORS
 	_shower = MeteorShower.new()
-	_shower.z_index = 350
-	add_child(_shower)
+	_shower.lead_in = METEOR_LEAD_IN
+	world.add_child(_shower)
 	EventBus.hazard_started.emit("Meteorites")
-	_fx.toast("Meteorites! Dodge the rings and avoid burning ground.", ORANGE)
+	_fx.meteor_warning(METEOR_LEAD_IN)
+	_fx.toast("Meteor shower! Get out of the red rings. Craters burn for 4 seconds.", ORANGE)
+
+## Dev console: one rock on the player, outside any shower.
+func drop_meteor_on_player() -> void:
+	var world := get_tree().current_scene
+	var p := get_tree().get_first_node_in_group("player") as Node2D
+	if world == null or p == null:
+		return
+	var one := MeteorShower.new()
+	one.remaining = 0
+	one.standalone = true
+	world.add_child(one)
+	one.drop(p.global_position)
+
+func hit_player() -> void:
+	slow_left = SLOW_SECONDS
+	_hurt(METEOR_DAMAGE, "CRUSHED BY A METEORITE", true)
+	_attach_player_fx()
+
+## Burning crater: 10 damage over 4 s. Doesn't stack while already burning.
+func ignite() -> void:
+	if burn_left > 0.0:
+		return
+	burn_left = BURN_SECONDS
+	GameAudio.sfx("burn", -5.0, 0.08, 0.0)
+	_fx.hurt_flash(Color(1.0, 0.45, 0.05))
+	_attach_player_fx()
+
+func shake(amount: float) -> void:
+	_fx._shake = maxf(_fx._shake, amount)
+
+func _attach_player_fx() -> void:
+	var p := get_tree().get_first_node_in_group("player") as Node2D
+	if p != null and p.get_node_or_null("HazardPlayerFx") == null:
+		var fx := MeteorShower.PlayerFx.new()
+		fx.name = "HazardPlayerFx"
+		p.add_child(fx)
 
 # ---------------------------------------------------------------- solar flare
 func _start_flare() -> void:
@@ -285,8 +367,14 @@ func _break_modules(only_running: bool) -> int:
 	return count
 
 func _damage(amount: float, reason: String) -> void:
+	_hurt(amount, reason, true)
+
+func _hurt(amount: float, reason: String, flash: bool) -> void:
+	if dev_god or GameManager.current_phase != GameManager.Phase.SURVIVE:
+		return
 	BaseManager.health = maxf(0.0, BaseManager.health - amount)
-	_fx.hurt_flash()
+	if flash:
+		_fx.hurt_flash()
 	if BaseManager.health <= 0.0 and not BaseManager.day_failed_sent:
 		BaseManager.day_failed_sent = true
 		GameManager.day_failed.emit(reason)
@@ -446,7 +534,7 @@ void fragment(){
 		warn_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		warn_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 		warn_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
-		warn_label.position.y = 90
+		warn_label.position.y = 210
 		warn_label.add_theme_font_override("font", GameFont.get_font())
 		warn_label.add_theme_font_size_override("font_size", 34)
 		warn_label.add_theme_color_override("font_color", Color(1.0, 0.8, 0.3))
@@ -510,6 +598,7 @@ void fragment(){
 			(edge.material as ShaderMaterial).set_shader_parameter("pulse", 0.35 + 0.65 * p)
 		if hurt.color.a > 0.0:
 			hurt.color.a = maxf(0.0, hurt.color.a - delta * 1.6)
+		_tick_meteor_warning(delta)
 
 	# ---------------- storm
 	func start_storm() -> void:
@@ -590,10 +679,42 @@ void fragment(){
 			beep.pitch_scale = 1.0 + (8 - s) * 0.05
 			beep.play()
 
-	func hurt_flash() -> void:
-		hurt.color.a = 0.45
+	func hurt_flash(col: Color = Color(1.0, 0.15, 0.05)) -> void:
+		hurt.color = Color(col.r, col.g, col.b, 0.45)
+
+	## Lights die: a short dark dip over the whole screen.
+	func blackout() -> void:
+		hurt.color = Color(0.0, 0.0, 0.02, 0.85)
+
+	var _meteor_left := 0.0
+	var _meteor_beep := 0.0
+	func meteor_warning(sec: float) -> void:
+		_meteor_left = sec
+		_meteor_beep = 0.0
+		(edge.material as ShaderMaterial).set_shader_parameter("col", Color(1.0, 0.22, 0.12))
+		warn_label.add_theme_color_override("font_color", Color(1.0, 0.45, 0.32))
+		warn_label.text = "METEOR SHOWER INBOUND"
+		show_warning(true)
+
+	func _tick_meteor_warning(delta: float) -> void:
+		if _meteor_left <= 0.0:
+			return
+		_meteor_left -= delta
+		_meteor_beep -= delta
+		if _meteor_beep <= 0.0 and _meteor_left > 0.3:
+			_meteor_beep = 0.9
+			GameAudio.sfx("meteor_alarm", -6.0, 0.0, 0.0)
+		if _meteor_left <= 0.0:
+			_end_meteor_warning()
+
+	func _end_meteor_warning() -> void:
+		_meteor_left = 0.0
+		show_warning(false)
+		(edge.material as ShaderMaterial).set_shader_parameter("col", Color(1.0, 0.7, 0.2))
+		warn_label.add_theme_color_override("font_color", Color(1.0, 0.8, 0.3))
 
 	func stop_all() -> void:
+		_end_meteor_warning()
 		if is_instance_valid(_flare_age_tween):
 			_flare_age_tween.kill()
 		_set_flare_opacity(0.0)
@@ -645,81 +766,3 @@ void fragment(){
 		tw.tween_interval(4.5)
 		tw.tween_property(p, "modulate:a", 0.0, 0.5)
 		tw.tween_callback(p.queue_free)
-
-# World-space telegraphs use the same coordinates and radius as the damage checks.
-class MeteorShower extends Node2D:
-	const FALL := 1.2
-	const FIRE := 4.0
-	const RADIUS := 65.0
-	var remaining := 8
-	var next_drop := 0.0
-	var spots: Array[Dictionary] = []
-	var burn_ticks := 0
-	var tick_left := 0.0
-
-	func advance(delta: float) -> bool:
-		var player := get_tree().get_first_node_in_group("player") as Node2D
-		if burn_ticks > 0:
-			tick_left -= delta
-			while tick_left <= 0.0 and burn_ticks > 0:
-				tick_left += 1.0
-				burn_ticks -= 1
-				Hazards._damage(2.5, "METEORITE BURNS")
-		next_drop -= delta
-		if remaining > 0 and next_drop <= 0.0:
-			spots.append({"pos": _target(player), "age": -FALL})
-			remaining -= 1
-			next_drop += 0.85
-		for i in range(spots.size() - 1, -1, -1):
-			var spot := spots[i]
-			var pos: Vector2 = spot.pos
-			var falling: bool = spot.age < 0.0
-			spot.age += delta
-			if spot.age < 0.0:
-				continue
-			var touching: bool = player != null and not player.is_outside and player.global_position.distance_to(pos) <= RADIUS
-			if falling:
-				for m in BaseManager.active_modules.duplicate():
-					if is_instance_valid(m) and not m.is_broken and not m.is_constructing and m.get_footprint().has_point(pos):
-						BaseManager.break_module_with_fx(m, true)
-				if touching:
-					Hazards.slow_left = 2.0
-					Hazards._damage(15.0, "METEORITE IMPACT")
-			if spot.age >= FIRE:
-				spots.remove_at(i)
-			elif touching and burn_ticks == 0:
-				burn_ticks = 4
-				tick_left = 1.0
-				Hazards._fx.toast("Burning! Losing 10 health over 4 seconds.", ORANGE)
-		queue_redraw()
-		return remaining == 0 and spots.is_empty() and burn_ticks == 0
-
-	func _target(player: Node2D) -> Vector2:
-		if remaining % 3 == 2 and player != null and not player.is_outside:
-			return player.global_position
-		var modules := BaseManager.active_modules.filter(func(m): return is_instance_valid(m) and not m.is_constructing)
-		var center := Vector2(420, 400)
-		if not modules.is_empty():
-			center = modules.pick_random().get_center()
-		return center if remaining == 4 else center + Vector2.RIGHT.rotated(randf() * TAU) * randf_range(75, 220)
-
-	func _draw() -> void:
-		for spot in spots:
-			var p: Vector2 = spot.pos
-			var age: float = spot.age
-			if age < 0.0:
-				draw_circle(p, RADIUS, Color(1, 0.1, 0, 0.22))
-				draw_arc(p, RADIUS, 0, TAU, 40, RED, 4)
-				draw_arc(p, RADIUS * -age / FALL, 0, TAU, 40, AMBER, 3)
-				var rock := p + Vector2(-150, -540) * -age / FALL
-				draw_line(rock, rock + Vector2(-22, -80), ORANGE, 14)
-				draw_circle(rock, 18, AMBER)
-				draw_circle(rock, 13, Color("502832"))
-			else:
-				draw_circle(p, RADIUS, Color(0.95, 0.18, 0.02, 0.52))
-				draw_arc(p, RADIUS, 0, TAU * (1.0 - age / FIRE), 40, AMBER, 4)
-				for i in 9:
-					var ember := p + Vector2.RIGHT.rotated(i * 2.4) * (i * 6.0)
-					var tip := ember + Vector2(4, -14 + 9 * sin(age * 16 + i))
-					draw_line(ember, tip, ORANGE, 11)
-					draw_circle(ember, 5, AMBER)

@@ -327,7 +327,8 @@ func _process(delta: float) -> void:
 			kit_lbl.text = "MED KITS %d  [H] USE" % kits
 	if not running or ended:
 		return
-	time_left = maxf(0.0, time_left - delta)
+	if not Hazards.dev_freeze_clock:
+		time_left = maxf(0.0, time_left - delta)
 	var secs := int(ceil(time_left))
 	if secs != _shown_secs:
 		_shown_secs = secs
@@ -401,6 +402,7 @@ func _end_day() -> void:
 			get_tree().change_scene_to_file(path)
 		return
 	SaveManager.save_day_start({}, day + 1)   # single authoritative next-day checkpoint, written before the card
+	Journal.present()
 	await _card("DAY %d CLEAR" % day, "Nice work! Tomorrow is harder.", CYAN, 2.4, false, false, "clear")
 	if _leaving:
 		return
@@ -416,6 +418,7 @@ func _on_failed(reason: String) -> void:
 	running = false
 	# Equipped gear the player still owns; checkpointed before anything resets.
 	var loadout := GameManager.owned_loadout()
+	Journal.trigger("death")
 	SaveManager.save_day_start(loadout)   # retry checkpoint first, so quitting mid-sequence is safe
 	GameManager.current_phase = GameManager.Phase.DEBRIEF
 	Hazards.clear()
@@ -457,7 +460,21 @@ func _death_sequence(reason: String) -> void:
 	msg.add_theme_font_override("font", font)
 	msg.add_theme_font_size_override("font_size", 26)
 	msg.add_theme_color_override("font_color", Color(1.0, 0.62, 0.3))
+	var tip := "New notes were written in the Encyclopedia.\nRead them at the bench in the base." if Journal.has_news() \
+		else "Check the Encyclopedia on the bench in the base\nto learn what hit you."
 	msg.text = "SIGNAL LOST\n\n%s\n\nStarting day %d again..." % [reason.capitalize(), GameManager.current_sol]
+	var hint := Label.new()
+	hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	hint.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	hint.offset_bottom = -90
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.add_theme_font_override("font", font)
+	hint.add_theme_font_size_override("font_size", 18)
+	hint.add_theme_color_override("font_color", Color(1.0, 0.95, 0.84))
+	hint.text = tip
+	hint.modulate.a = 0.0
+	layer_fx.add_child(hint)
 	msg.modulate.a = 0.0
 	layer_fx.add_child(msg)
 	var snd := AudioStreamPlayer.new()
@@ -476,7 +493,9 @@ func _death_sequence(reason: String) -> void:
 	tw.tween_property(flash, "color:a", 0.0, 0.9)
 	tw.parallel().tween_property(black, "color:a", 1.0, 1.7).set_delay(0.5)
 	tw.tween_property(msg, "modulate:a", 1.0, 0.6)
-	tw.tween_interval(2.0)
+	tw.tween_property(hint, "modulate:a", 1.0, 0.4)
+	tw.tween_callback(Journal.present)
+	tw.tween_interval(2.6)
 	await tw.finished
 	if _leaving:
 		return

@@ -1,0 +1,68 @@
+class_name JournalBench
+extends Node2D
+## A bench in the base with the field journal lying on it (game.gd spawns one per bench tile pair).
+## Walk up and press interact to read the Encyclopedia. The game pauses while the book is open.
+## A bobbing "!" shows when something new has been written that hasn't been read yet.
+
+const PX := 4.0
+const REACH := 110.0
+
+var _t := 0.0
+var _near := false
+var _layer: CanvasLayer
+
+func _ready() -> void:
+	z_index = 1
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	add_to_group("journal_bench")
+
+func _player() -> Node2D:
+	return get_tree().get_first_node_in_group("player") as Node2D
+
+func _process(delta: float) -> void:
+	_t += delta
+	var p := _player()
+	_near = p != null and not p.is_outside and not p.is_build_mode and p.global_position.distance_to(global_position + Vector2(0, 50)) <= REACH
+	queue_redraw()
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not _near or is_instance_valid(_layer) or not event.is_action_pressed("interact") or event.is_echo():
+		return
+	var p := _player()
+	if p == null or p.input_locked or p.current_wire != null or get_tree().paused:
+		return
+	get_viewport().set_input_as_handled()
+	open()
+
+func open() -> void:
+	_layer = CanvasLayer.new()
+	_layer.layer = 155
+	_layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	get_tree().current_scene.add_child(_layer)
+	var book := Encyclopedia.new()
+	_layer.add_child(book)
+	GameAudio.sfx("ui_select", -10.0)
+	get_tree().paused = true
+	book.closed.connect(func() -> void:
+		if is_instance_valid(_layer):
+			_layer.queue_free()
+		_layer = null
+		if not PauseMenu.opened:
+			get_tree().paused = false)
+
+func _draw() -> void:
+	var tex := PixelKit.tex("journal")
+	if tex != null:
+		draw_texture_rect(tex, Rect2(-28, -26, 64, 44), false)
+	var bob := PX if fmod(_t, 0.8) < 0.4 else 0.0
+	if _near and not is_instance_valid(_layer):
+		PixelKit.plate(self, Vector2(0, -76 - bob), "%s  READ JOURNAL" % InputSupport.label("interact"), Color(0.55, 1.0, 0.7))
+	elif Journal.has_unread():
+		# pixel "!" speech mark
+		var c := Color(1.0, 0.82, 0.35)
+		var x := 4.0
+		var y := -64.0 - bob
+		draw_rect(Rect2(x - PX * 2, y - PX * 8, PX * 5, PX * 10), Color("0c0e18"))
+		draw_rect(Rect2(x - PX, y - PX * 7, PX * 3, PX * 8), Color("1b1d2b"))
+		draw_rect(Rect2(x, y - PX * 6, PX, PX * 4), c * 1.4)
+		draw_rect(Rect2(x, y - PX, PX, PX), c * 1.4)

@@ -305,7 +305,7 @@ func _draw_state() -> void:
 		_icon(0 if fmod(t, 0.5) < 0.25 else 1, 0.0)
 	elif power_k < 0.5 and kind != "Solar Panel" and kind != "Reactor":
 		_icon(2 if fmod(t, 0.9) < 0.6 else 3, 0.0, Color(1, 1, 1, 1.0 - power_k * 2.0))
-	elif kind == "Reactor" and BaseManager.reactor_energy <= 0.0:
+	elif kind == "Reactor" and (BaseManager.reactor_energy <= 0.0 or BaseManager.outage):
 		_icon(2 if fmod(t, 0.9) < 0.6 else 3, 0.0)
 
 func _brackets(pad: float, arm: float, col: Color) -> void:

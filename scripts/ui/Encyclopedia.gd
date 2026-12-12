@@ -9,55 +9,8 @@ class_name Encyclopedia
 
 signal closed
 
-const ENTRIES: Array = [
-	{"title": "Your Goal", "text": "Rescue lands at the end of day 7. Until then, keep yourself alive.\n\nEach day has three parts. In the morning you send a supply request. The rover drops it outside, you build and wire everything, then you hold the base until sunrise (about 3 minutes and 20 seconds).\n\nThree bars matter: AIR, WARMTH and HEALTH. If air or warmth reaches zero, health starts falling. If health reaches zero, the day starts over.",
-		"diagram": [{"shape": "rect", "pos": [0.04, 0.3], "size": [0.24, 0.32]}, {"shape": "label", "pos": [0.16, 0.85], "text": "Order"},
-			{"shape": "arrow", "from": [0.3, 0.46], "to": [0.38, 0.46]},
-			{"shape": "rect", "pos": [0.4, 0.3], "size": [0.24, 0.32]}, {"shape": "label", "pos": [0.52, 0.85], "text": "Build"},
-			{"shape": "arrow", "from": [0.66, 0.46], "to": [0.74, 0.46]},
-			{"shape": "rect", "pos": [0.76, 0.3], "size": [0.2, 0.32], "fill": true}, {"shape": "label", "pos": [0.86, 0.85], "text": "Survive"}]},
-	{"title": "Controls", "text": "Move: {move}\nGrab, plug, drop, fix: {interact}\nBuild mode: {build_mode}\nNext machine in build mode: {cycle_module}\nRotate a socket: {rotate_port}\nMed kit: {use_medkit}\nPause and Encyclopedia: {pause_game}\n\nHold {interact} next to a broken machine to repair it.\n\nTab or RB skips the rover drop-off."},
-	{"title": "Supply Requests", "text": "Every morning you pick what the rover brings. Everything has a weight, and the rover has a limit: 2400 kg on day 1, then 600 kg more each day up to 4800 kg on day 5.\n\nWeights: Solar Panel 350, Oxygen Maker 900, Space Heater 700, Comms Dish 450, Med Kit 150.\n\nLimits per request: 2 Solar Panels, 5 Med Kits.\n\nThe base is rebuilt from scratch each morning, so order what you need every day.\n\nIf you die, gear you were still carrying comes back free for the retry. Spent med kits don't.",
-		"diagram": [{"shape": "rect", "pos": [0.05, 0.35], "size": [0.9, 0.25]}, {"shape": "rect", "pos": [0.05, 0.35], "size": [0.58, 0.25], "fill": true},
-			{"shape": "label", "pos": [0.34, 0.85], "text": "Used"}, {"shape": "label", "pos": [0.8, 0.85], "text": "Left"}]},
-	{"title": "Building", "text": "Press {build_mode}, aim, and press {interact} to place a machine. You can't build too close to the reactor or in front of the exit.\n\nA placed machine is only a blueprint. Stand inside its ring and it builds itself. Walk out and the work pauses.\n\nBuild times: Solar Panel 6 s, Oxygen Maker and Space Heater 7 s, Comms Dish 10 s.",
-		"diagram": [{"shape": "circle", "pos": [0.5, 0.5], "r": 0.2}, {"shape": "rect", "pos": [0.42, 0.34], "size": [0.16, 0.32], "fill": true},
-			{"shape": "label", "pos": [0.5, 0.97], "text": "Stay in the ring"}]},
-	{"title": "Cables", "text": "Every power output has one cable. Walk up to it and press {interact} to grab it, carry it to a socket and press {interact} again.\n\nCables stretch as far as you like, but you slow down the farther you pull.\n\nThe reactor's input only takes Solar Panel cables, and as many as you have. Every other socket holds one cable.\n\nThe reactor has 3 outputs, so it can run at most 3 machines.\n\nIn build mode you can click a socket to rotate it to another side.",
-		"diagram": [{"shape": "rect", "pos": [0.04, 0.3], "size": [0.22, 0.34]}, {"shape": "label", "pos": [0.15, 0.88], "text": "Panel"},
-			{"shape": "arrow", "from": [0.28, 0.47], "to": [0.38, 0.47]},
-			{"shape": "circle", "pos": [0.5, 0.47], "r": 0.1}, {"shape": "label", "pos": [0.5, 0.88], "text": "Reactor"},
-			{"shape": "arrow", "from": [0.62, 0.47], "to": [0.72, 0.47]},
-			{"shape": "rect", "pos": [0.74, 0.3], "size": [0.22, 0.34]}, {"shape": "label", "pos": [0.85, 0.88], "text": "Machine"}]},
-	{"title": "The Reactor", "text": "The reactor makes no power by itself. It collects it from Solar Panels and shares it.\n\n1 panel: 50 kW\n2 panels: 100 kW\nEach extra panel doubles the output.\n\nMachines on the reactor get power one at a time until it runs out. A machine that doesn't fit stays off.\n\nThe reactor has an energy bar that drains faster the more power you use. When it's empty, everything on the reactor shuts down.\n\nMeteorites and outages can disable the reactor from day 5.",
-		"diagram": [{"shape": "rect", "pos": [0.05, 0.12], "size": [0.2, 0.3]}, {"shape": "rect", "pos": [0.05, 0.56], "size": [0.2, 0.3]},
-			{"shape": "arrow", "from": [0.27, 0.27], "to": [0.47, 0.44]}, {"shape": "arrow", "from": [0.27, 0.71], "to": [0.47, 0.54]},
-			{"shape": "circle", "pos": [0.62, 0.49], "r": 0.13}, {"shape": "label", "pos": [0.62, 0.57], "text": "100"},
-			{"shape": "label", "pos": [0.88, 0.57], "text": "kW"}]},
-	{"title": "Solar Panels", "text": "Panels work in two ways.\n\nPANEL TO REACTOR\nAdds to the reactor and doubles its output. This is how you power several machines.\n\nPANEL STRAIGHT TO A MACHINE\nThat machine runs off the panel alone. It uses no reactor power and resists random failures. The catch: the panel now feeds only that one machine.\n\nPanels resist flares and random failures. A dust storm halves their output, but a direct link still carries 25 kW, enough for any one machine.\n\nGood trick: plug the Oxygen Maker straight into a panel to reduce failures.",
-		"diagram": [{"shape": "rect", "pos": [0.04, 0.32], "size": [0.24, 0.34]}, {"shape": "label", "pos": [0.16, 0.9], "text": "Panel"},
-			{"shape": "arrow", "from": [0.3, 0.4], "to": [0.58, 0.18]}, {"shape": "circle", "pos": [0.72, 0.18], "r": 0.09}, {"shape": "label", "pos": [0.72, 0.42], "text": "x2"},
-			{"shape": "arrow", "from": [0.3, 0.58], "to": [0.58, 0.78]}, {"shape": "rect", "pos": [0.6, 0.64], "size": [0.22, 0.28], "fill": true}, {"shape": "label", "pos": [0.9, 0.84], "text": "safe"}]},
-	{"title": "Power Budget", "text": "What each machine uses:\n\nOxygen Maker: 20 kW\nSpace Heater: 20 kW\nComms Dish: 15 kW\n\nOne panel (50 kW) runs the Oxygen Maker and the heater with 10 kW to spare.\n\nTwo panels (100 kW) run everything at once.\n\nA dust storm halves reactor output, so 100 kW becomes 50 until it passes.",
-		"diagram": [{"shape": "rect", "pos": [0.08, 0.5], "size": [0.14, 0.4], "fill": true}, {"shape": "label", "pos": [0.15, 0.4], "text": "O2"},
-			{"shape": "rect", "pos": [0.3, 0.5], "size": [0.14, 0.4], "fill": true}, {"shape": "label", "pos": [0.37, 0.4], "text": "Heat"},
-			{"shape": "rect", "pos": [0.52, 0.4], "size": [0.14, 0.5], "fill": true}, {"shape": "label", "pos": [0.59, 0.3], "text": "Shld"},
-			{"shape": "rect", "pos": [0.74, 0.6], "size": [0.14, 0.3], "fill": true}, {"shape": "label", "pos": [0.81, 0.5], "text": "Com"},
-			{"shape": "line", "from": [0.04, 0.9], "to": [0.96, 0.9]}]},
-	{"title": "Air and Warmth", "text": "A powered Oxygen Maker refills AIR. A powered Space Heater refills WARMTH.\n\nBefore you build your first one, its bar drains slowly. Once it's built, it drains three times faster whenever it isn't running.\n\nOn day 1, air lasts about 16 seconds with no working Oxygen Maker. Both bars drain 20% faster each day.\n\nIf either bar hits zero, health drains. Health never comes back by itself. A Med Kit restores 45 health ({use_medkit}).",
-		"diagram": [{"shape": "rect", "pos": [0.04, 0.12], "size": [0.3, 0.3]}, {"shape": "arrow", "from": [0.36, 0.27], "to": [0.6, 0.27]}, {"shape": "label", "pos": [0.8, 0.32], "text": "Air"},
-			{"shape": "rect", "pos": [0.04, 0.58], "size": [0.3, 0.3]}, {"shape": "arrow", "from": [0.36, 0.73], "to": [0.6, 0.73]}, {"shape": "label", "pos": [0.8, 0.78], "text": "Warmth"}]},
-	{"title": "Breakdowns", "text": "Every few seconds, running machines have a chance to break.\n\nDay 1: a check every 18 s, 18% chance.\nDay 7: a check every 5 s, 60% chance, up to 3 machines at once.\n\nThe Oxygen Maker breaks a bit more often than the rest.\n\nTo repair, stand close and hold {interact}. Oxygen Maker and heater take 2 s, others 4 s. Let go and progress slowly drains.\n\nImmune to random failures: the reactor, solar panels, and anything plugged straight into a panel.",
-		"diagram": [{"shape": "rect", "pos": [0.32, 0.18], "size": [0.36, 0.56]}, {"shape": "line", "from": [0.38, 0.26], "to": [0.62, 0.66]}, {"shape": "line", "from": [0.62, 0.26], "to": [0.38, 0.66]},
-			{"shape": "label", "pos": [0.5, 0.95], "text": "Hold to fix"}]},
-	{"title": "Dust Storms", "text": "Storms are the most common hazard. When one hits:\n\nEvery cable comes loose, even direct solar links and the one in your hand.\nYou take 25 damage.\nSolar output is halved for 20 seconds.\n\nCables stay loose after the storm ends, so plug everything back in fast. Do air first.\n\nHazards come about every 100 s on day 1, and as often as every 35 s later on.",
-		"diagram": [{"shape": "line", "from": [0.05, 0.2], "to": [0.45, 0.32]}, {"shape": "line", "from": [0.1, 0.5], "to": [0.55, 0.62]}, {"shape": "line", "from": [0.05, 0.8], "to": [0.4, 0.9]},
-			{"shape": "rect", "pos": [0.62, 0.3], "size": [0.3, 0.4]}, {"shape": "line", "from": [0.62, 0.5], "to": [0.52, 0.72]}]},
-	{"title": "Solar Flares", "text": "A flare does 15 damage and breaks running machines, except the reactor, panels and direct solar links.\n\nA powered Comms Dish gives 8 seconds of warning. Unplug machines before impact to protect them."},
-	{"title": "Meteorites", "text": "From day 5, expect at most one meteor shower OR power outage per day.\n\nDodge the rings. A hit costs 15 health and halves speed for 2 seconds. Even solar panels and the reactor can break on impact. Repair them with {interact}.\n\nEach spot burns for 4 seconds. Touching fire costs 10 health over 4 seconds, even if you move away."},
-	{"title": "Power Outage", "text": "From day 5 an outage can shut down the reactor and even direct solar links. Go outside to reset the breaker.\n\nUse {interact} for three one-second beats: HOLD, RELEASE, HOLD. Match the prompt at the end of each beat. Stay outside until the reset finishes."},
-	{"title": "Field Notes", "text": "Order 2 panels whenever you can. Doubling is the best deal in the game.\n\nPlug the Oxygen Maker straight into a panel. This protects it from flares.\n\nBuild the heater next to the reactor so storm reconnects are short.\n\nUse the Comms Dish warning to unplug before flares.\n\nAlways carry a med kit or two. They weigh almost nothing."},
-]
+## Content comes from the field journal (Journal autoload, data in scripts/journal/JournalEntries.gd).
+## Pages written since the last read are "written in" line by line in pencil while you look at them.
 
 const PAPER := Color(0.93, 0.88, 0.78)
 const PAPER_EDGE := Color(0.72, 0.64, 0.5)
@@ -72,6 +25,8 @@ const STRIPS := 18
 const CURL := 0.55          ## how far the free edge lags the spine (paper). Cover uses 0.
 const CAM_DIST := 4.0       ## camera distance in page widths; lower = stronger perspective
 const OVERSAMPLE := 1.5
+const WRITE_CPS := 85.0     ## pencil speed for freshly written notes (characters per second)
+const PENCIL := Color(0.24, 0.26, 0.36)
 
 static var _rustle_wav: AudioStreamWAV
 
@@ -89,6 +44,9 @@ var _title_font: Font
 var _rustle: AudioStreamPlayer
 var _hits: Array = []
 var _views: Array[SubViewport] = []
+var _reveal: Dictionary = {}   ## page id -> characters written so far (fresh pages only)
+var _auto_turn := -1           ## spread to open on: the first page with new writing
+var _scribble_t := 0.0
 
 class PageCanvas extends Control:
 	var book: Encyclopedia
@@ -139,32 +97,42 @@ func _metrics(ps: Vector2) -> Dictionary:
 	return {"pad": ps.x * 0.11, "hfs": int(ps.x * 0.062), "bfs": bfs, "lh": _font.get_height(bfs) * 1.2,
 		"diag_h": ps.y * 0.3, "bottom": ps.y - ps.x * 0.11 * 0.95}
 
+## Returns [lines, offsets]: each wrapped line and the character index it starts at in `text`.
 func _wrap(text: String, max_w: float, fs: int) -> Array:
 	var out: Array = []
+	var offs: Array = []
+	var pos := 0
 	for para in text.split("\n"):
 		if para.strip_edges() == "":
 			out.append("")
+			offs.append(pos)
+			pos += para.length() + 1
 			continue
 		var cur := ""
+		var cur_start := pos
+		var p := pos
 		for w in para.split(" ", false):
 			var test := cur + (" " if cur != "" else "") + w
 			if cur != "" and _font.get_string_size(test, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > max_w:
 				out.append(cur)
+				offs.append(cur_start)
 				cur = w
+				cur_start = p
 			else:
+				if cur == "":
+					cur_start = p
 				cur = test
+			p += w.length() + 1
 		out.append(cur)
-	return out
+		offs.append(cur_start)
+		pos += para.length() + 1
+	return [out, offs]
 
-## Written entries, then one page per supply-sheet item (from data/shop_items).
+static func _is_heading(line: String) -> bool:
+	return line != "" and line == line.to_upper() and line.length() > 3 and not line.contains(":") and line.to_lower() != line
+
 func _entries() -> Array:
-	var out: Array = ENTRIES.duplicate()
-	for it in ShopCatalog.items():
-		var text := it.describe() + "\n\n" + it.stat_line()
-		if it.fact != "":
-			text += "\n\nWHY IT MATTERS\n" + it.fact
-		out.append({"title": it.name, "text": text, "diagram": it.diagram})
-	return out
+	return Journal.pages()
 
 func _build_pages(ps: Vector2) -> void:
 	_page_size = ps
@@ -175,7 +143,16 @@ func _build_pages(ps: Vector2) -> void:
 	var entries := _entries()
 	for e in entries:
 		first_body.append(body.size())
-		var lines := _wrap(InputSupport.expand(str(e.get("text", ""))), width, m.bfs)
+		var raw := str(e.get("text", ""))
+		var full := InputSupport.expand(raw)
+		var fresh := bool(e.get("fresh", false))
+		var bound := InputSupport.expand(raw.substr(0, int(e.get("fresh_from", 0)))).length() if fresh else full.length()
+		var id := str(e.get("id", ""))
+		if fresh and not _reveal.has(id):
+			_reveal[id] = float(bound)
+		var wr := _wrap(full, width, m.bfs)
+		var lines: Array = wr[0]
+		var offs: Array = wr[1]
 		var diagram: Array = e.get("diagram", [])
 		var first := true
 		while first or not lines.is_empty():
@@ -188,30 +165,75 @@ func _build_pages(ps: Vector2) -> void:
 				cap = maxi(1, cap - (3 - rem))   # never strand 1-2 lines on their own page
 			while not lines.is_empty() and lines[0] == "":
 				lines.pop_front()   # no blank line at the top of a page
+				offs.pop_front()
 			var chunk := lines.slice(0, cap)
+			var coffs := offs.slice(0, cap)
 			lines = lines.slice(cap)
+			offs = offs.slice(cap)
 			# a heading (or trailing blank) never sits alone at the foot of a page
-			while chunk.size() > 1 and not lines.is_empty() \
-					and (chunk[-1] == "" or chunk[-1] == "WHY IT MATTERS"):
+			while chunk.size() > 1 and not lines.is_empty() and (chunk[-1] == "" or _is_heading(str(chunk[-1]))):
 				lines.push_front(chunk.pop_back())
+				offs.push_front(coffs.pop_back())
 			body.append({"kind": "entry", "title": str(e.get("title", "")), "cont": not first,
-				"diagram": diagram if first else [], "lines": chunk, "top": top})
+				"diagram": diagram if first else [], "lines": chunk, "offs": coffs, "top": top,
+				"id": id, "fresh": fresh, "bound": bound, "total": full.length(), "sol": int(e.get("sol", 1)),
+				"next_start": full.length()})
 			first = false
+	for i in body.size() - 1:
+		if body[i + 1].id == body[i].id and not (body[i + 1].offs as Array).is_empty():
+			body[i].next_start = int(body[i + 1].offs[0])
 	var per_contents := maxi(1, int((ps.y - m.pad * 2.0 - m.hfs * 2.6) / (m.bfs * 1.75)))
 	var n_contents := maxi(1, ceili(float(entries.size()) / per_contents))
 	_pages = [{"kind": "endpaper"}]
 	for c in n_contents:
 		var items: Array = []
 		for i in range(c * per_contents, mini((c + 1) * per_contents, entries.size())):
-			items.append([str(entries[i].title), 1 + n_contents + int(first_body[i])])
+			items.append([str(entries[i].title), 1 + n_contents + int(first_body[i]), bool(entries[i].get("fresh", false))])
 		_pages.append({"kind": "contents", "items": items, "first": c == 0})
 	_pages.append_array(body)
 	if _pages.size() % 2 == 1:
 		_pages.append({"kind": "blank"})
 	_spread = clampi(_spread, 0, _pages.size() / 2 - 1)
 	_target = _spread
+	if _auto_turn < 0 and _open_t < 1.0:
+		for f in _pages.size():
+			if _pages[f].kind == "entry" and _pages[f].fresh:
+				_auto_turn = f / 2
+				break
 	for vp in _views:
 		(vp.get_child(0) as PageCanvas).face = -99   # force re-render
+
+## Moves the pencil forward on fresh pages that are on the open spread.
+func _advance_writing(delta: float, instant := false) -> void:
+	var wrote := false
+	for side in 2:
+		var face := _spread * 2 + side
+		if face >= _pages.size():
+			continue
+		var pg: Dictionary = _pages[face]
+		if pg.kind != "entry" or not pg.fresh or (pg.offs as Array).is_empty():
+			continue
+		var id: String = pg.id
+		var r: float = _reveal.get(id, INF)
+		if r >= pg.total:
+			continue
+		var start := int(pg.offs[0])
+		var lim := int(pg.offs[-1]) + str(pg.lines[-1]).length()
+		if r < start - 1 or r >= pg.next_start:
+			continue
+		if r < lim:
+			r = minf(float(lim), r + (1e9 if instant else WRITE_CPS * delta))
+			wrote = true
+		if r >= lim:
+			r = maxf(r, float(pg.next_start))
+		_reveal[id] = r
+		if r >= pg.total:
+			Journal.mark_read(id)
+	if wrote and not instant:
+		_scribble_t -= delta
+		if _scribble_t <= 0.0:
+			_scribble_t = 0.3
+			GameAudio.sfx("scribble", -15.0, 0.15, 0.0)
 
 # ------------------------------------------------------------------ animation
 func _process(delta: float) -> void:
@@ -240,6 +262,10 @@ func _process(delta: float) -> void:
 			if was <= 0.0 and _open_t > 0.0:
 				_rustle.pitch_scale = 0.75   # heavier board
 				_rustle.play()
+			if _open_t >= 1.0 and _auto_turn > 0:
+				var to := _auto_turn
+				_auto_turn = 0
+				_turn_to.call_deferred(to)
 		elif _target != _spread:
 			if _warm > 0:
 				_warm -= 1
@@ -248,6 +274,8 @@ func _process(delta: float) -> void:
 				if _flip >= 1.0:
 					_flip = 0.0
 					_spread = _target
+		else:
+			_advance_writing(delta)
 	queue_redraw()
 
 func _turn_to(spread: int) -> void:
@@ -491,6 +519,8 @@ func _draw_contents(ci: CanvasItem, page: Dictionary, ps: Vector2, m: Dictionary
 	for it in page.items:
 		var title: String = it[0]
 		var num := str(it[1])
+		if it.size() > 2 and bool(it[2]):
+			ci.draw_string(_font, Vector2(pad - bfs * 0.9, y), "*", HORIZONTAL_ALIGNMENT_LEFT, -1, bfs, Color(0.7, 0.18, 0.1, mod.a))
 		var nw := _font.get_string_size(num, HORIZONTAL_ALIGNMENT_LEFT, -1, bfs).x
 		var tw := _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, bfs).x
 		ci.draw_string(_font, Vector2(pad, y), title, HORIZONTAL_ALIGNMENT_LEFT, -1, bfs, INK * mod)
@@ -515,11 +545,36 @@ func _draw_entry(ci: CanvasItem, page: Dictionary, ps: Vector2, m: Dictionary, m
 		var box := Rect2(Vector2(pad, pad + m.hfs * 2.1), Vector2(ps.x - pad * 2.0, m.diag_h))
 		Diagram.hand_rect(ci, box, Color(INK_SOFT, 0.45 * mod.a), page.title.length(), 1.2)
 		_draw_diagram(ci, page.diagram, box, mod)
+	if not page.cont:
+		var date := "SOL %d" % int(page.sol)
+		var dfs := maxi(10, int(m.bfs * 0.8))
+		var dw := _font.get_string_size(date, HORIZONTAL_ALIGNMENT_LEFT, -1, dfs).x
+		ci.draw_string(_font, Vector2(ps.x - pad - dw, pad * 0.62), date, HORIZONTAL_ALIGNMENT_LEFT, -1, dfs, Color(PENCIL, 0.75 * mod.a))
+		if page.fresh and float(_reveal.get(page.id, INF)) < page.total:
+			var nw := _font.get_string_size("NEW", HORIZONTAL_ALIGNMENT_LEFT, -1, dfs).x
+			var np := Vector2(ps.x - pad - dw - nw - 14.0, pad * 0.62)
+			var red := Color(0.7, 0.18, 0.1, 0.85 * mod.a)
+			Diagram.hand_rect(ci, Rect2(np + Vector2(-4, -dfs - 2), Vector2(nw + 8, dfs + 6)), red, 3, 1.5)
+			ci.draw_string(_font, np, "NEW", HORIZONTAL_ALIGNMENT_LEFT, -1, dfs, red)
+	var reveal: float = float(_reveal.get(page.id, INF)) if page.fresh else INF
 	var y: float = page.top + m.bfs
-	for line in page.lines:
+	for i in page.lines.size():
+		var line: String = page.lines[i]
+		var o := int(page.offs[i])
+		if float(o) >= reveal and line != "":
+			break
 		if line != "":
-			var heading: bool = line == line.to_upper() and line.length() > 3 and not line.contains(":")
-			ci.draw_string(_font, Vector2(pad, y), line, HORIZONTAL_ALIGNMENT_LEFT, -1, m.bfs, (Color(0.55, 0.2, 0.1) if heading else INK) * mod)
+			var shown := line if reveal >= o + line.length() else line.substr(0, int(reveal - o))
+			var col := INK
+			if _is_heading(line):
+				col = Color(0.55, 0.2, 0.1)
+			elif page.fresh and o + line.length() > page.bound:
+				col = PENCIL
+			ci.draw_string(_font, Vector2(pad, y), shown, HORIZONTAL_ALIGNMENT_LEFT, -1, m.bfs, col * mod)
+			if shown.length() < line.length():   # pencil tip at the writing position
+				var tx := pad + _font.get_string_size(shown, HORIZONTAL_ALIGNMENT_LEFT, -1, m.bfs).x + 2.0
+				ci.draw_line(Vector2(tx, y + 2.0), Vector2(tx + 9.0, y - m.bfs - 2.0), Color(0.86, 0.68, 0.36, mod.a), 3.0)
+				ci.draw_line(Vector2(tx, y + 2.0), Vector2(tx + 2.0, y - 2.0), Color(PENCIL, mod.a), 2.0)
 		y += m.lh
 
 func _draw_diagram(ci: CanvasItem, shapes: Array, box: Rect2, mod: Color) -> void:
@@ -598,6 +653,8 @@ func _input(event: InputEvent) -> void:
 				_turn_to(_spread - 1)
 			KEY_ESCAPE, KEY_BACKSPACE:
 				close()
+			KEY_SPACE, KEY_ENTER, KEY_E:
+				_advance_writing(0.0, true)
 
 # ------------------------------------------------------------------ sound
 static func _make_rustle() -> AudioStreamWAV:
