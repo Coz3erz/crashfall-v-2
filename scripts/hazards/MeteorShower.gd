@@ -377,8 +377,9 @@ class PlayerFx extends Node2D:
 		if burning and not _burning:
 			for k in 3:
 				var sf := ShaderFire.new()
-				sf.size = Vector2(40, 64) if k == 1 else Vector2(32, 48)
-				sf.position = Vector2((k - 1) * 14.0, 26.0 - (k % 2) * 12.0)
+				sf.candle = true
+				sf.size = Vector2(36, 60) if k == 1 else Vector2(26, 40)
+				sf.position = Vector2((k - 1) * 13.0, 14.0 - (k % 2) * 16.0)
 				add_child(sf)
 				sf.fade_in(0.25)
 				_fires.append(sf)
