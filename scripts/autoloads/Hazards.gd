@@ -63,8 +63,63 @@ var _fx: HazardFX
 func _ready() -> void:
 	_fx = HazardFX.new()
 	add_child(_fx)
+	_build_burn_fx()
+
+# ---------------------------------------------------------------- burning: red vignette + looping fire sound
+const BURN_VIGNETTE := """
+shader_type canvas_item;
+uniform float k = 0.0;
+void fragment(){
+	vec2 p = (UV - 0.5) * vec2(1.0, 1.15);
+	float e = smoothstep(0.22, 0.75, length(p));
+	float flick = 0.85 + 0.15 * sin(TIME * 13.0) * sin(TIME * 7.3);
+	COLOR = vec4(mix(vec3(1.0, 0.35, 0.05), vec3(0.75, 0.02, 0.0), e), e * 0.75 * k * flick);
+}
+"""
+var _burn_layer: CanvasLayer
+var _burn_rect: ColorRect
+var _burn_audio: AudioStreamPlayer
+var _burn_k := 0.0
+
+func _build_burn_fx() -> void:
+	_burn_layer = CanvasLayer.new()
+	_burn_layer.layer = 90
+	add_child(_burn_layer)
+	_burn_rect = ColorRect.new()
+	_burn_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_burn_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sh := Shader.new()
+	sh.code = BURN_VIGNETTE
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	_burn_rect.material = mat
+	_burn_rect.visible = false
+	_burn_layer.add_child(_burn_rect)
+	_burn_audio = AudioStreamPlayer.new()
+	_burn_audio.bus = &"SFX"
+	var path := "res://sounds/sfx/gen/fire_loop.wav"
+	if ResourceLoader.exists(path):
+		var st := (load(path) as AudioStream).duplicate() as AudioStream
+		if st is AudioStreamWAV:
+			(st as AudioStreamWAV).loop_mode = AudioStreamWAV.LOOP_FORWARD
+			(st as AudioStreamWAV).loop_end = int(st.get_length() * (st as AudioStreamWAV).mix_rate)
+		_burn_audio.stream = st
+	_burn_audio.volume_db = -60.0
+	add_child(_burn_audio)
+
+func _tick_burn_fx(delta: float) -> void:
+	var on := burn_left > 0.0 and not get_tree().paused
+	_burn_k = move_toward(_burn_k, 1.0 if on else 0.0, delta * (4.0 if on else 1.6))   # quick in, soft out
+	_burn_rect.visible = _burn_k > 0.01
+	(_burn_rect.material as ShaderMaterial).set_shader_parameter("k", _burn_k)
+	_burn_audio.volume_db = linear_to_db(maxf(_burn_k, 0.001)) - 4.0
+	if _burn_k > 0.01 and not _burn_audio.playing and _burn_audio.stream != null:
+		_burn_audio.play()
+	elif _burn_k <= 0.01 and _burn_audio.playing:
+		_burn_audio.stop()
 
 func _process(delta: float) -> void:
+	_tick_burn_fx(delta)
 	var surviving: bool = GameManager.current_phase == GameManager.Phase.SURVIVE
 	if not surviving:
 		if _state != S.IDLE or _next_at >= 0.0:
