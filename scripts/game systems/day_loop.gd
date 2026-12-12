@@ -42,6 +42,7 @@ var _skip_banner_requested := false
 var font
 var panel: PanelContainer
 var day_lbl: Label
+var dev_lbl: Label
 var time_lbl: Label
 var bar: ProgressBar
 var kit_lbl: Label
@@ -137,7 +138,16 @@ func _build_panel() -> void:
 	day_lbl = _lbl(16, AMBER)
 	day_lbl.text = "DAY %d / %d" % [GameManager.current_sol, GameManager.total_days]
 	day_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	vb.add_child(day_lbl)
+	var day_row := HBoxContainer.new()
+	day_row.alignment = BoxContainer.ALIGNMENT_END
+	day_row.add_theme_constant_override("separation", 10)
+	day_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dev_lbl = _lbl(12, Color(0.45, 1.0, 0.55))
+	dev_lbl.text = "DEV CONSOLE ENABLED"
+	dev_lbl.visible = PauseMenu.dev_unlocked
+	day_row.add_child(dev_lbl)
+	day_row.add_child(day_lbl)
+	vb.add_child(day_row)
 	time_lbl = _lbl(32, Color(1.0, 0.95, 0.84))
 	time_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	vb.add_child(time_lbl)
@@ -313,6 +323,8 @@ func start_timer() -> void:
 	tw.tween_property(panel, "modulate", Color.WHITE, 0.5)
 
 func _process(delta: float) -> void:
+	if dev_lbl != null:
+		dev_lbl.visible = PauseMenu.dev_unlocked
 	if _leaving:
 		return
 	_t += delta

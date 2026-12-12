@@ -94,7 +94,7 @@ func _ready() -> void:
 	_dev_button.pressed.connect(_open_dev)
 	_dev_button.visible = false
 	box.add_child(_dev_button)
-	dev_unlocked = SaveFlags.get_flag("dev_unlocked")
+	dev_unlocked = false   # never persisted: re-enter the code every launch
 	menu.hide()
 
 func _can_debug() -> bool:
@@ -144,7 +144,6 @@ func _on_title_input(event: InputEvent) -> void:
 func _unlock_dev() -> void:
 	var first := not dev_unlocked
 	dev_unlocked = true
-	SaveFlags.set_flag("dev_unlocked")
 	GameAudio.sfx("secret", -4.0, 0.0, 0.0)
 	_dev_button.visible = _can_debug()
 	var flash := ColorRect.new()
@@ -258,7 +257,23 @@ func pause_game() -> void:
 
 func resume() -> void:
 	if is_instance_valid(_dev_panel):
-		_close_dev()
+		# Leave straight from the console: fade it out with the menu, never flash the pause panel.
+		var dp := _dev_panel
+		_dev_panel = null
+		dp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var restore := func() -> void:
+			if is_instance_valid(dp):
+				dp.queue_free()
+			panel.show()
+		if menu.visible and not _quitting:
+			opened = false
+			GameAudio.sfx("ui_back", -10.0)
+			_animate_menu(false, func() -> void:
+				restore.call()
+				if not opened:
+					get_tree().paused = false)
+			return
+		restore.call()
 	if is_instance_valid(_book):
 		_book.queue_free()
 	_book = null
