@@ -830,22 +830,55 @@ func _on_outside_mars_exited(body: Node2D) -> void:
 	if body == player:
 		_ignore_mars_trigger = false
 
+## Door transitions: the astronaut keeps walking through the door while the camera holds still and the
+## screen fades; on the other side he walks in a few steps (camera pinned), then the camera catches up.
+const DOOR_FADE := 0.75
+const DOOR_WALK_IN := 0.55
+
+func _door_exit_dir(fallback: Vector2) -> Vector2:
+	var v: Vector2 = player.velocity if "velocity" in player else Vector2.ZERO
+	if v.length() > 20.0:
+		return v.normalized()
+	if "facing_vec" in player and player.facing_vec != Vector2.ZERO:
+		return player.facing_vec
+	return fallback
+
+func _door_walk_out(fallback: Vector2) -> void:
+	player.scripted_dir = _door_exit_dir(fallback)
+	if player.has_method("set_input_locked"):
+		player.set_input_locked(true)
+	if player.has_method("freeze_camera"):
+		player.freeze_camera()
+
+func _door_walk_in(dir: Vector2) -> void:
+	player.scripted_dir = dir
+	if player.has_method("freeze_camera_at_self"):
+		player.freeze_camera_at_self()
+
+func _door_finish() -> void:
+	player.scripted_dir = Vector2.ZERO
+	if player.has_method("unfreeze_camera"):
+		player.unfreeze_camera()
+	if player.has_method("set_input_locked"):
+		player.set_input_locked(false)
+	is_teleporting = false
+
 func _transition_player_to_mars() -> void:
 	is_teleporting = true
 	_ignore_mars_trigger = true
-	if player.has_method("set_input_locked"):
-		player.set_input_locked(true)
+	_door_walk_out(Vector2.DOWN)
 
 	var trans = get_node_or_null("/root/Transition")
 	if trans != null:
-		await trans.fade_to_black(0.75)
+		await trans.fade_to_black(DOOR_FADE)
 
 	var mars_rect: Rect2 = _get_area_global_rect(outside_mars_area)
 	var spawn_pos := Vector2(mars_rect.get_center().x, mars_rect.end.y + 48.0)
-
+	player.scripted_dir = Vector2.ZERO
 	player.global_position = spawn_pos
 	if player.has_method("set_outside_mode"):
 		player.set_outside_mode(true, mars_bounds_rect)
+	_door_walk_in(Vector2.DOWN)   # away from the outside door
 
 	wind_particles.active = true
 	if not wind_player.playing:
@@ -857,28 +890,26 @@ func _transition_player_to_mars() -> void:
 	_ignore_mars_trigger = false
 
 	if trans != null:
-		await trans.fade_from_black(0.75)
-
-	if player.has_method("set_input_locked"):
-		player.set_input_locked(false)
-	is_teleporting = false
+		trans.fade_from_black(DOOR_FADE)
+	await SceneDelay.timer(self, DOOR_WALK_IN, false).timeout
+	_door_finish()
 
 func _transition_player_inside() -> void:
 	is_teleporting = true
 	_ignore_outside_trigger = true
-	if player.has_method("set_input_locked"):
-		player.set_input_locked(true)
+	_door_walk_out(Vector2.UP)
 
 	var trans = get_node_or_null("/root/Transition")
 	if trans != null:
-		await trans.fade_to_black(0.75)
+		await trans.fade_to_black(DOOR_FADE)
 
 	var inside_rect: Rect2 = _get_area_global_rect(outside_trigger)
 	var spawn_pos := Vector2(inside_rect.get_center().x, inside_rect.position.y - 48.0)
-
+	player.scripted_dir = Vector2.ZERO
 	player.global_position = spawn_pos
 	if player.has_method("set_outside_mode"):
 		player.set_outside_mode(false, Rect2())
+	_door_walk_in(Vector2.UP)   # into the base, away from the exit
 
 	wind_particles.active = false
 	var w_tw := create_tween()
@@ -888,11 +919,9 @@ func _transition_player_inside() -> void:
 	_ignore_outside_trigger = false
 
 	if trans != null:
-		await trans.fade_from_black(0.75)
-
-	if player.has_method("set_input_locked"):
-		player.set_input_locked(false)
-	is_teleporting = false
+		trans.fade_from_black(DOOR_FADE)
+	await SceneDelay.timer(self, DOOR_WALK_IN, false).timeout
+	_door_finish()
 
 func _generate_wind_loop_wav() -> AudioStreamWAV:
 	var mix_rate: int = 22050

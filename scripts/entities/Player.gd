@@ -50,6 +50,9 @@ const C_AMBER := Color(1.0, 0.85, 0.3)
 
 var is_active: bool = false
 var input_locked: bool = false
+## Cutscene walking (door transitions): while input is locked, the astronaut keeps walking this way.
+var scripted_dir := Vector2.ZERO
+var _cam_frozen := false
 var is_outside: bool = false
 var current_wire: Node2D = null
 var facing_dir: String = "down"
@@ -280,10 +283,18 @@ func _physics_process(delta: float) -> void:
 	if not is_active:
 		return
 	if input_locked:
-		_move_vel = Vector2.ZERO
-		velocity = Vector2.ZERO
+		if scripted_dir != Vector2.ZERO:
+			var d := scripted_dir.normalized()
+			facing_dir = ("right" if d.x > 0.0 else "left") if absf(d.x) > absf(d.y) else ("down" if d.y > 0.0 else "up")
+			facing_vec = DIR_VECS[facing_dir]
+			if facing_dir == "up" or facing_dir == "down":
+				_last_vertical = facing_dir
+			_move_vel = _move_vel.move_toward(d * speed * 0.6, acceleration * delta)
+		else:
+			_move_vel = _move_vel.move_toward(Vector2.ZERO, friction * delta)
+		velocity = _move_vel
 		move_and_slide()
-		_update_animation(Vector2.ZERO)
+		_update_animation(scripted_dir)
 		return
 	var input_dir: Vector2 = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
 	_update_facing()
@@ -406,8 +417,34 @@ func _update_squash(d: float) -> void:
 		if moving:
 			_dust.direction = -_move_vel.normalized()
 
-func _update_camera(d: float) -> void:
+## Pin the camera where it is in the world (the astronaut walks on without it). Call again after a
+## teleport to pin it at the new spot. unfreeze lets position smoothing glide it back onto the player.
+func freeze_camera() -> void:
 	if player_camera == null:
+		return
+	var gp := player_camera.get_screen_center_position()   # where the view actually is (incl. smoothing)
+	_cam_frozen = true
+	player_camera.top_level = true
+	player_camera.global_position = gp
+	player_camera.reset_smoothing()
+
+func freeze_camera_at_self() -> void:
+	if player_camera == null:
+		return
+	_cam_frozen = true
+	player_camera.top_level = true
+	player_camera.global_position = global_position + _cam_base
+	player_camera.reset_smoothing()
+
+func unfreeze_camera() -> void:
+	if player_camera == null or not _cam_frozen:
+		return
+	_cam_frozen = false
+	player_camera.top_level = false
+	player_camera.position = _cam_base
+
+func _update_camera(d: float) -> void:
+	if player_camera == null or _cam_frozen:
 		return
 	var look := facing_vec * camera_lookahead * clampf(_move_vel.length() / speed + 0.25, 0.0, 1.0)
 	player_camera.position = player_camera.position.lerp(_cam_base + look, 1.0 - exp(-4.0 * d))
