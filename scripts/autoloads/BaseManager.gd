@@ -29,6 +29,7 @@ var o2_drain: float = 5.25
 var temp_drain: float = 2.5
 var reactor_drain_mult: float = 0.4
 var hazard_interval: float = 75.0
+var outage := false
 var special_used := false
 var day_failed_sent: bool = false
 var solar_efficiency: float = 1.0      ## dust storms drop this to 0.5
@@ -65,10 +66,12 @@ func modules_in(world: Node) -> Array:
 func capture_vitals() -> Dictionary:
 	return {"energy": reactor_energy, "o2": oxygen_level, "warmth": temp_level, "health": health,
 		"ls_commissioned": _life_support_commissioned, "th_commissioned": _thermal_commissioned,
-		"special_used": special_used, "draw": current_power_draw, "supply": total_power, "failure_timer": _failure_timer}
+		"outage": outage, "special_used": special_used,
+		"draw": current_power_draw, "supply": total_power, "failure_timer": _failure_timer}
 
 func restore_vitals(v: Dictionary) -> void:
-	special_used = bool(v.get("special_used", false))
+	outage = bool(v.get("outage", false))
+	special_used = outage or bool(v.get("special_used", false))
 	reactor_energy = clampf(float(v.get("energy", reactor_energy)), 0.0, 100.0)
 	oxygen_level = clampf(float(v.get("o2", oxygen_level)), 0.0, 100.0)
 	temp_level = clampf(float(v.get("warmth", temp_level)), 0.0, 100.0)
@@ -106,6 +109,13 @@ func calculate_power() -> void:
 
 	current_power_draw = 0.0
 	total_power = 0.0
+	if outage:
+		# The breaker also isolates panels wired directly to consumers.
+		for mod in active_modules:
+			mod.is_powered = false
+		_power_sfx(_was_powered)
+		EventBus.power_changed.emit(0.0, 0.0)
+		return
 
 	for mod in active_modules:
 		if mod.module_name == "Solar Panel":
@@ -257,6 +267,7 @@ func reset_for_day(day: int) -> void:
 	temp_level = 100.0
 	health = 100.0
 	_failure_timer = 0.0
+	outage = false
 	special_used = false
 	day_failed_sent = false
 	solar_efficiency = 1.0

@@ -141,6 +141,8 @@ func _process(delta: float) -> void:
 
 	if is_broken:
 		_tick_sparks(delta)
+		if requires_external_reset():
+			return
 		if _repair_bar == null or not is_instance_valid(_repair_bar):
 			_repair_bar = RepairBar.new()
 			_repair_bar.set("host", self)
@@ -214,8 +216,11 @@ func break_module(force_failure := false) -> void:
 		EventBus.module_broken.emit(module_name)
 	_report_activity()
 
+func requires_external_reset() -> bool:
+	return module_name == "Reactor" and BaseManager.outage
+
 func repair_module() -> void:
-	if not is_broken:
+	if not is_broken or requires_external_reset():
 		return
 	is_broken = false
 	GameAudio.sfx("repair_done", -6.0)

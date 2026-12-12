@@ -33,7 +33,6 @@ const SHEETS := {
 	"Reactor": ["reactor", 7.0],
 	"Life Support": ["life", 12.0],
 	"Thermal Control": ["thermal", 6.0],
-	"Shield": ["shield", 6.0],
 	"Comms": ["comms", 4.0],
 }
 ## Light colour per machine, also used by Polish for the coloured floor light.
@@ -42,7 +41,6 @@ const LIGHT := {
 	"Reactor": Color(0.35, 0.95, 1.0),
 	"Life Support": Color(0.4, 1.0, 0.85),
 	"Thermal Control": Color(1.0, 0.55, 0.22),
-	"Shield": Color(0.7, 0.55, 1.0),
 	"Comms": Color(1.0, 0.45, 0.75),
 }
 const CYAN := Color(0.37, 0.92, 1.0)

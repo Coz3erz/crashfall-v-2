@@ -358,7 +358,7 @@ func _chapter_repair() -> void:
 	if _cancelled:
 		return
 	_objective("")
-	await _say("Good as new. Tip: a machine plugged straight into a panel never breaks. More on that in the Encyclopedia.")
+	await _say("Good as new. Tip: a machine plugged straight into a panel resists random failures and solar flares. More on that in the Encyclopedia.")
 
 func _chapter_storm() -> void:
 	if _cancelled:
@@ -425,7 +425,7 @@ func _chapter_flare() -> void:
 	if safe:
 		await _say("Nicely done. Unplugged, it came through untouched. Plug it back in.")
 	else:
-		await _say("Too slow, so it broke. Fix it, then plug it back in. A powered Shield blocks flares completely, if you can spare the power.")
+		await _say("Too slow, so it broke. Fix it, then plug it back in.")
 	_do("replug", "Get the Oxygen Maker running again")
 	await _wait_until(func() -> bool: var m := _module("Life Support"); return m != null and not m.is_broken and m.is_powered)
 

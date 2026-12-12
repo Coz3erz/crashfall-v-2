@@ -906,7 +906,7 @@ func _nearest_broken_module() -> BaseModule:
 	var best: BaseModule = null
 	var bd := INF
 	for m in BaseManager.active_modules:
-		if is_instance_valid(m) and m.is_broken:
+		if is_instance_valid(m) and m.is_broken and not m.requires_external_reset():
 			var d: float = m.get_center().distance_to(global_position)
 			if d <= m.interact_radius() and d < bd:
 				bd = d

@@ -1,12 +1,8 @@
 # CHANGELOG (2026-11-16): Comms warning 8s; dust storms 65% of hazards; flare breaks go through BaseManager.break_module_with_fx; web builds use the cheap shader paths.
 extends Node
 ## AUTOLOAD (name it Hazards, put it LAST in the autoload list).
-## Runs the two Mars hazards during the SURVIVE phase and reads BaseManager for shield / comms / power.
-##
-## SOLAR FLARE : Comms (powered) warns 8 s ahead. On impact: a powered Storm Shield blocks everything.
-##               Without it: 15 damage, and every RUNNING module fails. Unplugged modules are safe.
-## DUST STORM  : cannot be avoided. Every cable disconnects, solar output x0.5 for the storm, 25 damage.
-## Modules wired DIRECTLY to a solar panel are immune to both (BaseModule.has_failure_immunity()).
+## Runs Mars hazards in SURVIVE. Direct solar links resist ordinary failures
+## and flares, but not meteorite impacts or a grid-wide outage.
 @export_group("Hazard Audio")
 @export var solar_flare_sfx: AudioStream
 @export var solar_flare_volume_db: float = -8.0
@@ -20,9 +16,8 @@ const STORM_SOLAR_FACTOR := 0.5
 const STORM_SECONDS := 20.0
 const FLARE_RISE_SECONDS := 1.75
 const FLARE_FX_SECONDS := 5.25
-const STORM_FROM_DAY := 1            # all hazards can occur from day one
+const STORM_FROM_DAY := 1
 const STORM_CHANCE := 0.65           # storms are now the more common hazard
-const SHIELD := "Shield"
 const COMMS := "Comms"
 
 const AMBER := Color(1.0, 0.82, 0.35)
@@ -30,7 +25,8 @@ const ORANGE := Color(1.0, 0.55, 0.25)
 const CYAN := Color(0.45, 0.9, 1.0)
 const RED := Color(1.0, 0.4, 0.35)
 
-enum S { IDLE, WARNING, STORM, METEORS, BUSY }
+enum S { IDLE, WARNING, STORM, METEORS, OUTAGE, BUSY }
+var _reset_time := 0.0
 var slow_left := 0.0
 var _shower: MeteorShower
 var _state: S = S.IDLE
@@ -52,10 +48,14 @@ func _process(delta: float) -> void:
 			clear()
 		return
 	if _next_at < 0.0:
+		if BaseManager.outage:
+			_state = S.OUTAGE  # Resume a saved outage, not a new roll.
 		_next_at = BaseManager.hazard_interval * randf_range(0.6, 1.0)
 		_timer = 0.0
 	slow_left = maxf(0.0, slow_left - delta)
 	match _state:
+		S.OUTAGE:
+			_tick_outage(delta)
 		S.METEORS:
 			if _shower.advance(delta):
 				_shower.queue_free()
@@ -77,6 +77,7 @@ func _process(delta: float) -> void:
 # ---------------------------------------------------------------- public
 func clear() -> void:
 	_gen += 1
+	_reset_time = 0.0
 	slow_left = 0.0
 	if is_instance_valid(_shower):
 		_shower.queue_free()
@@ -99,7 +100,7 @@ func demo(kind: String) -> void:
 		_fx.stop_storm()
 		await SceneDelay.timer(self, 2.5, false).timeout
 	else:
-		_fx.play_flare(false)
+		_fx.play_flare()
 		GameAudio.play_flare(solar_flare_sfx, solar_flare_volume_db)
 		await SceneDelay.timer(self, FLARE_FX_SECONDS + 0.4, false).timeout
 	if generation == _gen:
@@ -109,7 +110,10 @@ func demo(kind: String) -> void:
 func _launch() -> void:
 	if GameManager.current_sol > 4 and not BaseManager.special_used and randf() < 0.5:
 		BaseManager.special_used = true
-		_start_meteors()
+		if randf() < 0.5 and BaseManager.has_module("Reactor"):
+			_start_outage()
+		else:
+			_start_meteors()
 		return
 	var storm: bool = GameManager.current_sol >= STORM_FROM_DAY and randf() < STORM_CHANCE
 	if storm:
@@ -122,6 +126,52 @@ func _finish(hazard_name: String) -> void:
 	_timer = 0.0
 	_next_at = maxf(20.0, BaseManager.hazard_interval * randf_range(0.8, 1.2))
 	EventBus.hazard_ended.emit(hazard_name)
+
+func _start_outage() -> void:
+	_state = S.OUTAGE
+	_reset_time = 0.0
+	BaseManager.outage = true
+	for m in BaseManager.active_modules:
+		if is_instance_valid(m) and m.module_name == "Reactor":
+			BaseManager.break_module_with_fx(m, true)
+	BaseManager.calculate_power()
+	EventBus.hazard_started.emit("Power Outage")
+
+# Check the switch at the end of each one-second beat. The player can
+# change it during the beat; leaving the exterior cancels the attempt.
+func _tick_outage(delta: float) -> void:
+	var player := get_tree().get_first_node_in_group("player")
+	var label := _fx.warn_label
+	label.visible = true
+	if player == null or not player.is_outside or player.input_locked:
+		_reset_time = 0.0
+		label.text = "POWER OUTAGE  |  Go outside to reset"
+		return
+	var held := Input.is_action_pressed("interact")
+	var key := InputSupport.label("interact")
+	if _reset_time == 0.0 and not held:
+		label.text = "RESET  |  Hold %s to start" % key
+		return
+	var beat := int(_reset_time)
+	_reset_time += delta
+	if int(_reset_time) > beat and held != (beat != 1):
+		_reset_time = 0.0
+		_fx.toast("Missed switch. Retry: hold, release, hold.", RED)
+		return
+	if _reset_time >= 3.0:
+		_reset_time = 0.0
+		BaseManager.outage = false
+		for m in BaseManager.active_modules:
+			if is_instance_valid(m) and m.module_name == "Reactor":
+				m.repair_module()
+		BaseManager.calculate_power()
+		label.hide()
+		_fx.toast("Reactor reset. Power grid reconnected.", CYAN)
+		_finish("Power Outage")
+		return
+	beat = int(_reset_time)
+	var action := "RELEASE" if beat == 1 else "HOLD"
+	label.text = "RESET %d/3  |  %s %s  |  %.1f s" % [beat + 1, action, key, beat + 1 - _reset_time]
 
 func _start_meteors() -> void:
 	_state = S.METEORS
@@ -146,23 +196,18 @@ func _flare_hit() -> void:
 	var gen := _gen
 	_state = S.BUSY
 	_fx.show_warning(false)
-	var shielded := _module_running(SHIELD)
-	_fx.play_flare(shielded)
+	_fx.play_flare()
 	# Resolve gameplay impact at the visual peak, not at an invisible first frame.
 	await SceneDelay.timer(self, FLARE_RISE_SECONDS, false).timeout
 	if gen != _gen:
 		return
-	shielded = _module_running(SHIELD)
 	GameAudio.play_flare(solar_flare_sfx, solar_flare_volume_db)
-	if shielded:
-		_fx.toast("The storm shield held. The flare did no damage.", CYAN)
+	var broke := _break_modules(true)
+	_damage(FLARE_DAMAGE, "SOLAR FLARE RADIATION")
+	if broke > 0:
+		_fx.toast("Solar flare! -%d health and %d system(s) failed." % [int(FLARE_DAMAGE), broke], RED)
 	else:
-		var broke := _break_modules(true)
-		_damage(FLARE_DAMAGE, "SOLAR FLARE RADIATION")
-		if broke > 0:
-			_fx.toast("Solar flare! -%d health and %d system(s) failed." % [int(FLARE_DAMAGE), broke], RED)
-		else:
-			_fx.toast("Solar flare! -%d health. Nothing was plugged in, so no equipment failed." % int(FLARE_DAMAGE), RED)
+		_fx.toast("Solar flare! -%d health. Nothing was plugged in, so no equipment failed." % int(FLARE_DAMAGE), RED)
 	await SceneDelay.timer(self, FLARE_FX_SECONDS - FLARE_RISE_SECONDS, false).timeout
 	if gen != _gen:
 		return
@@ -475,7 +520,7 @@ void fragment(){
 			wind.stop())
 
 	# ---------------- flare
-	func play_flare(shielded: bool) -> void:
+	func play_flare() -> void:
 		if is_instance_valid(_flare_tween):
 			_flare_tween.kill()
 		corona.visible = true
@@ -490,24 +535,18 @@ void fragment(){
 		_t = 0.0
 		_flare_tween = create_tween()
 		_flare_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-		_flare_tween.tween_method(_set_flare_opacity, 0.0, 0.38 if shielded else 0.75, 1.75)
+		_flare_tween.tween_method(_set_flare_opacity, 0.0, 0.75, 1.75)
 		_flare_tween.tween_interval(1.75)
-		_flare_tween.tween_method(_set_flare_opacity, 0.38 if shielded else 0.75, 0.0, 1.75)
+		_flare_tween.tween_method(_set_flare_opacity, 0.75, 0.0, 1.75)
 		_flare_tween.tween_callback(corona.hide)
 		var mat := flare.material as ShaderMaterial
-		if shielded:
-			mat.set_shader_parameter("strength", 0.35)
-			mat.set_shader_parameter("core_col", Color(0.9, 0.95, 1.0))
-			mat.set_shader_parameter("mid_col", Color(0.5, 0.65, 1.0))
-			mat.set_shader_parameter("edge_col", Color(0.4, 0.3, 0.9))
-		else:
-			mat.set_shader_parameter("strength", 1.0)
-			mat.set_shader_parameter("core_col", Color(1.0, 1.0, 0.98))
-			mat.set_shader_parameter("mid_col", Color(1.0, 0.85, 0.40))
-			mat.set_shader_parameter("edge_col", Color(1.0, 0.58, 0.15))
+		mat.set_shader_parameter("strength", 1.0)
+		mat.set_shader_parameter("core_col", Color(1.0, 1.0, 0.98))
+		mat.set_shader_parameter("mid_col", Color(1.0, 0.85, 0.40))
+		mat.set_shader_parameter("edge_col", Color(1.0, 0.58, 0.15))
 		flare.visible = true
 		# The hazard owner plays its exported/fallback flare sound once.
-		_shake = 5.0 if shielded else 16.0
+		_shake = 16.0
 		if is_instance_valid(_flare_age_tween):
 			_flare_age_tween.kill()
 		mat.set_shader_parameter("age", 0.0)
