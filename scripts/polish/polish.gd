@@ -1057,8 +1057,13 @@ func _update_hud(delta: float) -> void:
 			(d["val"] as Label).text = "%3d%%" % int(v)
 		(d["val"] as Label).add_theme_color_override("font_color", C_RED if low else HUD_CREAM)
 		worst = minf(worst, v)
-	_power_label.text = "PWR %d/%d KW   %s" % [int(BaseManager.current_power_draw), int(BaseManager.total_power),
-		"OVERLOAD" if BaseManager.current_power_draw >= BaseManager.total_power and BaseManager.total_power > 0.0 else "STABLE"]
+	if BaseManager.total_power <= 0.0 and BaseManager.current_power_draw <= 0.0:
+		_power_label.text = "NO POWER CONNECTED"   # clearer than a bare 0/0 KW
+	elif BaseManager.total_power <= 0.0:
+		_power_label.text = "NO POWER  -  WIRE A PANEL"
+	else:
+		_power_label.text = "PWR %d/%d KW   %s" % [int(BaseManager.current_power_draw), int(BaseManager.total_power),
+			"OVERLOAD" if BaseManager.current_power_draw >= BaseManager.total_power else "STABLE"]
 	if worst < 25.0:
 		_hud_lamp.color = C_RED if int(_t * 4.0) % 2 == 0 else Color(0.25, 0.05, 0.05)
 	elif worst < 50.0:
