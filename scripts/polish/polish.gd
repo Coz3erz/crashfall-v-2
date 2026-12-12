@@ -783,7 +783,7 @@ func _setup_hud() -> void:
 	panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	panel.mouse_filter = Control.MOUSE_FILTER_PASS
-	panel.add_theme_stylebox_override("panel", pixel_frame(Color(0.106, 0.114, 0.169, 1.0), Color(0.047, 0.055, 0.094)))
+	panel.add_theme_stylebox_override("panel", hud_plate())
 	root.add_child(panel)
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 6)
@@ -796,7 +796,7 @@ func _setup_hud() -> void:
 	_hud_lamp.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_hud_lamp.color = C_GREEN
 	head_row.add_child(_hud_lamp)
-	var head := _px_label("BASE STATUS", 16, Color(0.55, 0.85, 1.0))
+	var head := _px_label("BASE STATUS", 16, HUD_AMBER)
 	head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head_row.add_child(head)
 	var tog := Button.new()
@@ -805,9 +805,11 @@ func _setup_hud() -> void:
 	tog.custom_minimum_size = Vector2(24, 22)
 	tog.add_theme_font_override("font", mono)
 	tog.add_theme_font_size_override("font_size", 16)
-	tog.add_theme_color_override("font_color", Color(0.55, 0.85, 1.0))
+	tog.add_theme_color_override("font_color", HUD_MUTED)
 	for st in ["normal", "hover", "pressed", "focus"]:
-		var bs := pixel_frame(Color(0.2, 0.24, 0.36) if st == "hover" else Color(0.07, 0.08, 0.13), Color(0.047, 0.055, 0.094), 2)
+		var bs := StyleBoxFlat.new()
+		bs.bg_color = Color(0.2, 0.22, 0.32) if st == "hover" else Color(0, 0, 0, 0)
+		bs.anti_aliasing = false
 		bs.content_margin_left = 4
 		bs.content_margin_right = 4
 		bs.content_margin_top = 0
@@ -819,13 +821,13 @@ func _setup_hud() -> void:
 	vb.add_child(body)
 	var rule := ColorRect.new()
 	rule.custom_minimum_size = Vector2(0, 2)
-	rule.color = Color(0.35, 0.55, 0.8, 0.45)
+	rule.color = HUD_EDGE
 	body.add_child(rule)
 	_add_bar(body, "AIR", "o2", Color(0.35, 0.8, 1.0))
 	_add_bar(body, "HEAT", "temp", Color(1.0, 0.55, 0.22))
 	_add_bar(body, "HEALTH", "hp", Color(0.95, 0.3, 0.32))
 	_add_bar(body, "CORE", "energy", Color(0.55, 1.0, 0.45))
-	_power_label = _px_label("", 12, Color(0.62, 0.72, 0.88))
+	_power_label = _px_label("", 12, HUD_MUTED)
 	body.add_child(_power_label)
 	tog.pressed.connect(func() -> void:
 		GameAudio.sfx("ui_move", -12.0)
@@ -856,6 +858,30 @@ func _setup_hud() -> void:
 
 var _hud_panel: PanelContainer
 var _hud_fade := 0.0
+
+## Shared HUD plate (same as the day counter): navy body, near-black frame with a thick right edge,
+## hard offset shadow, square corners.
+const HUD_BG := Color(0.106, 0.114, 0.169, 0.94)
+const HUD_EDGE := Color(0.047, 0.055, 0.094)
+const HUD_AMBER := Color(1.0, 0.78, 0.36)
+const HUD_CREAM := Color(1.0, 0.95, 0.84)
+const HUD_MUTED := Color(0.55, 0.6, 0.75)
+static func hud_plate() -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = HUD_BG
+	sb.border_color = HUD_EDGE
+	sb.set_border_width_all(4)
+	sb.border_width_right = 8
+	sb.set_corner_radius_all(0)
+	sb.shadow_color = Color(0, 0, 0, 0.45)
+	sb.shadow_size = 1
+	sb.shadow_offset = Vector2(4, 4)
+	sb.anti_aliasing = false
+	sb.content_margin_left = 14
+	sb.content_margin_right = 14
+	sb.content_margin_top = 8
+	sb.content_margin_bottom = 10
+	return sb
 
 static func hud_opacity() -> float:
 	return clampf(float(GameSettings.settings.get("hud_opacity", 100)) / 100.0, 0.2, 1.0)
@@ -932,8 +958,8 @@ class PixelBar extends Control:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 	func _draw() -> void:
 		var w := size.x
-		draw_rect(Rect2(0, 0, w, 16), Color(0.02, 0.015, 0.015))
-		draw_rect(Rect2(0, 14, w, 2), Color(0.3, 0.18, 0.14))
+		draw_rect(Rect2(0, 0, w, 16), Color(0.047, 0.055, 0.094))
+		draw_rect(Rect2(2, 2, w - 4, 12), Color(0.07, 0.08, 0.13))
 		var lit := int(ceil(clampf(value, 0.0, 100.0) / 100.0 * CELLS - 0.001))
 		var on := Color(1.0, 0.25, 0.2) if blink and int(t * 6.0) % 2 == 0 else col
 		for i in CELLS:
@@ -943,7 +969,7 @@ class PixelBar extends Control:
 				draw_rect(Rect2(x, 4, CW, 2), on.lightened(0.35))
 				draw_rect(Rect2(x, 10, CW, 2), on.darkened(0.35))
 			else:
-				draw_rect(Rect2(x, 4, CW, 8), on.darkened(0.82))
+				draw_rect(Rect2(x, 4, CW, 8), Color(on.darkened(0.7), 0.55))
 
 func _add_bar(parent: Node, text: String, key: String, col: Color) -> void:
 	var row := HBoxContainer.new()
@@ -954,14 +980,14 @@ func _add_bar(parent: Node, text: String, key: String, col: Color) -> void:
 	icon.col = col
 	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(icon)
-	var l := _px_label(text, 14, col)
+	var l := _px_label(text, 14, HUD_CREAM.darkened(0.15))
 	l.custom_minimum_size = Vector2(68, 0)
 	row.add_child(l)
 	var pb := PixelBar.new()
 	pb.col = col
 	pb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(pb)
-	var v := _px_label("", 14, Color(0.9, 0.82, 0.75))
+	var v := _px_label("", 14, HUD_CREAM)
 	v.custom_minimum_size = Vector2(48, 0)
 	v.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	row.add_child(v)
@@ -993,7 +1019,7 @@ func _update_hud(delta: float) -> void:
 		if int(v) != int(d["shown"]):
 			d["shown"] = int(v)
 			(d["val"] as Label).text = "%3d%%" % int(v)
-		(d["val"] as Label).add_theme_color_override("font_color", C_RED if low else (d["col"] as Color).lerp(Color.WHITE, 0.55))
+		(d["val"] as Label).add_theme_color_override("font_color", C_RED if low else HUD_CREAM)
 		worst = minf(worst, v)
 	_power_label.text = "PWR %d/%d KW   %s" % [int(BaseManager.current_power_draw), int(BaseManager.total_power),
 		"OVERLOAD" if BaseManager.current_power_draw >= BaseManager.total_power and BaseManager.total_power > 0.0 else "STABLE"]
