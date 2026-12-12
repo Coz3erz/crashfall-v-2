@@ -42,6 +42,8 @@ var _skip_banner_requested := false
 var font
 var panel: PanelContainer
 var day_lbl: Label
+## True while a non-interactive sequence plays (day intro, reveal, death). PauseMenu refuses to open.
+var cutscene := false
 var dev_lbl: Label
 var time_lbl: Label
 var bar: ProgressBar
@@ -229,8 +231,6 @@ func _card(title: String, sub: String, col: Color, hold: float, solid: bool, dis
 	if _leaving:
 		_banner_active = false
 		return
-	if _skip_banner_requested and is_instance_valid(card):
-		card.skip_to_end()
 
 	if solid:
 		_intro_card = card
@@ -264,6 +264,7 @@ func survive_sub() -> String:
 	return "Keep air, heat and power running until sunrise"
 
 func play_intro() -> void:
+	cutscene = true
 	var trans := get_node_or_null("/root/Transition")
 	if trans != null:
 		if trans.overlay.modulate.a > 0.0:
@@ -281,6 +282,10 @@ func play_intro() -> void:
 			return
 
 func reveal() -> void:
+	await _reveal_inner()
+	cutscene = false
+
+func _reveal_inner() -> void:
 	var trans := get_node_or_null("/root/Transition")
 	if trans != null and trans.shutter_progress > 0.99:
 		if is_instance_valid(_intro_card):
@@ -451,6 +456,9 @@ func _death_shake(v: float, cam: Camera2D) -> void:
 		cam.offset = Vector2(randf_range(-sv, sv), randf_range(-sv, sv))
 
 func _death_sequence(reason: String) -> void:
+	cutscene = true
+	if PauseMenu.opened:
+		PauseMenu.resume()
 	var layer_fx := CanvasLayer.new()
 	layer_fx.layer = 95
 	layer_fx.process_mode = Node.PROCESS_MODE_PAUSABLE

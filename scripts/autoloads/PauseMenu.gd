@@ -97,8 +97,15 @@ func _ready() -> void:
 	dev_unlocked = false   # never persisted: re-enter the code every launch
 	menu.hide()
 
+## Cutscenes (day intro card, reveal, death) run on unpausable timers: never pause over them.
+func _pause_blocked() -> bool:
+	if Transition.transitioning or _quitting:
+		return true
+	var w := get_tree().current_scene
+	return w != null and "day_loop" in w and w.day_loop != null and w.day_loop.cutscene
+
 func _can_debug() -> bool:
-	if not dev_unlocked or Transition.transitioning or _quitting:
+	if not dev_unlocked or _pause_blocked():
 		return false
 	var world := get_tree().current_scene
 	return world != null and world.scene_file_path == "res://scenes/main scenes/game.tscn" and world.day_loop != null \
@@ -238,7 +245,7 @@ func _input(event: InputEvent) -> void:
 	pause_game()
 
 func pause_game() -> void:
-	if opened:
+	if opened or _pause_blocked():
 		return
 	opened = true
 	_code_pos = 0
