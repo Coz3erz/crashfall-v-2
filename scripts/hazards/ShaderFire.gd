@@ -96,6 +96,8 @@ var _is_real := false
 @export var size := Vector2(48, 64)
 ## Candle shape (rounded bottom) for flames on characters / objects that aren't the floor.
 @export var candle := false
+## Always use the pixel flame, whatever the graphics setting (the burning astronaut).
+@export var force_pixel := false
 var intensity := 0.0:
 	set(v):
 		intensity = v
@@ -105,7 +107,7 @@ var _mat: ShaderMaterial
 var _tw: Tween
 
 func _ready() -> void:
-	_is_real = GameSettings.graphics_quality() != "Low"
+	_is_real = GameSettings.graphics_quality() != "Low" and not force_pixel
 	if _is_real:
 		if _real == null:
 			_real = Shader.new()

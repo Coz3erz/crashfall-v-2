@@ -546,6 +546,7 @@ func _build_effects() -> void:
 	for pos in [break_pos, eng_b]:                           # flames (shader) + burn zone
 		for k in 3:
 			var sf := ShaderFire.new()
+			sf.candle = true   # rounded bottom: these burn on the hull, not on flat ground
 			sf.size = Vector2(48, 72) * (1.0 if k == 1 else 0.75) * maxf(_s, 0.6)
 			sf.position = pos + Vector2((k - 1) * 18.0, 8.0 - (k % 2) * 6.0) * maxf(_s, 0.6)
 			sf.z_index = 6

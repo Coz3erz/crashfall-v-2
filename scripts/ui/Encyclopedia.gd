@@ -25,7 +25,7 @@ const STRIPS := 18
 const CURL := 0.55          ## how far the free edge lags the spine (paper). Cover uses 0.
 const CAM_DIST := 4.0       ## camera distance in page widths; lower = stronger perspective
 const OVERSAMPLE := 1.5
-const WRITE_CPS := 85.0     ## pencil speed for freshly written notes (characters per second)
+const WRITE_CPS := 150.0    ## pencil speed for freshly written notes (characters per second)
 const PENCIL := Color(0.14, 0.2, 0.42)   ## fresh writing: blue biro
 
 static var _rustle_wav: AudioStreamWAV
@@ -624,6 +624,25 @@ func _ornament(ci: CanvasItem, c: Vector2, mod: Color) -> void:
 	ci.draw_line(c + Vector2(8, 0), c + Vector2(34, 0), col, 1.5, true)
 	ci.draw_arc(c, 4.0, 0.0, TAU, 16, col, 1.5, true)
 
+## True while the pencil is still writing on the open spread.
+func _writing_pending() -> bool:
+	for side in 2:
+		var face := _spread * 2 + side
+		if face >= _pages.size():
+			continue
+		var pg: Dictionary = _pages[face]
+		if pg.kind == "entry" and pg.fresh and float(_reveal.get(pg.id, INF)) < pg.total:
+			return true
+	return false
+
+## Finish every fresh page on the spread right now (all of its continued pages too).
+func _finish_writing() -> void:
+	for i in 64:
+		if not _writing_pending():
+			break
+		_advance_writing(0.0, true)
+	_scribble_t = 0.0
+
 # ------------------------------------------------------------------ input
 func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree():
@@ -632,6 +651,14 @@ func _input(event: InputEvent) -> void:
 	if _closing:
 		return
 	event = InputSupport.menu_event(event)
+	# Any press while the pencil is still going just finishes the writing (Esc still closes).
+	var pressed: bool = (event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_WHEEL_DOWN]) \
+		or (event is InputEventScreenTouch and event.pressed) \
+		or (event is InputEventKey and event.pressed and not event.echo and event.keycode not in [KEY_ESCAPE, KEY_BACKSPACE]) \
+		or (event is InputEventJoypadButton and event.pressed and event.button_index != JOY_BUTTON_B)
+	if pressed and _writing_pending():
+		_finish_writing()
+		return
 	var pos := Vector2.INF
 	if event is InputEventMouseButton and event.pressed:
 		match event.button_index:
@@ -665,7 +692,7 @@ func _input(event: InputEvent) -> void:
 			KEY_ESCAPE, KEY_BACKSPACE:
 				close()
 			KEY_SPACE, KEY_ENTER, KEY_E:
-				_advance_writing(0.0, true)
+				_turn_to(_spread + 1)
 
 # ------------------------------------------------------------------ sound
 static func _make_rustle() -> AudioStreamWAV:

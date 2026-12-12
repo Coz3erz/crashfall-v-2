@@ -286,8 +286,7 @@ func _tick_outage(_delta: float) -> void:
 		return
 	var player := get_tree().get_first_node_in_group("player")
 	label.visible = true
-	label.add_theme_color_override("font_color", Color(1.0, 0.45, 0.32))
-	label.modulate.a = 1.0 if fmod(_fx._t, 1.0) < 0.6 else 0.55
+	_fx.set_warn_accent(Color(1.0, 0.45, 0.32))
 	label.text = "POWER OUTAGE\n" + ("The breaker pole is right of the exit door" if player != null and player.is_outside else "Go outside and reset the breaker")
 
 func resolve_outage() -> void:
@@ -295,7 +294,7 @@ func resolve_outage() -> void:
 		return
 	_restore_grid()
 	_fx.warn_label.hide()
-	_fx.warn_label.add_theme_color_override("font_color", Color(1.0, 0.8, 0.3))
+	_fx.set_warn_accent(Color(1.0, 0.8, 0.3))
 	_fx.toast("Breaker reset. The grid is back online.", CYAN)
 	_finish("Power Outage")
 
@@ -564,6 +563,9 @@ void fragment(){
 	var edge: ColorRect
 	var hurt: ColorRect
 	var warn_label: Label
+	var warn_panel: PanelContainer
+	var _warn_box: StyleBoxFlat
+	var _warn_accent := Color(1.0, 0.8, 0.3)
 	var toasts: VBoxContainer
 	var wind: AudioStreamPlayer
 	var sfx: AudioStreamPlayer
@@ -604,18 +606,30 @@ void fragment(){
 		hurt = _make_rect("")
 		hurt.color = Color(1.0, 0.15, 0.05, 0.0)
 
+		# Warning banner: centred HUD plate (navy body, accent stripe), cream text. The label's
+		# visibility is the on/off flag; the plate follows it every frame.
+		warn_panel = PanelContainer.new()
+		warn_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		warn_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+		warn_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		warn_panel.offset_top = 150
+		_warn_box = Polish.alert_plate(_warn_accent)
+		warn_panel.add_theme_stylebox_override("panel", _warn_box)
+		warn_panel.visible = false
+		add_child(warn_panel)
 		warn_label = Label.new()
 		warn_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		warn_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-		warn_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
-		warn_label.position.y = 210
+		warn_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		warn_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		warn_label.add_theme_font_override("font", GameFont.get_font())
-		warn_label.add_theme_font_size_override("font_size", 34)
-		warn_label.add_theme_color_override("font_color", Color(1.0, 0.8, 0.3))
-		warn_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
-		warn_label.add_theme_constant_override("outline_size", 6)
+		warn_label.add_theme_font_size_override("font_size", 22)
+		warn_label.add_theme_constant_override("line_spacing", 6)
+		warn_label.add_theme_color_override("font_color", Color(1.0, 0.95, 0.84))
+		warn_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
+		warn_label.add_theme_constant_override("shadow_offset_x", 2)
+		warn_label.add_theme_constant_override("shadow_offset_y", 2)
 		warn_label.visible = false
-		add_child(warn_label)
+		warn_panel.add_child(warn_label)
 
 		toasts = VBoxContainer.new()
 		toasts.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -668,8 +682,11 @@ void fragment(){
 			(storm.material as ShaderMaterial).set_shader_parameter("gust", maxf(0.0, sin(_t * 0.8) * sin(_t * 0.37 + 1.0)))
 		if _warn_on:
 			var p := 0.5 + 0.5 * sin(_t * 7.0)
-			warn_label.modulate.a = 0.55 + 0.45 * p
+			_warn_box.border_color = _warn_accent.lerp(_warn_accent.darkened(0.6), 1.0 - p)
 			(edge.material as ShaderMaterial).set_shader_parameter("pulse", 0.35 + 0.65 * p)
+		warn_panel.visible = warn_label.visible
+		if warn_panel.visible and not _warn_on:   # outage banner: slow accent pulse
+			_warn_box.border_color = _warn_accent.lerp(_warn_accent.darkened(0.5), 0.5 + 0.5 * sin(_t * 3.0))
 		if hurt.color.a > 0.0:
 			hurt.color.a = maxf(0.0, hurt.color.a - delta * 1.6)
 		_tick_meteor_warning(delta)
@@ -739,6 +756,11 @@ void fragment(){
 		(corona.material as ShaderMaterial).set_shader_parameter("opacity", value)
 		(flare.material as ShaderMaterial).set_shader_parameter("opacity", value)
 
+	func set_warn_accent(col: Color) -> void:
+		_warn_accent = col
+		if _warn_box != null:
+			_warn_box.border_color = col
+
 	func show_warning(on: bool) -> void:
 		_warn_on = on
 		warn_label.visible = on
@@ -766,7 +788,7 @@ void fragment(){
 		_meteor_left = sec
 		_meteor_beep = 0.0
 		(edge.material as ShaderMaterial).set_shader_parameter("col", Color(1.0, 0.22, 0.12))
-		warn_label.add_theme_color_override("font_color", Color(1.0, 0.45, 0.32))
+		set_warn_accent(Color(1.0, 0.45, 0.32))
 		warn_label.text = "METEOR SHOWER INBOUND"
 		show_warning(true)
 
@@ -785,7 +807,7 @@ void fragment(){
 		_meteor_left = 0.0
 		show_warning(false)
 		(edge.material as ShaderMaterial).set_shader_parameter("col", Color(1.0, 0.7, 0.2))
-		warn_label.add_theme_color_override("font_color", Color(1.0, 0.8, 0.3))
+		set_warn_accent(Color(1.0, 0.8, 0.3))
 
 	func stop_all() -> void:
 		_end_meteor_warning()
@@ -815,22 +837,19 @@ void fragment(){
 	func toast(msg: String, col: Color) -> void:
 		var p := PanelContainer.new()
 		p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.04, 0.05, 0.08, 0.92)
-		sb.border_color = col
-		sb.set_border_width_all(2)
-		sb.content_margin_left = 18
-		sb.content_margin_right = 18
-		sb.content_margin_top = 8
-		sb.content_margin_bottom = 8
-		p.add_theme_stylebox_override("panel", sb)
+		p.add_theme_stylebox_override("panel", Polish.alert_plate(col))
+		p.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		var l := Label.new()
 		l.text = msg
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		l.custom_minimum_size.x = minf(680.0, get_viewport().get_visible_rect().size.x - 84.0)
 		l.add_theme_font_override("font", GameFont.get_font())
-		l.add_theme_font_size_override("font_size", 18)
-		l.add_theme_color_override("font_color", col)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.add_theme_font_size_override("font_size", 16)
+		l.add_theme_color_override("font_color", Color(1.0, 0.95, 0.84))
+		l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
+		l.add_theme_constant_override("shadow_offset_x", 2)
+		l.add_theme_constant_override("shadow_offset_y", 2)
 		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		p.add_child(l)
 		toasts.add_child(p)
