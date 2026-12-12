@@ -656,7 +656,7 @@ func _update_shop(_delta: float) -> void:
 func _label_pop(l: Label, base: Color) -> void:
 	if l.size.x < 500.0:
 		l.pivot_offset = l.size * 0.5
-		l.scale = Vector2(1.18, 1.18)
+		l.scale = Vector2(1.09, 1.09)   # halved: the day timer ticks every second
 		create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT).tween_property(l, "scale", Vector2.ONE, 0.25)
 	l.modulate = Color(1.5, 1.5, 1.3)
 	create_tween().tween_property(l, "modulate", base, 0.4)

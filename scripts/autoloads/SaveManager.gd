@@ -28,6 +28,7 @@ var _since_request := 0.0
 var _since_first := 0.0
 var _periodic := 0.0
 var _toast: Label
+signal saved_toast   ## the HUD plays a small save animation next to the day counter
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -165,7 +166,7 @@ func write_snapshot(snap: RunSnapshot, toast := true) -> bool:
 	last_valid_snapshot = snap
 	_status("saved")
 	if toast and is_instance_valid(_world):
-		_toast.modulate.a = 1.6
+		saved_toast.emit()
 	return true
 
 func clear_slot() -> void:
