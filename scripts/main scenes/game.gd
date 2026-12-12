@@ -653,19 +653,26 @@ func _spawn_breaker() -> void:
 	b.global_position = _outside_spawn() + Vector2(250.0, 20.0)
 	b.anchor = _outside_spawn() + Vector2(128.0, -52.0)
 
-## The field journal lies on every bench in the base (bench = the two-tile seat in the tileset).
+## ONE field journal, on the first bench in the base. Its 2x2 tileset bench is erased and replaced by the
+## JournalBench sprite (which brings its own collider), so there is never a second book.
 const BENCH_LEFT := Vector2i(13, 3)
 const BENCH_RIGHT := Vector2i(14, 3)
 func _spawn_benches() -> void:
 	var tm := get_node_or_null("spacestation_layer_2") as TileMapLayer
 	if tm == null:
 		return
-	for c in tm.get_used_cells():
+	var cells := tm.get_used_cells()
+	cells.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.x < b.x if a.y == b.y else a.y < b.y)
+	for c in cells:
 		if tm.get_cell_source_id(c) == 2 and tm.get_cell_atlas_coords(c) == BENCH_LEFT \
 				and tm.get_cell_atlas_coords(c + Vector2i(1, 0)) == BENCH_RIGHT:
+			for d in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1)]:
+				if d.y == 0 or tm.get_cell_source_id(c + d) == 2:
+					tm.erase_cell(c + d)
 			var bench := JournalBench.new()
 			add_child(bench)
-			bench.global_position = tm.to_global(tm.map_to_local(c)) + Vector2(32.0, -6.0)
+			bench.global_position = tm.to_global(tm.map_to_local(c)) - Vector2(32.0, 32.0)
+			return
 
 func _setup_background_music() -> void:
 	music_player = AudioStreamPlayer.new()
