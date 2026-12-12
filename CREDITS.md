@@ -1,7 +1,5 @@
 # Credits — Crashfall
 
-NASA Space Apps Challenge 2026 · Junior Astronaut Mission Trainer
-
 ## Team
 
 - **Coz3erz** — everything
@@ -9,13 +7,6 @@ NASA Space Apps Challenge 2026 · Junior Astronaut Mission Trainer
 ## Engine
 
 - **Godot Engine 4.6** (MIT License) — https://godotengine.org/
-
-## NASA Data & Resources
-
-- **NASA NSSDC Mars Fact Sheet** — https://nssdc.gsfc.nasa.gov/planetary/factsheet/marsfact.html
-  Public domain. Mars sol, irradiance, and gravity constants.
-- **NASA Sounds of Mars** — https://mars.nasa.gov/sounds/
-  Public domain. Mars surface audio used in the crash cutscene.
 
 ## Art Assets
 

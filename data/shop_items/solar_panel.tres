@@ -12,7 +12,6 @@ max_limit = 2
 effect_type = "power_source"
 effect_value = 50.0
 scene_path = "res://scenes/modules/solar_panel.tscn"
-fact = "Mars is about 1.5 times farther from the Sun than Earth, so panels here get less than half the sunlight. Dust storms cut it further."
 sort_order = 10
 icon = [{
 "pos": [0.1, 0.25],
