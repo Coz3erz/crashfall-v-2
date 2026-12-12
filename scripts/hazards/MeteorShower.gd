@@ -17,8 +17,10 @@ const FIRE_SECONDS := 4.0       ## how long a crater burns
 const SCORCH_SECONDS := 9.0     ## crater stays visible this long after impact (fades at the end)
 const RADIUS := 64.0            ## impact damage radius (the outer ring shows exactly this)
 const FIRE_RADIUS := 50.0       ## stepping this close to a burning crater ignites you
-const ROCKS := 8
-const GAP := 0.8                ## seconds between rocks
+const ROCKS := 16
+const GAP := 1.05               ## seconds between rocks (shower lasts ~17 s)
+const SPREAD := 200.0           ## a new rock avoids landing this close to the last few
+const REACTOR_HIT_CHANCE := 0.04   ## a rock that lands on the reactor almost always glances off
 const FROM := Vector2(150.0, -560.0)   ## where a rock starts relative to its target
 const TRAIL := 14
 
@@ -37,6 +39,7 @@ var _t := 0.0
 var _floor: Array[Vector2] = []
 var _ground: Node2D
 var _fire_audio: AudioStreamPlayer
+var _recent: Array[Vector2] = []
 
 func _ready() -> void:
 	z_as_relative = false
@@ -135,6 +138,12 @@ func _impact(pos: Vector2, player: Node2D) -> void:
 	GameAudio.sfx("meteor_impact", -3.0, 0.1, 0.0)
 	for m in BaseManager.active_modules.duplicate():
 		if is_instance_valid(m) and not m.is_broken and not m.is_constructing and m.get_footprint().grow(8.0).has_point(pos):
+			if m.module_name == "Reactor":
+				if randf() >= REACTOR_HIT_CHANCE:
+					continue
+				# the core got hit: the sky goes quiet, nothing else falls this shower
+				remaining = 0
+				_rocks.clear()
 			BaseManager.break_module_with_fx(m, true)
 	if player != null and not player.is_outside and player.global_position.distance_to(pos) <= RADIUS:
 		Hazards.hit_player()
@@ -162,13 +171,31 @@ func _impact(pos: Vector2, player: Node2D) -> void:
 			var a := TAU * k / 10.0
 			_bits.append({"pos": pos, "vel": Vector2(cos(a), sin(a) * 0.55) * randf_range(90, 150), "life": randf_range(0.5, 0.8), "age": 0.0, "kind": "dust"})
 
-## A third of the rocks hunt the player, the rest land on machines or open floor.
+## Rocks alternate: every other one hunts the player, most of the rest go for machines (never aimed at
+## the reactor). Candidates near the last few impacts are rerolled so the shower spreads over the base.
 func _target(player: Node2D) -> Vector2:
-	if player != null and not player.is_outside and remaining % 3 == 1:
+	var best := _pick(player)
+	for i in 6:
+		var ok := true
+		for r in _recent:
+			if r.distance_to(best) < SPREAD:
+				ok = false
+				break
+		if ok:
+			break
+		best = _pick(player)
+	_recent.append(best)
+	if _recent.size() > 4:
+		_recent.pop_front()
+	return best
+
+func _pick(player: Node2D) -> Vector2:
+	if player != null and not player.is_outside and remaining % 2 == 1:
 		var v: Vector2 = player.velocity if "velocity" in player else Vector2.ZERO
-		return player.global_position + v * 0.35
-	var mods := BaseManager.active_modules.filter(func(m): return is_instance_valid(m) and not m.is_constructing)
-	if not mods.is_empty() and randf() < 0.45:
+		return player.global_position + v * 0.4 + Vector2(randf_range(-20, 20), randf_range(-20, 20))
+	var mods := BaseManager.active_modules.filter(func(m): return is_instance_valid(m) and not m.is_constructing \
+		and not m.is_broken and m.module_name != "Reactor")
+	if not mods.is_empty() and randf() < 0.75:
 		var m: BaseModule = mods.pick_random()
 		var half := m.get_half_size() * 0.6
 		return m.get_center() + Vector2(randf_range(-half.x, half.x), randf_range(-half.y, half.y))
