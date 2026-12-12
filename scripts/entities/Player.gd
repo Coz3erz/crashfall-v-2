@@ -288,7 +288,7 @@ func _physics_process(delta: float) -> void:
 	var input_dir: Vector2 = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
 	_update_facing()
 	var rate := acceleration if input_dir != Vector2.ZERO else friction
-	_move_vel = _move_vel.move_toward(input_dir * speed, rate * delta)
+	_move_vel = _move_vel.move_toward(input_dir * speed * (0.5 if Hazards.slow_left > 0.0 else 1.0), rate * delta)
 	velocity = _move_vel
 	if current_wire != null and is_instance_valid(current_wire) and "socket_pos" in current_wire:
 		var away: Vector2 = global_position - current_wire.socket_pos

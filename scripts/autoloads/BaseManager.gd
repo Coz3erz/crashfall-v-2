@@ -29,6 +29,7 @@ var o2_drain: float = 5.25
 var temp_drain: float = 2.5
 var reactor_drain_mult: float = 0.4
 var hazard_interval: float = 75.0
+var special_used := false
 var day_failed_sent: bool = false
 var solar_efficiency: float = 1.0      ## dust storms drop this to 0.5
 var failure_roll_interval: float = 18.0
@@ -64,9 +65,10 @@ func modules_in(world: Node) -> Array:
 func capture_vitals() -> Dictionary:
 	return {"energy": reactor_energy, "o2": oxygen_level, "warmth": temp_level, "health": health,
 		"ls_commissioned": _life_support_commissioned, "th_commissioned": _thermal_commissioned,
-		"draw": current_power_draw, "supply": total_power, "failure_timer": _failure_timer}
+		"special_used": special_used, "draw": current_power_draw, "supply": total_power, "failure_timer": _failure_timer}
 
 func restore_vitals(v: Dictionary) -> void:
+	special_used = bool(v.get("special_used", false))
 	reactor_energy = clampf(float(v.get("energy", reactor_energy)), 0.0, 100.0)
 	oxygen_level = clampf(float(v.get("o2", oxygen_level)), 0.0, 100.0)
 	temp_level = clampf(float(v.get("warmth", temp_level)), 0.0, 100.0)
@@ -255,6 +257,7 @@ func reset_for_day(day: int) -> void:
 	temp_level = 100.0
 	health = 100.0
 	_failure_timer = 0.0
+	special_used = false
 	day_failed_sent = false
 	solar_efficiency = 1.0
 	apply_day(day)
@@ -262,10 +265,10 @@ func reset_for_day(day: int) -> void:
 # ---------------------------------------------------------------- machine break VFX
 ## Use this instead of calling module.break_module() directly, so every break
 ## (random failures and solar flares) plays the same exported effect.
-func break_module_with_fx(mod: Node) -> void:
+func break_module_with_fx(mod: Node, force_failure := false) -> void:
 	if not is_instance_valid(mod):
 		return
-	mod.break_module()
+	mod.break_module(force_failure)
 	_play_break_fx(mod)
 
 func _play_break_fx(mod: Node) -> void:

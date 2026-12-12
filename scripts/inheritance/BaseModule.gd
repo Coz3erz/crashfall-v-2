@@ -201,8 +201,8 @@ func remove_wire(wire_node: Node2D) -> void:
 	if get_node_or_null("/root/BaseManager") != null:
 		BaseManager.calculate_power()
 
-func break_module() -> void:
-	if has_failure_immunity() or is_broken or is_constructing:
+func break_module(force_failure := false) -> void:
+	if (not force_failure and has_failure_immunity()) or is_broken or is_constructing:
 		return
 	is_broken = true
 	is_powered = false
@@ -276,7 +276,7 @@ func restore_state(d: Dictionary) -> void:
 	build_progress = clampf(float(d.get("build", build_progress)), 0.0, 100.0)
 	if is_constructing and progress_bar != null:
 		progress_bar.value = build_progress
-	is_broken = bool(d.get("broken", false)) and not has_failure_immunity_static()
+	is_broken = bool(d.get("broken", false))
 	fix_progress = clampf(float(d.get("fix", 0.0)), 0.0, 100.0) if is_broken else 0.0
 	if is_broken:
 		is_powered = false
@@ -287,10 +287,6 @@ func restore_state(d: Dictionary) -> void:
 		art.rotation = float(a[0])
 		art.scale = Vector2(float(a[1]), float(a[2]))
 		art.position = Vector2(float(a[3]), float(a[4]))
-
-## Immunity by type only (wires are not restored yet when modules are).
-func has_failure_immunity_static() -> bool:
-	return module_name == "Reactor" or module_name == "Solar Panel"
 
 func _apply_ports(ports: Variant) -> void:
 	if not (ports is Array) or ports.is_empty():

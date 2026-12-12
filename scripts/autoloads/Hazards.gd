@@ -30,7 +30,9 @@ const ORANGE := Color(1.0, 0.55, 0.25)
 const CYAN := Color(0.45, 0.9, 1.0)
 const RED := Color(1.0, 0.4, 0.35)
 
-enum S { IDLE, WARNING, STORM, BUSY }
+enum S { IDLE, WARNING, STORM, METEORS, BUSY }
+var slow_left := 0.0
+var _shower: MeteorShower
 var _state: S = S.IDLE
 var _timer := 0.0
 var _next_at := -1.0
@@ -52,7 +54,12 @@ func _process(delta: float) -> void:
 	if _next_at < 0.0:
 		_next_at = BaseManager.hazard_interval * randf_range(0.6, 1.0)
 		_timer = 0.0
+	slow_left = maxf(0.0, slow_left - delta)
 	match _state:
+		S.METEORS:
+			if _shower.advance(delta):
+				_shower.queue_free()
+				_finish("Meteorites")
 		S.IDLE:
 			_timer += delta
 			if _timer >= _next_at:
@@ -70,6 +77,9 @@ func _process(delta: float) -> void:
 # ---------------------------------------------------------------- public
 func clear() -> void:
 	_gen += 1
+	slow_left = 0.0
+	if is_instance_valid(_shower):
+		_shower.queue_free()
 	_state = S.IDLE
 	_next_at = -1.0
 	_timer = 0.0
@@ -97,6 +107,10 @@ func demo(kind: String) -> void:
 
 # ---------------------------------------------------------------- scheduling
 func _launch() -> void:
+	if GameManager.current_sol > 4 and not BaseManager.special_used and randf() < 0.5:
+		BaseManager.special_used = true
+		_start_meteors()
+		return
 	var storm: bool = GameManager.current_sol >= STORM_FROM_DAY and randf() < STORM_CHANCE
 	if storm:
 		_start_storm()
@@ -108,6 +122,14 @@ func _finish(hazard_name: String) -> void:
 	_timer = 0.0
 	_next_at = maxf(20.0, BaseManager.hazard_interval * randf_range(0.8, 1.2))
 	EventBus.hazard_ended.emit(hazard_name)
+
+func _start_meteors() -> void:
+	_state = S.METEORS
+	_shower = MeteorShower.new()
+	_shower.z_index = 350
+	add_child(_shower)
+	EventBus.hazard_started.emit("Meteorites")
+	_fx.toast("Meteorites! Dodge the rings and avoid burning ground.", ORANGE)
 
 # ---------------------------------------------------------------- solar flare
 func _start_flare() -> void:
@@ -568,3 +590,81 @@ void fragment(){
 		tw.tween_interval(4.5)
 		tw.tween_property(p, "modulate:a", 0.0, 0.5)
 		tw.tween_callback(p.queue_free)
+
+# World-space telegraphs use the same coordinates and radius as the damage checks.
+class MeteorShower extends Node2D:
+	const FALL := 1.2
+	const FIRE := 4.0
+	const RADIUS := 65.0
+	var remaining := 8
+	var next_drop := 0.0
+	var spots: Array[Dictionary] = []
+	var burn_ticks := 0
+	var tick_left := 0.0
+
+	func advance(delta: float) -> bool:
+		var player := get_tree().get_first_node_in_group("player") as Node2D
+		if burn_ticks > 0:
+			tick_left -= delta
+			while tick_left <= 0.0 and burn_ticks > 0:
+				tick_left += 1.0
+				burn_ticks -= 1
+				Hazards._damage(2.5, "METEORITE BURNS")
+		next_drop -= delta
+		if remaining > 0 and next_drop <= 0.0:
+			spots.append({"pos": _target(player), "age": -FALL})
+			remaining -= 1
+			next_drop += 0.85
+		for i in range(spots.size() - 1, -1, -1):
+			var spot := spots[i]
+			var pos: Vector2 = spot.pos
+			var falling: bool = spot.age < 0.0
+			spot.age += delta
+			if spot.age < 0.0:
+				continue
+			var touching: bool = player != null and not player.is_outside and player.global_position.distance_to(pos) <= RADIUS
+			if falling:
+				for m in BaseManager.active_modules.duplicate():
+					if is_instance_valid(m) and not m.is_broken and not m.is_constructing and m.get_footprint().has_point(pos):
+						BaseManager.break_module_with_fx(m, true)
+				if touching:
+					Hazards.slow_left = 2.0
+					Hazards._damage(15.0, "METEORITE IMPACT")
+			if spot.age >= FIRE:
+				spots.remove_at(i)
+			elif touching and burn_ticks == 0:
+				burn_ticks = 4
+				tick_left = 1.0
+				Hazards._fx.toast("Burning! Losing 10 health over 4 seconds.", ORANGE)
+		queue_redraw()
+		return remaining == 0 and spots.is_empty() and burn_ticks == 0
+
+	func _target(player: Node2D) -> Vector2:
+		if remaining % 3 == 2 and player != null and not player.is_outside:
+			return player.global_position
+		var modules := BaseManager.active_modules.filter(func(m): return is_instance_valid(m) and not m.is_constructing)
+		var center := Vector2(420, 400)
+		if not modules.is_empty():
+			center = modules.pick_random().get_center()
+		return center if remaining == 4 else center + Vector2.RIGHT.rotated(randf() * TAU) * randf_range(75, 220)
+
+	func _draw() -> void:
+		for spot in spots:
+			var p: Vector2 = spot.pos
+			var age: float = spot.age
+			if age < 0.0:
+				draw_circle(p, RADIUS, Color(1, 0.1, 0, 0.22))
+				draw_arc(p, RADIUS, 0, TAU, 40, RED, 4)
+				draw_arc(p, RADIUS * -age / FALL, 0, TAU, 40, AMBER, 3)
+				var rock := p + Vector2(-150, -540) * -age / FALL
+				draw_line(rock, rock + Vector2(-22, -80), ORANGE, 14)
+				draw_circle(rock, 18, AMBER)
+				draw_circle(rock, 13, Color("502832"))
+			else:
+				draw_circle(p, RADIUS, Color(0.95, 0.18, 0.02, 0.52))
+				draw_arc(p, RADIUS, 0, TAU * (1.0 - age / FIRE), 40, AMBER, 4)
+				for i in 9:
+					var ember := p + Vector2.RIGHT.rotated(i * 2.4) * (i * 6.0)
+					var tip := ember + Vector2(4, -14 + 9 * sin(age * 16 + i))
+					draw_line(ember, tip, ORANGE, 11)
+					draw_circle(ember, 5, AMBER)
