@@ -129,7 +129,7 @@ func _track_code(event: InputEvent) -> void:
 
 ## Mobile / mouse unlock: tap the pause title TAPS_TO_UNLOCK times, each within 0.6 s of the last.
 func _on_title_input(event: InputEvent) -> void:
-	var tap := (event is InputEventScreenTouch and event.pressed) or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT)
+	var tap: bool = (event is InputEventScreenTouch and event.pressed) or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT)
 	if not tap:
 		return
 	var now := Time.get_ticks_msec()
