@@ -1199,7 +1199,7 @@ func _update_hints() -> void:
 			var broken := _nearest_broken_module()
 			if broken != null:
 				_hint_kind = "fix"
-				_hint_marks.append({"pos": broken.get_center(), "col": C_AMBER, "text": "hold " + InputSupport.label("interact") + "  fix"})
+				pass   # the machine's own repair bar already shows the HOLD E  FIX plate
 			else:
 				var dw := _find_closest_dropped_wire()
 				if dw != null:
@@ -1220,7 +1220,9 @@ func _update_hints() -> void:
 			_hint_panel.hide()
 		return
 	var show_build := _has_buildables() and not is_outside and not input_locked and (GameManager.current_phase in [GameManager.Phase.BUILD, GameManager.Phase.SURVIVE])
-	_hint_panel.visible = show_build or _hint_kind != "" or is_build_mode
+	# The bottom-left controls list is tutorial-only; in the real run the journal covers controls.
+	var tut: bool = get_tree().current_scene != null and get_tree().current_scene.scene_file_path.get_file() == "tutorial.tscn"
+	_hint_panel.visible = tut and (show_build or _hint_kind != "" or is_build_mode)
 	var row_state: Array = [is_build_mode, _hint_kind, build_options.size(), _has_buildables(), is_outside, InputSupport.device_kind, InputSupport.labels_revision]
 	if row_state != _hint_row_state or not GameSettings.baseline_enabled():
 		_hint_row_state = row_state
@@ -1272,17 +1274,12 @@ class Hints extends Node2D:
 			return
 		p.call("_overlay_draw", self)
 		var marks: Array = p.get("_hint_marks")
-		var f := ThemeDB.fallback_font
+		# Same plate as the journal / breaker prompts: dark hard-edged plate, coloured rule, bobbing on the 4 px grid.
+		var bob := 4.0 if fmod(t, 0.8) < 0.4 else 0.0
 		for m in marks:
 			var pos: Vector2 = m["pos"]
 			var col: Color = m["col"]
-			var pulse := 0.5 + 0.5 * sin(t * 5.0)
-			draw_arc(pos, 30.0 + 4.0 * pulse, 0.0, TAU, 40, Color(col.r, col.g, col.b, 0.35 + 0.35 * pulse), 3.0, true)
-			var tag := str(m["text"])
-			var w := f.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
-			var bp := pos + Vector2(0, -48.0 - 4.0 * pulse)
-			draw_rect(Rect2(bp.x - w * 0.5 - 9.0, bp.y - 18.0, w + 18.0, 26.0), Color(col.r * 0.9 + 0.1, col.g * 0.9 + 0.1, col.b * 0.9 + 0.1, 0.95))
-			draw_string(f, Vector2(bp.x - w * 0.5, bp.y), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.08, 0.06, 0.02))
+			PixelKit.plate(self, pos + Vector2(0, -60.0 - bob), str(m["text"]).to_upper(), col)
 
 class Fx:
 	static var _soft: GradientTexture2D = null

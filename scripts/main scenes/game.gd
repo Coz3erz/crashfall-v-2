@@ -386,17 +386,9 @@ class SupplyCrate extends Node2D:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		# prompt: pixel font on a hard-edged plate
 		if is_landed and not is_collected:
-			var f := GameFont.get_font()
 			var msg := ("%s  GRAB CARGO" % InputSupport.label("interact")) if player_in_range else ("WALK HERE (%s)" % InputSupport.movement_label())
-			var fs := 14
-			var w := snappedf(f.get_string_size(msg, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + PX * 4, PX)
-			var ty := snappedf(-52.0 - (PX if blink else 0.0), PX)
-			var col := Color(0.55, 1.0, 0.55) if player_in_range else Color(1.0, 0.72, 0.3)
-			draw_rect(Rect2(-w * 0.5 + PX, ty + PX, w, 24), Color(0, 0, 0, 0.6))
-			draw_rect(Rect2(-w * 0.5, ty, w, 24), Color(0.06, 0.04, 0.04, 0.95))
-			draw_rect(Rect2(-w * 0.5, ty, w, 2), col)
-			draw_rect(Rect2(-w * 0.5, ty + 22, w, 2), col.darkened(0.5))
-			draw_string(f, Vector2(-w * 0.5 + PX * 2, ty + 17), msg, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+			var col := Color(0.55, 1.0, 0.7) if player_in_range else Color(1.0, 0.72, 0.3)
+			PixelKit.plate(self, Vector2(0, -52.0 - (PX if blink else 0.0)), msg, col)
 
 	func _make_thud_wav() -> AudioStreamWAV:
 		var rate := 22050

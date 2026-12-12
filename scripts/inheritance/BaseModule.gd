@@ -456,11 +456,6 @@ class RepairBar extends Node2D:
 			draw_rect(Rect2(sx, -h * 0.5 + u * 0.5, 2.0 * u, h - u), Color(c.r, c.g, c.b, a))
 			if i < lit:
 				draw_rect(Rect2(sx, -h * 0.5 + u * 0.5, 2.0 * u, u * 0.5), Color(1, 1, 1, 0.35 * a))
-		var f: Font = GameFont.get_font()
-		var fs := 16
-		var txt := "FIXING %d%%" % int(shown * 100.0) if holding else "HOLD E TO FIX"
-		var tw := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		var tc := Color(1, 0.95, 0.8, a) if (holding or blink) else Color(1, 0.75, 0.5, a * 0.8)
-		var ty := -h * 0.5 - 3.0 * u
-		draw_string(f, Vector2(-tw * 0.5 + 2.0, ty + 2.0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0, 0, 0, 0.8 * a))
-		draw_string(f, Vector2(-tw * 0.5, ty), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, tc)
+		var txt := "FIXING %d%%" % int(shown * 100.0) if holding else "HOLD %s  FIX" % InputSupport.label("interact")
+		var pc := Color(0.55, 1.0, 0.7) if holding else Color(1.0, 0.72, 0.3)
+		PixelKit.plate(self, Vector2(0, -h * 0.5 - 9.0 * u), txt, Color(pc, a))
