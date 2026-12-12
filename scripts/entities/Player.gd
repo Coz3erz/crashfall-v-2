@@ -12,7 +12,7 @@ extends CharacterBody2D
 @export var all_idles: bool = false
 
 @export_group("Wires")
-@export var grab_range: float = 200.0
+@export var grab_range: float = 100.0
 @export var plug_range: float = 180.0
 @export var pickup_range: float = 200.0
 
