@@ -960,6 +960,7 @@ func _broken_module_in_reach() -> bool:
 
 func _try_interact() -> void:
 	if current_wire == null and _broken_module_in_reach():
+		RepairKit.open_for(self)
 		return
 	if current_wire != null:
 		var receiver: Node2D = _find_nearby_receiver(current_wire)
@@ -1206,7 +1207,7 @@ func _compute_hint_rows() -> Array:
 		"drop":
 			e_text = "Drop the wire"
 		"fix":
-			e_text = "Hold to fix it"
+			e_text = "Repair it"
 		"grab":
 			e_text = "Grab the wire"
 	rows.append([InputSupport.label("interact"), e_text])

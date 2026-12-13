@@ -128,9 +128,11 @@ class Minigame extends CanvasLayer:
 	var done := false
 	var _t := 0.0
 	var _ui: Control
+	var band := BAND
 
 	func _ready() -> void:
 		layer = 70
+		band = BAND * (1.3 if Journal.lesson("breaker_feel") else 1.0)
 		_ui = Control.new()
 		_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -148,7 +150,7 @@ class Minigame extends CanvasLayer:
 		bands.clear()
 		thrown.clear()
 		for i in SWITCHES:
-			bands.append(randf_range(0.34, 0.9 - BAND))
+			bands.append(randf_range(0.34, 0.92 - band))
 			thrown.append(false)
 
 	func close(success: bool) -> void:
@@ -197,7 +199,7 @@ class Minigame extends CanvasLayer:
 		if not space and (not event.is_action_pressed("interact") or event.is_echo()):
 			return
 		get_viewport().set_input_as_handled()
-		if k >= bands[idx] - GRACE and k <= bands[idx] + BAND + GRACE:
+		if k >= bands[idx] - GRACE and k <= bands[idx] + band + GRACE:
 			thrown[idx] = true
 			GameAudio.sfx("breaker_flip", -4.0, 0.06, 0.0)
 			flash = 0.6
@@ -253,7 +255,7 @@ class Minigame extends CanvasLayer:
 			_r(gx - S, gy - S, gw + S * 2, S * 6, Color("0c0e18"))
 			_r(gx, gy, gw, S * 4, Color("262938"))
 			var b0 := snappedf(gx + bands[i] * gw, S)
-			_r(b0, gy, snappedf(BAND * gw, S), S * 4, Color(0.3, 0.9, 0.45) if not up else Color(0.25, 0.55, 0.3))
+			_r(b0, gy, snappedf(band * gw, S), S * 4, Color(0.3, 0.9, 0.45) if not up else Color(0.25, 0.55, 0.3))
 			if active:
 				var mx := snappedf(gx + clampf(k, 0.0, 1.0) * gw, S)
 				_r(mx - S, gy - S * 2, S * 2, S * 8, Color(1.0, 0.95, 0.75))

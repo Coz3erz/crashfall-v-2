@@ -415,9 +415,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		GameManager.remove_from_inventory(_kit().id)
 		if int(GameManager.equipped_loadout.get(_kit().id, 0)) > GameManager.get_item_count(_kit().id):
 			GameManager.equipped_loadout[_kit().id] = GameManager.get_item_count(_kit().id)   # spent kits never come back
-		BaseManager.health = minf(100.0, BaseManager.health + _kit().effect_value)
+		var heal := _kit().effect_value + (15.0 if Journal.lesson("medic") else 0.0)
+		BaseManager.health = minf(100.0, BaseManager.health + heal)
 		SaveManager.request_checkpoint("medkit")
-		_popup("+%s health" % _kit().value_text(), Color(1.0, 0.5, 0.55))
+		_popup("+%d health" % int(heal), Color(1.0, 0.5, 0.55))
 
 ## The carried healing item (effect_type "heal") from the shop data.
 func _kit() -> ShopItem:
@@ -477,6 +478,7 @@ func _on_failed(reason: String) -> void:
 	# Equipped gear the player still owns; checkpointed before anything resets.
 	var loadout := GameManager.owned_loadout()
 	Journal.trigger("death")
+	Journal.stat("deaths")
 	SaveManager.save_day_start(loadout)   # retry checkpoint first, so quitting mid-sequence is safe
 	GameManager.current_phase = GameManager.Phase.DEBRIEF
 	Hazards.clear()

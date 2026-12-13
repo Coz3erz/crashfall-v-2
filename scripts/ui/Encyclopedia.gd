@@ -189,7 +189,7 @@ func _build_pages(ps: Vector2) -> void:
 	for c in n_contents:
 		var items: Array = []
 		for i in range(c * per_contents, mini((c + 1) * per_contents, entries.size())):
-			items.append([str(entries[i].title), 1 + n_contents + int(first_body[i]), bool(entries[i].get("fresh", false))])
+			items.append([str(entries[i].title), 1 + n_contents + int(first_body[i]), bool(entries[i].get("fresh", false)), bool(entries[i].get("lesson", false))])
 		_pages.append({"kind": "contents", "items": items, "first": c == 0})
 	_pages.append_array(body)
 	if _pages.size() % 2 == 1:
@@ -527,6 +527,8 @@ func _draw_contents(ci: CanvasItem, page: Dictionary, ps: Vector2, m: Dictionary
 		var num := str(it[1])
 		if it.size() > 2 and bool(it[2]):
 			ci.draw_string(_font, Vector2(pad - bfs * 0.9, y), "*", HORIZONTAL_ALIGNMENT_LEFT, -1, bfs, Color(0.7, 0.18, 0.1, mod.a))
+		elif it.size() > 3 and bool(it[3]):   # a page that teaches a lesson
+			ci.draw_string(_font, Vector2(pad - bfs * 0.9, y), "+", HORIZONTAL_ALIGNMENT_LEFT, -1, bfs, Color(PENCIL, mod.a))
 		var nw := _font.get_string_size(num, HORIZONTAL_ALIGNMENT_LEFT, -1, bfs).x
 		var tw := _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, bfs).x
 		ci.draw_string(_font, Vector2(pad, y), title, HORIZONTAL_ALIGNMENT_LEFT, -1, _fit_line(title, ps.x - pad * 2.0 - nw - 12.0, bfs), INK * mod)

@@ -138,7 +138,7 @@ func _process(delta: float) -> void:
 	if burn_left > 0.0:
 		var step := minf(delta, burn_left)
 		burn_left -= step
-		_hurt(BURN_DAMAGE / BURN_SECONDS * step, burn_reason, false)
+		_hurt(BURN_DAMAGE / BURN_SECONDS * step * (0.5 if Journal.lesson("fire_walk") else 1.0), burn_reason, false)
 	elif Engine.get_process_frames() % 4 == 0:
 		var pl := get_tree().get_first_node_in_group("player") as Node2D
 		if pl != null:
@@ -374,11 +374,12 @@ func _flare_hit() -> void:
 		return
 	GameAudio.play_flare(solar_flare_sfx, solar_flare_volume_db)
 	var broke := _break_modules(true)
-	_damage(FLARE_DAMAGE, "SOLAR FLARE RADIATION")
+	var dmg := FLARE_DAMAGE * (0.5 if Journal.lesson("flare_shield") else 1.0)
+	_damage(dmg, "SOLAR FLARE RADIATION")
 	if broke > 0:
-		_fx.toast("Solar flare! -%d health and %d system(s) failed." % [int(FLARE_DAMAGE), broke], RED)
+		_fx.toast("Solar flare! -%d health and %d system(s) failed." % [int(dmg), broke], RED)
 	else:
-		_fx.toast("Solar flare! -%d health. Nothing was plugged in, so no equipment failed." % int(FLARE_DAMAGE), RED)
+		_fx.toast("Solar flare! -%d health. Nothing was plugged in, so no equipment failed." % int(dmg), RED)
 	await SceneDelay.timer(self, FLARE_FX_SECONDS - FLARE_RISE_SECONDS, false).timeout
 	if gen != _gen:
 		return
@@ -406,7 +407,7 @@ func _start_storm() -> void:
 		player.current_wire = null
 	BaseManager.end_batch()
 	BaseManager.calculate_power()
-	_damage(STORM_DAMAGE, "CAUGHT IN THE DUST STORM")
+	_damage(STORM_DAMAGE * (0.6 if Journal.lesson("storm_brace") else 1.0), "CAUGHT IN THE DUST STORM")
 	_fx.toast("Dust storm! All cables disconnected. Solar output is halved for the storm. Reconnect manually.", ORANGE)
 
 func _end_storm() -> void:
@@ -835,9 +836,25 @@ void fragment(){
 		if cam != null:
 			cam.offset = Vector2.ZERO
 
+	## Hazard messages go to the shared Notify feed. "Title! Body" / "Title. Body" splits into a card.
 	func toast(msg: String, col: Color) -> void:
-		for old_t in toasts.get_children():   # one warning at a time: the newest replaces the last
-			old_t.queue_free()
+		var kind := "info"
+		if col == RED:
+			kind = "danger"
+		elif col == ORANGE or col == AMBER:
+			kind = "warn"
+		elif col == CYAN:
+			kind = "good"
+		var cut := -1
+		for ch in ["!", "."]:
+			var i := msg.find(ch)
+			if i > 0 and (cut < 0 or i < cut):
+				cut = i
+		var title := msg.substr(0, cut).to_upper() if cut > 0 else msg.to_upper()
+		var body := msg.substr(cut + 1).strip_edges() if cut > 0 else ""
+		Notify.push(title, body, kind)
+
+	func _old_toast(msg: String, col: Color) -> void:
 		var p := PanelContainer.new()
 		p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		p.add_theme_stylebox_override("panel", Polish.alert_plate(col))

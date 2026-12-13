@@ -35,6 +35,7 @@ MarsWeather="*res://scripts/autoloads/MarsWeather.gd"
 Hazards="*res://scripts/autoloads/Hazards.gd"
 SaveManager="*res://scripts/autoloads/SaveManager.gd"
 Journal="*res://scripts/autoloads/Journal.gd"
+Notify="*res://scripts/autoloads/Notify.gd"
 Fps="*uid://bmhoejrqsenkx"
 
 [display]

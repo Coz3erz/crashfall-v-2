@@ -16,6 +16,8 @@ class_name JournalEntries
 ##   diagram  optional pencil sketch (same shape format as Diagram.draw, coords 0..1).
 ##   notes    optional later additions: [{"unlock": trigger, "text": "..."}]. Each one is
 ##            appended to the page under a "LATER, SOL N" heading when its trigger fires.
+##   lesson   optional {"id", "name", "effect"}: reading the page to its last line teaches it, a
+##            small permanent edge for the run. Gameplay code checks Journal.lesson("id").
 ##
 ## TRIGGERS (fired by Journal.gd - add new ones anywhere with Journal.trigger("event:name"))
 ##   "start"            written from the very first page (the basics).
@@ -49,28 +51,34 @@ const ENTRIES: Array = [
 	{"id": "reactor", "title": "The Reactor", "unlock": "item:Solar Panel",
 		"text": "The reactor doesn't make power. It just collects what the panels give it and shares it out, one machine at a time, until there's none left. Whatever doesn't fit stays dark.\n\nThe CORE bar drains faster the more I pull. Empty core, everything on it dies.",
 		"notes": [{"unlock": "hazard:Power Outage", "text": "The breaker tripped today and the reactor went dark with it. Nothing inside fixes that. The pole is OUTSIDE, right of the exit."}]},
-	{"id": "air", "title": "Air and Warmth", "unlock": "item:Life Support",
-		"text": "Oxygen Maker running = air coming back. Heater running = warmth coming back.\n\nBefore I build one, its bar drains slow. After I build it, if it stops running, the bar drains three times as fast. Like my body got used to it.\n\nDay 1 I had maybe 16 seconds of air without it. Gets worse every day, about 20%.\n\nHealth doesn't come back on its own. Med kit: {use_medkit}. Gives back 45."},
-	{"id": "breakdowns", "title": "Things Break", "unlock": "event:first_break",
-		"text": "First breakdown. Stand close, hold {interact}. Oxygen Maker and heater take 2 seconds, the rest take 4. Let go and the progress slips back.\n\nThe reactor and panels don't break on their own. Neither does anything plugged straight into a panel. Interesting...",
+	{"id": "air", "title": "Air and Warmth", "unlock": "item:Life Support", "lesson": {"id": "medic", "name": "Read The Leaflet", "effect": "Med kits heal 15 more."},
+		"text": "Oxygen Maker running = air coming back. Heater running = warmth coming back.\n\nBefore I build one, its bar drains slow. After I build it, if it stops running, the bar drains three times as fast. Like my body got used to it.\n\nDay 1 I had maybe 16 seconds of air without it. Gets worse every day, about 20%.\n\nHealth doesn't come back on its own. Med kit: {use_medkit}. Gives back 45.\n\nRead the little leaflet in the kit properly this time. Turns out I was doing it wrong."},
+	{"id": "breakdowns", "title": "Things Break", "unlock": "event:first_break", "lesson": {"id": "steady_hands", "name": "Steady Hands", "effect": "Repair timing windows are 25% wider."},
+		"text": "First breakdown. Stand next to it, {interact} opens the repair kit. Every fix is a different little job: a dial, a valve, a splice. Get the timing right and it goes fast. Botch it and my hands shake for a second.\n\nIt fixes itself slowly if I just stand there with the kit open. Slowly. Oxygen Maker and heater are quick jobs, the rest take twice as long.\n\nTwo broken machines close together? One kit, both get fixed.\n\nThe reactor and panels don't break on their own. Neither does anything plugged straight into a panel. Interesting...",
 		"notes": [{"unlock": "day:3", "text": "It's getting worse. More checks, higher odds, sometimes three at once. The Oxygen Maker hates me specifically."}, {"unlock": "hazard:Meteorites", "text": "Rocks don't care about any of that. A direct hit breaks anything. Same fix though."}]},
-	{"id": "storms", "title": "Dust Storm", "unlock": "hazard:Dust Storm",
-		"text": "The wind took everything. Every cable ripped loose, even the one in my hand. Hit me for 25. Panels at half power for 20 seconds after.\n\nThe cables don't plug themselves back in. Air first. Always air first.\n\nTab or RB skips the rover drop-off, by the way, if I'm in a hurry.",
+	{"id": "storms", "title": "Dust Storm", "unlock": "hazard:Dust Storm", "lesson": {"id": "storm_brace", "name": "Brace For It", "effect": "Dust storms hurt 40% less."},
+		"text": "The wind took everything. Every cable ripped loose, even the one in my hand. Hit me for 25. Panels at half power for 20 seconds after.\n\nThe cables don't plug themselves back in. Air first. Always air first.\n\nNext time I'm bracing against a wall the second the sky goes brown.\n\nTab or RB skips the rover drop-off, by the way, if I'm in a hurry.",
 		"diagram": [{"shape": "line", "from": [0.05, 0.2], "to": [0.45, 0.32]}, {"shape": "line", "from": [0.1, 0.5], "to": [0.55, 0.62]}, {"shape": "line", "from": [0.05, 0.8], "to": [0.4, 0.9]}, {"shape": "rect", "pos": [0.62, 0.3], "size": [0.3, 0.4]}]},
-	{"id": "flares", "title": "Solar Flare", "unlock": "hazard:Solar Flare",
-		"text": "Sky went white. 15 damage, and every running machine fried. Except the reactor, the panels, and whatever was plugged straight into a panel.\n\nUnplugged machines were fine. If I had a Comms Dish running, it would've warned me 8 seconds early. Enough to yank the cables.\n\nNote to self: get the dish."},
-	{"id": "death", "title": "Again", "unlock": "death",
-		"text": "I don't remember the end. Just the cold, and then the morning light through the hatch, the same morning, like none of it happened.\n\nMy hands are shaking writing this.\n\nWhatever I was carrying is still here. The med kits I used aren't. Whatever got me, I'm writing it down. Not letting it happen twice."},
+	{"id": "flares", "title": "Solar Flare", "unlock": "hazard:Solar Flare", "lesson": {"id": "flare_shield", "name": "Back To The Light", "effect": "Solar flares hurt half as much."},
+		"text": "Sky went white. 15 damage, and every running machine fried. Except the reactor, the panels, and whatever was plugged straight into a panel.\n\nUnplugged machines were fine. If I had a Comms Dish running, it would've warned me 8 seconds early. Enough to yank the cables.\n\nNote to self: get the dish. And turn my back to the light."},
+	{"id": "death", "title": "Again", "unlock": "death", "lesson": {"id": "deep_breath", "name": "Slow Breaths", "effect": "Air runs out 10% slower."},
+		"text": "I don't remember the end. Just the cold, and then the morning light through the hatch, the same morning, like none of it happened.\n\nMy hands are shaking writing this.\n\nWhatever I was carrying is still here. The med kits I used aren't. Whatever got me, I'm writing it down. Not letting it happen twice.\n\nSlow breaths. In for four, out for four. Training stuff. It helps."},
 	{"id": "budget", "title": "Power Math", "unlock": "day:2",
 		"text": "Did the math on the back of a ration wrapper.\n\nOxygen Maker 20 kW. Heater 20. Comms 15.\n\nOne panel runs air and heat with 10 to spare. Two panels run everything. A storm halves that, so plan for it."},
 	{"id": "rhythm", "title": "The Rhythm", "unlock": "day:3",
 		"text": "I started timing them. Day 1, something hit about every 100 seconds. It's tightening. By the end it'll be every 35 or so.\n\nAfter a storm there's a quiet stretch. That's for fixing, not wandering."},
 	{"id": "omens", "title": "Something Is Coming", "unlock": "day:4",
 		"text": "Instruments picked up a debris field drifting our way. The grid hums wrong all day, a low buzz in the walls.\n\nCommander says from tomorrow: rocks, or the power giving out. Maybe both. Maybe more than once. Won't know which, won't know when.\n\nI'll write it down when it happens. If I can."},
-	{"id": "meteors", "title": "Rocks From The Sky", "unlock": "hazard:Meteorites",
+	{"id": "meteors", "title": "Rocks From The Sky", "unlock": "hazard:Meteorites", "lesson": {"id": "fire_walk", "name": "Stop, Drop, Roll", "effect": "Burning hurts half as much."},
 		"text": "An alarm, then the sky started falling. Red ring on the floor = where it lands. Inner ring shrinks, then impact. GET OUT OF THE RING.\n\nTook one to the head. 15 damage and I could barely walk for a bit. They go for the machines, and they go for ME.\n\nThe craters burn. Walked through one and caught fire: 10 damage over 4 seconds, even after I got out. The wreck outside burns the same way, stay clear of it.\n\nIf one ever hits the reactor... I think the sky goes quiet after that. Hope I never check.",
 		"diagram": [{"shape": "circle", "pos": [0.32, 0.55], "r": 0.26}, {"shape": "circle", "pos": [0.32, 0.55], "r": 0.12}, {"shape": "arrow", "from": [0.85, 0.05], "to": [0.4, 0.45]}, {"shape": "label", "pos": [0.78, 0.6], "text": "get out"}]},
-	{"id": "outage", "title": "Lights Out", "unlock": "hazard:Power Outage",
+	{"id": "outage", "title": "Lights Out", "unlock": "hazard:Power Outage", "lesson": {"id": "breaker_feel", "name": "Feel The Click", "effect": "The breaker's green band is wider."},
 		"text": "Everything went dark. Even the stuff wired straight to panels. Air and warmth started dropping immediately.\n\nThe fix is outside. Breaker pole, right of the exit, red beacon flashing. {interact} at the box.\n\nThree switches. Hit {interact} when the marker's in the green. Miss and it bites me and I start over.\n\nAnd it can happen again. Same day, even.",
 		"diagram": [{"shape": "rect", "pos": [0.08, 0.25], "size": [0.22, 0.5]}, {"shape": "rect", "pos": [0.39, 0.25], "size": [0.22, 0.5]}, {"shape": "rect", "pos": [0.7, 0.25], "size": [0.22, 0.5]}, {"shape": "label", "pos": [0.5, 0.97], "text": "green = flip"}]},
+	{"id": "zone", "title": "In The Zone", "unlock": "event:streak5", "lesson": {"id": "in_the_zone", "name": "In The Zone", "effect": "Repair streaks keep speeding up twice as long."},
+		"text": "Five clean hits in a row on a repair today. Didn't even think about it. Click, click, click, and the machine just hummed back to life.\n\nThe trick is to stop rushing. Watch it once, then trust my hands.\n\nThe more I land in a row, the faster it goes. I think there's more speed in there than I've been getting."},
+	{"id": "almost", "title": "Almost", "unlock": "day:6",
+		"text": "Day six. My suit smells like burnt wiring and old coffee.\n\nI caught myself talking to the Oxygen Maker this morning. Told it good job. It wheezed back. We're friends now.\n\nOne more night after this. Whatever the sky throws, I've seen it before. It's all in here.\n\nOkay. Okay. Let's go."},
+	{"id": "last", "title": "Last Night", "unlock": "day:7",
+		"text": "If you're reading this and I'm not here: the lander is due at sunrise. Everything I learned is in these pages.\n\nIf I AM here, hi. We made it to the last night.\n\nKeep the air running. Fix things fast. Don't stand in the red."},
 ]

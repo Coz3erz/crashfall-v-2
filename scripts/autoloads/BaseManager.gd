@@ -192,7 +192,8 @@ func _tick_power_and_systems(delta: float) -> void:
 	if life_support_active:
 		oxygen_level = minf(100.0, oxygen_level + 2.5 * delta)
 	else:
-		oxygen_level = maxf(0.0, oxygen_level - o2_drain * (1.0 if _life_support_commissioned else 1.0 / 3.0) * delta)
+		var breath := 0.9 if Journal.lesson("deep_breath") else 1.0
+		oxygen_level = maxf(0.0, oxygen_level - o2_drain * breath * (1.0 if _life_support_commissioned else 1.0 / 3.0) * delta)
 
 	if thermal_active:
 		temp_level = minf(100.0, temp_level + 2.0 * delta)

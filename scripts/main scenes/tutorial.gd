@@ -355,8 +355,8 @@ func _chapter_repair() -> void:
 	var o2 := _module("Life Support")
 	if o2 != null:
 		BaseManager.break_module_with_fx(o2)
-	await _say("Stand next to it and hold {interact} until the bar fills.", false, o2)
-	_do("repair", "Hold {interact} next to the Oxygen Maker to fix it")
+	await _say("Stand next to it and press {interact} to open your repair kit. Every repair is a quick timing job: hit it right and it's fixed fast.", false, o2)
+	_do("repair", "Press {interact} next to the Oxygen Maker, then nail the timing")
 	await _wait_until(func() -> bool: var m := _module("Life Support"); return m == null or not m.is_broken)
 	if _cancelled:
 		return

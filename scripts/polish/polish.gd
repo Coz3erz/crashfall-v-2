@@ -1086,7 +1086,9 @@ func _on_module_broken(module_name: String) -> void:
 		return
 	if module_name == "Reactor" and BaseManager.outage:
 		return   # the outage has its own warning: the fix is outside, not "hold E"
-	_toast("%s broke! Stand close and hold E to fix it." % module_name, C_AMBER)
+	var it := ShopCatalog.by_id(module_name)
+	Notify.push("%s BROKE" % (it.name if it != null else module_name).to_upper(),
+		"Press %s next to it to repair." % InputSupport.label("interact"), "warn", "broke:" + module_name)
 	var cam := get_viewport().get_camera_2d()
 	if cam != null:
 		var tw := create_tween()
@@ -1101,8 +1103,9 @@ func _on_game_over(reason: String) -> void:
 	_crit_time = 2.0   # re-armed every frame the condition persists
 
 func _toast(msg: String, col: Color) -> void:
-	for old_t in _alert_box.get_children():   # one warning at a time
-		old_t.queue_free()
+	Notify.push(msg.to_upper() if msg.length() < 28 else "NOTICE", "" if msg.length() < 28 else msg, "danger" if col == C_RED else "warn")
+
+func _old_toast(msg: String, col: Color) -> void:
 	var p := PanelContainer.new()
 	p.theme = ui_theme
 	p.add_theme_stylebox_override("panel", alert_plate(col))
@@ -1126,16 +1129,14 @@ func _toast(msg: String, col: Color) -> void:
 	tw.tween_property(p, "modulate:a", 0.0, 0.5)
 	tw.tween_callback(p.queue_free)
 
-## Max ONE warning on screen. Priority: critical (out of air / cold) > hazard banner > hazard toast > HUD toast.
+## Max ONE centre warning: the critical alert (out of air / cold) hides the hazard banner. Everything else is a Notify card.
 func _arbitrate_warnings() -> void:
 	var fx = Hazards.get("_fx")
 	if fx == null or not is_instance_valid(fx):
 		return
 	var crit := _crit_panel != null and _crit_panel.modulate.a > 0.01
-	var banner: bool = fx.warn_label.visible and not crit
 	fx.suppressed = crit
 	fx.edge.modulate.a = 0.0 if crit else 1.0
-	fx.toasts.visible = not crit and not banner
-	var htoast: bool = fx.toasts.visible and fx.toasts.get_child_count() > 0
+	fx.toasts.visible = false   # hazard messages are Notify cards now
 	if _alert_box != null:
-		_alert_box.visible = not crit and not banner and not htoast
+		_alert_box.visible = false

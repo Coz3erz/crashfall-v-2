@@ -147,16 +147,7 @@ func _process(delta: float) -> void:
 			_repair_bar = RepairBar.new()
 			_repair_bar.set("host", self)
 			add_child(_repair_bar)
-	if is_broken and player != null:
-		var in_reach := get_center().distance_to(player.global_position) <= interact_radius()
-		var holding_e := Input.is_action_pressed("interact") or Input.is_physical_key_pressed(KEY_E)
-		if in_reach and holding_e:
-			fix_progress = minf(100.0, fix_progress + (100.0 / maxf(fix_time, 0.1)) * delta)
-			GameAudio.sfx("ratchet", -14.0, 0.1, 0.18)
-			if fix_progress >= 100.0:
-				repair_module()
-		else:
-			fix_progress = maxf(0.0, fix_progress - 40.0 * delta)
+	# Repairs happen through the repair kit (scripts/repair/RepairKit.gd); progress is kept between visits.
 
 func get_connected_solar_count() -> int:
 	if is_broken or is_constructing:
@@ -442,7 +433,7 @@ class RepairBar extends Node2D:
 		var w := float(segs) * 3.0 * u
 		var h := 3.0 * u
 		var a := vis
-		var holding := host.fix_progress > 0.5
+		var holding := RepairKit.works_on(host)
 		var blink := fmod(t, 0.6) < 0.3
 		var x0 := -w * 0.5
 		draw_rect(Rect2(x0 - 2.0 * u, -h * 0.5 - 2.0 * u + u, w + 4.0 * u, h + 4.0 * u), Color(0, 0, 0, 0.35 * a))
@@ -456,6 +447,6 @@ class RepairBar extends Node2D:
 			draw_rect(Rect2(sx, -h * 0.5 + u * 0.5, 2.0 * u, h - u), Color(c.r, c.g, c.b, a))
 			if i < lit:
 				draw_rect(Rect2(sx, -h * 0.5 + u * 0.5, 2.0 * u, u * 0.5), Color(1, 1, 1, 0.35 * a))
-		var txt := "FIXING %d%%" % int(shown * 100.0) if holding else "HOLD %s  FIX" % InputSupport.label("interact")
+		var txt := "REPAIRING %d%%" % int(shown * 100.0) if holding else "%s  REPAIR" % InputSupport.label("interact")
 		var pc := Color(0.55, 1.0, 0.7) if holding else Color(1.0, 0.72, 0.3)
 		PixelKit.plate(self, Vector2(0, -h * 0.5 - 9.0 * u), txt, Color(pc, a))
