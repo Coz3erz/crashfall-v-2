@@ -1077,6 +1077,7 @@ func _update_hud(delta: float) -> void:
 	_crit_flash.color.a = danger * (0.05 if GameSettings.reduce_flashing() else 0.10 * (0.5 + 0.5 * sin(_t * 6.0)))
 	_crit_time = maxf(0.0, _crit_time - delta)
 	_crit_panel.modulate.a = clampf(_crit_time, 0.0, 1.0)
+	_arbitrate_warnings()
 	var cs := _crit_panel.get_theme_stylebox("panel") as StyleBoxFlat
 	if cs != null:   # pulse the accent edge instead of flashing the whole text
 		cs.border_color = C_RED.lerp(Color(0.35, 0.05, 0.05), 0.5 + 0.5 * sin(_t * (4.0 if GameSettings.reduce_flashing() else 9.0)))
@@ -1100,6 +1101,8 @@ func _on_game_over(reason: String) -> void:
 	_crit_time = 2.0   # re-armed every frame the condition persists
 
 func _toast(msg: String, col: Color) -> void:
+	for old_t in _alert_box.get_children():   # one warning at a time
+		old_t.queue_free()
 	var p := PanelContainer.new()
 	p.theme = ui_theme
 	p.add_theme_stylebox_override("panel", alert_plate(col))
@@ -1122,3 +1125,17 @@ func _toast(msg: String, col: Color) -> void:
 	tw.tween_interval(3.2)
 	tw.tween_property(p, "modulate:a", 0.0, 0.5)
 	tw.tween_callback(p.queue_free)
+
+## Max ONE warning on screen. Priority: critical (out of air / cold) > hazard banner > hazard toast > HUD toast.
+func _arbitrate_warnings() -> void:
+	var fx = Hazards.get("_fx")
+	if fx == null or not is_instance_valid(fx):
+		return
+	var crit := _crit_panel != null and _crit_panel.modulate.a > 0.01
+	var banner: bool = fx.warn_label.visible and not crit
+	fx.suppressed = crit
+	fx.edge.modulate.a = 0.0 if crit else 1.0
+	fx.toasts.visible = not crit and not banner
+	var htoast: bool = fx.toasts.visible and fx.toasts.get_child_count() > 0
+	if _alert_box != null:
+		_alert_box.visible = not crit and not banner and not htoast

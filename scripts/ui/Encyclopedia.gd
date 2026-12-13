@@ -87,6 +87,7 @@ func close() -> void:
 	if _closing:
 		return
 	_closing = true
+	_finish_writing()
 	if _spread == 0 and _flip == 0.0 and _open_t > 0.0:
 		_rustle.pitch_scale = 0.8
 		_rustle.play()
@@ -195,6 +196,8 @@ func _build_pages(ps: Vector2) -> void:
 		_pages.append({"kind": "blank"})
 	_spread = clampi(_spread, 0, _pages.size() / 2 - 1)
 	_target = _spread
+	_flip = 0.0
+	_warm = 0
 	if _auto_turn < 0 and _open_t < 1.0:
 		for f in _pages.size():
 			if _pages[f].kind == "entry" and _pages[f].fresh:
@@ -219,7 +222,10 @@ func _advance_writing(delta: float, instant := false) -> void:
 			continue
 		var start := int(pg.offs[0])
 		var lim := int(pg.offs[-1]) + str(pg.lines[-1]).length()
-		if r < start - 1 or r >= pg.next_start:
+		if r < start - 1:
+			r = float(start)   # turned past the earlier part: it counts as written, start on this page
+			wrote = true
+		if r >= pg.next_start:
 			continue
 		if r < lim:
 			r = minf(float(lim), r + (1e9 if instant else WRITE_CPS * delta))
@@ -624,24 +630,31 @@ func _ornament(ci: CanvasItem, c: Vector2, mod: Color) -> void:
 	ci.draw_line(c + Vector2(8, 0), c + Vector2(34, 0), col, 1.5, true)
 	ci.draw_arc(c, 4.0, 0.0, TAU, 16, col, 1.5, true)
 
-## True while the pencil is still writing on the open spread.
+## True while the pencil is still writing on a page of the open spread. Only text that sits ON
+## these two pages counts: an entry that continues on the next spread must not block page turns
+## (that was the "skip the writing and the book locks up" bug).
 func _writing_pending() -> bool:
 	for side in 2:
 		var face := _spread * 2 + side
 		if face >= _pages.size():
 			continue
 		var pg: Dictionary = _pages[face]
-		if pg.kind == "entry" and pg.fresh and float(_reveal.get(pg.id, INF)) < pg.total:
+		if pg.kind != "entry" or not pg.fresh or (pg.offs as Array).is_empty():
+			continue
+		var r := float(_reveal.get(pg.id, INF))
+		var lim := int(pg.offs[-1]) + str(pg.lines[-1]).length()
+		if r < minf(float(lim), float(pg.total)):
 			return true
 	return false
 
 ## Finish every fresh page on the spread right now (all of its continued pages too).
 func _finish_writing() -> void:
-	for i in 64:
+	for i in 8:
 		if not _writing_pending():
 			break
 		_advance_writing(0.0, true)
 	_scribble_t = 0.0
+	queue_redraw()
 
 # ------------------------------------------------------------------ input
 func _input(event: InputEvent) -> void:

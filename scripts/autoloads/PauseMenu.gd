@@ -102,6 +102,8 @@ func _pause_blocked() -> bool:
 	if Transition.transitioning or _quitting:
 		return true
 	var w := get_tree().current_scene
+	if w != null and "is_teleporting" in w and bool(w.is_teleporting):
+		return true   # walking through the base door (inside <-> outside): no pausing mid-fade
 	return w != null and "day_loop" in w and w.day_loop != null and w.day_loop.cutscene
 
 func _can_debug() -> bool:
@@ -208,7 +210,7 @@ func _input(event: InputEvent) -> void:
 				resume()
 		else:
 			var scene := get_tree().current_scene
-			if scene != null and scene.scene_file_path.get_file() in ["game.tscn", "tutorial.tscn"] and not Transition.transitioning and not _quitting:
+			if scene != null and scene.scene_file_path.get_file() in ["game.tscn", "tutorial.tscn"] and not _pause_blocked():
 				pause_game()
 			else:
 				return

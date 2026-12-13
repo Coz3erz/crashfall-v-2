@@ -229,8 +229,6 @@ class Minigame extends CanvasLayer:
 		_ui.draw_string(f, Vector2(x0 + S * 4, y0 + S * 7.5), "BREAKER RESET", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, amber)
 		var key := InputSupport.label("interact")
 		var tip := "Press %s or SPACE in the green" % key
-		var tw := f.get_string_size(tip, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-		_ui.draw_string(f, Vector2(x0 + w - S * 4 - tw, y0 + S * 7), tip, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.75, 0.8, 0.9))
 		# three switch columns
 		for i in SWITCHES:
 			var cx := x0 + S * (8 + i * 28)
@@ -263,5 +261,10 @@ class Minigame extends CanvasLayer:
 			_ui.draw_string(f, Vector2(cx + S * 10, cy + S * 38), lab, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, amber if active else Color(0.6, 0.65, 0.75))
 		if flash > 0.0:
 			_r(x0, y0, w, h, Color(flash_col.r, flash_col.g, flash_col.b, flash * 0.35))
+		# instructions on their own rows under the panel, centred, never over the title
 		var cancel := "Backspace / B  step away"
-		_ui.draw_string(f, Vector2(x0, y0 + h + S * 6), cancel, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.75, 0.8, 0.9, 0.7))
+		var tfs := Diagram.fit_size(f, tip, w, 20.0, 14, 9)
+		var tw := f.get_string_size(tip, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs).x
+		_ui.draw_string(f, Vector2(x0 + (w - tw) * 0.5, y0 + h + S * 7), tip, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs, Color(0.85, 0.9, 1.0))
+		var cw := f.get_string_size(cancel, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+		_ui.draw_string(f, Vector2(x0 + (w - cw) * 0.5, y0 + h + S * 12), cancel, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.75, 0.8, 0.9, 0.7))

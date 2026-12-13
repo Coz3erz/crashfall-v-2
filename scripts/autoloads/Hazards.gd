@@ -577,6 +577,7 @@ void fragment(){
 	var _last_beep := -1
 	var _t := 0.0
 	var _storm_tween: Tween
+	var suppressed := false   ## set by Polish's warning arbiter: a higher-priority alert is showing
 
 	func _make_rect(code: String) -> ColorRect:
 		var r := ColorRect.new()
@@ -684,7 +685,7 @@ void fragment(){
 			var p := 0.5 + 0.5 * sin(_t * 7.0)
 			_warn_box.border_color = _warn_accent.lerp(_warn_accent.darkened(0.6), 1.0 - p)
 			(edge.material as ShaderMaterial).set_shader_parameter("pulse", 0.35 + 0.65 * p)
-		warn_panel.visible = warn_label.visible
+		warn_panel.visible = warn_label.visible and not suppressed
 		if warn_panel.visible and not _warn_on:   # outage banner: slow accent pulse
 			_warn_box.border_color = _warn_accent.lerp(_warn_accent.darkened(0.5), 0.5 + 0.5 * sin(_t * 3.0))
 		if hurt.color.a > 0.0:
@@ -835,6 +836,8 @@ void fragment(){
 			cam.offset = Vector2.ZERO
 
 	func toast(msg: String, col: Color) -> void:
+		for old_t in toasts.get_children():   # one warning at a time: the newest replaces the last
+			old_t.queue_free()
 		var p := PanelContainer.new()
 		p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		p.add_theme_stylebox_override("panel", Polish.alert_plate(col))

@@ -1246,17 +1246,17 @@ func _update_hints() -> void:
 				var dw := _find_closest_dropped_wire()
 				if dw != null:
 					_hint_kind = "grab"
-					_hint_marks.append({"pos": dw.hand_pos, "col": C_CYAN, "text": InputSupport.label("interact") + "  grab"})
+					_hint_marks.append({"pos": dw.hand_pos, "col": C_CYAN, "ring": true, "text": InputSupport.label("interact") + "  grab"})
 				else:
 					var pw := _find_closest_plugged_wire()
 					if pw != null:
 						_hint_kind = "grab"
-						_hint_marks.append({"pos": pw.hand_pos, "col": C_CYAN, "text": InputSupport.label("interact") + "  unplug"})
+						_hint_marks.append({"pos": pw.hand_pos, "col": C_CYAN, "ring": true, "text": InputSupport.label("interact") + "  unplug"})
 					else:
 						var src := _find_closest_wire_source()
 						if src != null:
 							_hint_kind = "grab"
-							_hint_marks.append({"pos": src.global_position, "col": C_CYAN, "text": InputSupport.label("interact") + "  grab wire"})
+							_hint_marks.append({"pos": src.global_position, "col": C_CYAN, "ring": true, "text": InputSupport.label("interact") + "  grab wire"})
 	if InputSupport.has_touch():
 		if _hint_panel != null:
 			_hint_panel.hide()
@@ -1321,6 +1321,11 @@ class Hints extends Node2D:
 		for m in marks:
 			var pos: Vector2 = m["pos"]
 			var col: Color = m["col"]
+			if bool(m.get("ring", false)):
+				# grab-range marker: pulsing pixel ring around the cable end / socket
+				var pr := 26.0 + 4.0 * (0.5 + 0.5 * sin(t * 6.0))
+				PixelKit.ring(self, pos, pr + 4.0, Color(0, 0, 0, 0.45))
+				PixelKit.ring(self, pos, pr, col, t * 10.0, true)
 			PixelKit.plate(self, pos + Vector2(0, -60.0 - bob), str(m["text"]).to_upper(), col)
 
 class Fx:

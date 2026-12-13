@@ -17,9 +17,9 @@ const FIRE_SECONDS := 4.0       ## how long a crater burns
 const SCORCH_SECONDS := 9.0     ## crater stays visible this long after impact (fades at the end)
 const RADIUS := 160.0           ## impact damage radius (the outer ring shows exactly this)
 const FIRE_RADIUS := RADIUS * 0.6      ## stepping this close to a burning crater ignites you
-const ROCKS := 16
-const GAP := 1.05               ## seconds between rocks (shower lasts ~17 s)
-const SPREAD := 420.0           ## a new rock avoids landing this close to the last few
+const ROCKS := 28
+const GAP := 0.55               ## seconds between rocks (shower lasts ~16 s)
+const SPREAD := 520.0           ## a new rock avoids landing this close to the last few
 const REACTOR_HIT_CHANCE := 0.04   ## a rock that lands on the reactor almost always glances off
 const FROM := Vector2(420.0, -1700.0)   ## far above the screen top, so the spawn is never visible
    ## where a rock starts relative to its target
@@ -202,7 +202,7 @@ func _impact(pos: Vector2, player: Node2D) -> void:
 ## the reactor). Candidates near the last few impacts are rerolled so the shower spreads over the base.
 func _target(player: Node2D) -> Vector2:
 	var best := _pick(player)
-	for i in 12:
+	for i in 20:
 		var ok := true
 		for r in _recent:
 			if r.distance_to(best) < SPREAD:
@@ -213,7 +213,7 @@ func _target(player: Node2D) -> Vector2:
 		best = _pick(player)
 	best = _snap_inside(best)
 	_recent.append(best)
-	if _recent.size() > 4:
+	if _recent.size() > 6:
 		_recent.pop_front()
 	return best
 
@@ -231,12 +231,12 @@ func _snap_inside(p: Vector2) -> Vector2:
 	return p if bd < 40.0 * 40.0 else best
 
 func _pick(player: Node2D) -> Vector2:
-	if player != null and not player.is_outside and remaining % 2 == 1:
+	if player != null and not player.is_outside and remaining % 3 == 1:
 		var v: Vector2 = player.velocity if "velocity" in player else Vector2.ZERO
 		return player.global_position + v * 0.4 + Vector2(randf_range(-20, 20), randf_range(-20, 20))
 	var mods := BaseManager.active_modules.filter(func(m): return is_instance_valid(m) and not m.is_constructing \
 		and not m.is_broken and m.module_name != "Reactor")
-	if not mods.is_empty() and randf() < 0.75:
+	if not mods.is_empty() and randf() < 0.5:
 		var m: BaseModule = mods.pick_random()
 		var half := m.get_half_size() * 0.6
 		return m.get_center() + Vector2(randf_range(-half.x, half.x), randf_range(-half.y, half.y))
