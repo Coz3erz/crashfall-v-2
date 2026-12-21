@@ -226,6 +226,9 @@ func _draw() -> void:
 	if host == null:
 		return
 	if _base == null:
+		if kind == "Solar Splitter" and not host.is_constructing:
+			_draw_splitter()
+			return
 		draw_rect(rect, Color(0.2, 0.22, 0.28))
 		return
 	_art_space()
@@ -350,3 +353,21 @@ func _draw_blueprint() -> void:
 			gy += 2.0
 		gx += 8.0
 	_brackets(2.0, 6.0, Color(1, 1, 1, 0.9))
+
+
+## Solar Splitter has no sprite sheet: a chunky pixel junction box, one input LED, two output LEDs.
+func _draw_splitter() -> void:
+	var r := rect.grow(-8.0)
+	var out := Color(0.047, 0.055, 0.094)
+	draw_rect(r.grow(4.0), out)
+	draw_rect(r, Color(0.27, 0.29, 0.38))
+	draw_rect(Rect2(r.position, Vector2(r.size.x, 8)), Color(0.45, 0.48, 0.6))
+	draw_rect(Rect2(r.position + Vector2(0, r.size.y - 8), Vector2(r.size.x, 8)), Color(0.16, 0.17, 0.24))
+	var on := host.is_powered and not host.is_broken
+	var blink := fmod(t, 0.5) < 0.25
+	var c := r.get_center()
+	draw_rect(Rect2(c - Vector2(20, 20), Vector2(40, 40)), out)
+	draw_rect(Rect2(c - Vector2(16, 16), Vector2(32, 32)), Color(0.4, 0.9, 1.0, 0.9) if on else Color(0.2, 0.22, 0.28))
+	for yy in [r.position.y + r.size.y * 0.25, r.position.y + r.size.y * 0.75]:
+		draw_rect(Rect2(Vector2(r.end.x - 20, yy - 6), Vector2(12, 12)), Color(0.48, 1.0, 0.6) if on else Color(1.0, 0.3, 0.25, 0.9 if (host.is_broken and blink) else 0.3))
+	draw_rect(Rect2(Vector2(r.position.x + 8, c.y - 6), Vector2(12, 12)), Color(1.0, 0.82, 0.35) if on else Color(0.2, 0.22, 0.28))
