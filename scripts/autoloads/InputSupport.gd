@@ -223,7 +223,7 @@ func movement_label() -> String:
 	return "%s/%s/%s/%s" % [label("ui_up"), label("ui_left"), label("ui_down"), label("ui_right")]
 
 func expand(text: String) -> String:
-	for action in ["interact", "build_mode", "cycle_module", "rotate_port", "ui_accept", "use_medkit", "pause_game"]:
+	for action in ["interact", "build_mode", "cycle_module", "rotate_port", "ui_accept", "use_medkit", "pause_game", "field_next", "field_use", "field_brew", "field_drop"]:
 		text = text.replace("{" + action + "}", label(action))
 	return text.replace("{move}", movement_label())
 

@@ -124,6 +124,8 @@ func restore_kit() -> void:
 		var n: int = int(kit[id])
 		if n <= 0 or not GameManager.inventory.has(id):
 			continue
+		if GameManager.get_item_count(id) == 0 and not has_free_slot():
+			continue   # never start a day over the belt limit
 		GameManager.inventory[id] = maxi(int(GameManager.inventory[id]), n)
 		GameManager.equipped_loadout[id] = maxi(int(GameManager.equipped_loadout.get(id, 0)), n)
 
@@ -1331,6 +1333,7 @@ func scatter(ids: Array, n: int, seed_chance := 0.0) -> void:
 		pk.global_position = c + Vector2(randf_range(-700, 700), randf_range(-260, 420))
 		placed += 1
 	if placed > 0:
+		Journal.trigger("event:salvage")
 		_say("SALVAGE OUTSIDE", "%d things got shaken loose near the base. They'll blow away at dusk." % placed, "info")
 
 # ================================================================ plot node

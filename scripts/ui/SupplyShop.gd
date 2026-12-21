@@ -168,7 +168,10 @@ func _draw_row(i: int, r: Rect2, fs: int) -> void:
 	var text_y := cy + font.get_ascent(fs) * 0.42
 	var isz := minf(r.size.y * 0.62, 40.0)
 	var ibox := Rect2(r.position.x, cy - isz * 0.5, isz, isz)
-	Diagram.draw(self, it.icon, ibox, Color(INK, 0.8), font)
+	if Field.ICONS.has(it.id):
+		Field.draw_icon(self, it.id, ibox)   # carried gear: same pixel icon as the belt
+	else:
+		Diagram.draw(self, it.icon, ibox, Color(INK, 0.8), font)
 	var b := clampf(r.size.y * 0.42, 18.0, 26.0)
 	var plus_c := Vector2(r.end.x - b, cy)
 	var minus_c := plus_c - Vector2(b * 2.0 + 74.0, 0.0)
@@ -302,7 +305,10 @@ func _draw_card(r: Rect2) -> void:
 		var dh := minf(lr.size.y * 0.3, w * 0.55)
 		var box := Rect2(x, y, w, dh)
 		Diagram.hand_rect(self, box, Color(INK_SOFT, 0.5), selected_index, 1.2)
-		Diagram.draw(self, it.diagram, box.grow(-10.0), Color(INK, 0.85), font)
+		if Field.ICONS.has(it.id):
+			Field.draw_icon(self, it.id, box.grow(-12.0))
+		else:
+			Diagram.draw(self, it.diagram, box.grow(-10.0), Color(INK, 0.85), font)
 		y += dh + 14.0
 	var bfs := clampi(int(r.size.x * 0.046), 11, 17)
 	var remain := bottom - y

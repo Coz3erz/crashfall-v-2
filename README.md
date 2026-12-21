@@ -6,3 +6,8 @@ You're stranded. Survive.
 - **Field Kit**: [Q] next item, [F] use, [B] brew two pods (inside the base).
 - **Martian Garden**: 6 plots outside the airlock. Seeds carry genes, ripe crops cross-pollinate with mature neighbours, flares cause mutations, and storms set crops back. Crops and brews survive the night.
 - Design notes: `docs/PROMPT7_PLAN.md`.
+
+## Field Kit controls (Prompt 8)
+1-6 / scroll / Q select a slot, F use, G twice drop, E place on a station or pick up, B craft or brew at a station. The belt has 6 slots.
+Back wall of the base: bookshelf (Crafting Manual / Garden Log / Item Catalogue), workbench, cauldron.
+Disasters: Marsquake, Dust Devil, Frost Front, Power Surge, Perchlorate Haze (from day 3).
