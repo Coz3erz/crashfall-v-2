@@ -81,4 +81,15 @@ const ENTRIES: Array = [
 		"text": "Day six. My suit smells like burnt wiring and old coffee.\n\nI caught myself talking to the Oxygen Maker this morning. Told it good job. It wheezed back. We're friends now.\n\nOne more night after this. Whatever the sky throws, I've seen it before. It's all in here.\n\nOkay. Okay. Let's go."},
 	{"id": "last", "title": "Last Night", "unlock": "day:7",
 		"text": "If you're reading this and I'm not here: the lander is due at sunrise. Everything I learned is in these pages.\n\nIf I AM here, hi. We made it to the last night.\n\nKeep the air running. Fix things fast. Don't stand in the red."},
+	# ---- Prompt 8 disasters
+	{"id": "quake", "title": "Marsquake", "unlock": "hazard:Marsquake",
+		"text": "The whole floor jumped. One machine just shook itself apart. No warning, no way to stop it.\n\nAfterwards there was scrap and loose regolith all over the ground outside. Mars broke something and then paid me for it."},
+	{"id": "devil", "title": "Dust Devil", "unlock": "hazard:Dust Devil",
+		"text": "A spinning column of dust wandering around outside. It drifts TOWARDS me. Touch it and it shreds the suit and slows me right down.\n\nIt ripped one of my cables out on the way past. Magnetic-locked cables held.\n\nWhen it dies it drops what it picked up."},
+	{"id": "frost", "title": "Frost Front", "unlock": "hazard:Frost Front",
+		"text": "Everything went pale blue. Warmth fell like a stone. A heat pack or anything WARM in my blood holds it off.\n\nThe frost set the crops back too, except the WARM strains.\n\nIt leaves ice shards on the ground. Water, if I melt them."},
+	{"id": "surge", "title": "Power Surge", "unlock": "hazard:Power Surge",
+		"text": "Three seconds of flickering, then BANG. The reactor lost a quarter of its charge and one running machine fried.\n\nNever hold a cable when the lights start flickering. Magnetic-locked machines don't fry."},
+	{"id": "haze", "title": "Perchlorate Haze", "unlock": "hazard:Perchlorate Haze",
+		"text": "Yellow, toxic dust. The air goes bad faster than Life Support can scrub it. BREATH helps.\n\nIt soured some of the crops: they picked up BITTER. STEADY plants didn't."},
 ]

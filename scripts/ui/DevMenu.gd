@@ -190,7 +190,7 @@ func _surviving() -> bool:
 
 func _build_tabs(stack: Control) -> void:
 	var hz := _page(stack, " HAZARDS ")
-	for kind in ["Dust Storm", "Solar Flare", "Meteorites", "Power Outage"]:
+	for kind in ["Dust Storm", "Solar Flare", "Meteorites", "Power Outage", "Marsquake", "Dust Devil", "Frost Front", "Power Surge", "Perchlorate Haze"]:
 		_btn(hz, kind.to_upper(), _spawn.bind(kind), "Start now. Replaces whatever hazard is running.")
 	_btn(hz, "METEOR ON ME", func() -> void:
 		if _surviving():

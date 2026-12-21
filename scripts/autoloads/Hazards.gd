@@ -60,9 +60,13 @@ var _storm_left := 0.0
 var _gen := 0
 var _fx: HazardFX
 
+var disasters: Disasters
+
 func _ready() -> void:
 	_fx = HazardFX.new()
 	add_child(_fx)
+	disasters = Disasters.new()
+	add_child(disasters)
 	_build_burn_fx()
 
 # ---------------------------------------------------------------- burning: red vignette + looping fire sound
@@ -183,6 +187,8 @@ func clear() -> void:
 		breaker.cancel()
 	if _fx != null:
 		_fx.warn_label.hide()
+	if disasters != null:
+		disasters.stop()
 	_state = S.IDLE
 	_next_at = -1.0
 	_timer = 0.0
@@ -209,8 +215,22 @@ func demo(kind: String) -> void:
 		demo_finished.emit()
 
 # ---------------------------------------------------------------- scheduling
+## The five newer disasters (scripts/hazards/Disasters.gd). From day 3, 30% of rolls (45% in endless).
+func _start_disaster(kind: String = "") -> void:
+	if kind == "":
+		var pool: Array = Disasters.KINDS.duplicate()
+		if not BaseManager.has_module("Reactor"):
+			pool.erase("Power Surge")
+		kind = pool[randi() % pool.size()]
+	_state = S.BUSY
+	EventBus.hazard_started.emit(kind)
+	disasters.start(kind)
+
 func _launch() -> void:
 	_hazard_count += 1
+	if GameManager.current_sol >= 3 and randf() < (0.45 if GameManager.endless else 0.3):
+		_start_disaster()
+		return
 	# From day 5, meteors and outages are as likely as a solar flare, with no per-day limit:
 	# storm 40%, flare 20%, meteors 20%, outage 20%.
 	if special_allowed():
@@ -270,6 +290,7 @@ func debug_hazard(kind: String) -> void:
 		"Solar Flare": _start_flare()
 		"Dust Storm": _start_storm()
 		"Meteorites": _start_meteors()
+		"Marsquake", "Dust Devil", "Frost Front", "Power Surge", "Perchlorate Haze": _start_disaster(kind)
 		"Power Outage": _start_outage()
 
 # ---------------------------------------------------------------- power outage
