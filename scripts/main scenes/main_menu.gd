@@ -126,7 +126,7 @@ func _build_items() -> void:
 	_items.clear()
 	_snap = SaveManager.last_valid_snapshot
 	if _snap != null:
-		_items.append({"label": "Continue", "act": "continue", "note": "Day %d" % _snap.day})
+		_items.append({"label": "Continue", "act": "continue", "note": ("Endless day %d" if _snap.extensions.get("run", {}).get("endless", false) else "Day %d") % _snap.day})
 	_items.append({"label": "New Game", "act": "new"})
 	var best := GameManager.best_endless()
 	_items.append({"label": "Endless Mode", "act": "endless", "note": ("Best: day %d" % best) if best > 0 else "Skip the campaign"})

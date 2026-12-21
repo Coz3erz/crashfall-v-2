@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="ShopItem" format=3]
+
+[ext_resource type="Script" path="res://scripts/inheritance/ShopItem.gd" id="1_si"]
+
+[resource]
+script = ExtResource("1_si")
+id = "Hazard Scanner"
+name = "Hazard Scanner"
+description = "Shows a live countdown to the next hazard for {value}s. Only useful if you actually plan around it."
+cost = 300.0
+max_limit = 2
+effect_type = "carry"
+effect_value = 90.0
+scene_path = ""
+category = "TOOL"
+rarity = 1
+unlock_day = 2
+sort_order = 52
+icon = [{"shape": "circle", "pos": [0.5, 0.5], "r": 0.3}, {"shape": "line", "from": [0.5, 0.5], "to": [0.72, 0.32]}]
+diagram = [{"shape": "circle", "pos": [0.5, 0.5], "r": 0.3}, {"shape": "line", "from": [0.5, 0.5], "to": [0.72, 0.32]}]

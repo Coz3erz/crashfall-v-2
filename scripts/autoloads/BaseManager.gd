@@ -127,18 +127,44 @@ func calculate_power() -> void:
 			if not mod.is_broken and not mod.is_constructing and solar_count > 0 and reactor_energy > 0.0:
 				mod.is_powered = true
 				total_power += BASE_REACTOR_POWER * pow(2.0, float(solar_count - 1)) * solar_efficiency
+				var field := get_node_or_null("/root/Field")
+				if field != null and field.overclock_left > 0.0:
+					total_power *= 1.5
+				if GameManager.has_cond("SOLAR MAX"):
+					total_power *= 1.25
 			else:
 				mod.is_powered = false
 
+	# Solar Splitter: fed by the reactor, it powers BOTH outputs while drawing only the larger one.
+	var split_children := {}
 	for mod in active_modules:
-		if mod.module_name == "Solar Panel" or mod.module_name == "Reactor":
+		if mod.module_name != SPLITTER:
+			continue
+		var kids: Array = []
+		for other in active_modules:
+			if other != mod and _fed_by(other, mod) and not other.is_broken and not other.is_constructing:
+				kids.append(other)
+				split_children[other] = true
+		mod.is_powered = false
+		if mod.is_broken or mod.is_constructing or not mod.is_fed_by_reactor():
+			continue
+		var need := 0.0
+		for k in kids:
+			need = maxf(need, k.power_draw)
+		if current_power_draw + need <= total_power:
+			mod.is_powered = true
+			current_power_draw += need
+	for mod in active_modules:
+		if mod.module_name == "Solar Panel" or mod.module_name == "Reactor" or mod.module_name == SPLITTER:
 			continue
 
 		if mod.is_broken or mod.is_constructing:
 			mod.is_powered = false
 			continue
 
-		if mod.is_fed_by_solar():
+		if split_children.has(mod) and not mod.is_fed_by_reactor():
+			mod.is_powered = _splitter_live(mod)
+		elif mod.is_fed_by_solar():
 			mod.is_powered = solar_efficiency >= 1.0 or mod.power_draw <= BASE_REACTOR_POWER * solar_efficiency
 		elif mod.is_fed_by_reactor() and (current_power_draw + mod.power_draw <= total_power):
 			mod.is_powered = true
@@ -150,6 +176,22 @@ func calculate_power() -> void:
 
 	if get_node_or_null("/root/EventBus") != null:
 		EventBus.power_changed.emit(current_power_draw, total_power)
+
+const SPLITTER := "Solar Splitter"
+
+func _fed_by(mod: Node, src: Node) -> bool:
+	for w in mod.connected_wires:
+		if is_instance_valid(w) and "source_module" in w and w.source_module == src:
+			return true
+	return false
+
+func _splitter_live(mod: Node) -> bool:
+	for w in mod.connected_wires:
+		if is_instance_valid(w) and "source_module" in w and is_instance_valid(w.source_module):
+			var s: Node = w.source_module
+			if s.module_name == SPLITTER and s.is_powered and not s.is_broken:
+				return true
+	return false
 
 func _power_sfx(was: Dictionary) -> void:
 	var sm = get_node_or_null("/root/SaveManager")
@@ -238,6 +280,8 @@ func _tick_random_failures(delta: float) -> void:
 	var breaks := 0
 	for mod in candidates:
 		var chance := failure_chance
+		if mod.has_meta("fragile"):
+			chance *= 2.0   # patched with Spare Parts
 		if mod.module_name == "Life Support":
 			chance *= life_support_fail_mult
 		if randf() < minf(chance, 0.95):

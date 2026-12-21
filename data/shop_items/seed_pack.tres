@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="ShopItem" format=3]
+
+[ext_resource type="Script" path="res://scripts/inheritance/ShopItem.gd" id="1_si"]
+
+[resource]
+script = ExtResource("1_si")
+id = "Seed Pack"
+name = "Seed Pack"
+description = "Two random seeds, each carrying 2-3 genes. Plant them in the soil plots outside the airlock. The crops survive the night."
+cost = 200.0
+max_limit = 3
+effect_type = "carry"
+effect_value = 2.0
+scene_path = ""
+category = "GARDEN"
+rarity = 0
+unlock_day = 1
+sort_order = 80
+icon = [{"shape": "circle", "pos": [0.35, 0.5], "r": 0.12}, {"shape": "circle", "pos": [0.65, 0.5], "r": 0.12}]
+diagram = [{"shape": "circle", "pos": [0.35, 0.5], "r": 0.12}, {"shape": "circle", "pos": [0.65, 0.5], "r": 0.12}]

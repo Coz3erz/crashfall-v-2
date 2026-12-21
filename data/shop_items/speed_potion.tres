@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="ShopItem" format=3]
+
+[ext_resource type="Script" path="res://scripts/inheritance/ShopItem.gd" id="1_si"]
+
+[resource]
+script = ExtResource("1_si")
+id = "Speed Potion"
+name = "Speed Potion"
+description = "+{value}% movement speed for 3 seconds. Drink a second while the first is still running for +40%, but you crash into DROWSY afterwards."
+cost = 120.0
+max_limit = 2
+effect_type = "carry"
+effect_value = 20.0
+scene_path = ""
+category = "BREW"
+rarity = 0
+unlock_day = 1
+sort_order = 70
+icon = [{"shape": "rect", "pos": [0.35, 0.4], "size": [0.3, 0.45]}, {"shape": "line", "from": [0.45, 0.2], "to": [0.45, 0.4]}, {"shape": "line", "from": [0.55, 0.2], "to": [0.55, 0.4]}]
+diagram = [{"shape": "rect", "pos": [0.35, 0.4], "size": [0.3, 0.45]}, {"shape": "line", "from": [0.45, 0.2], "to": [0.45, 0.4]}, {"shape": "line", "from": [0.55, 0.2], "to": [0.55, 0.4]}]

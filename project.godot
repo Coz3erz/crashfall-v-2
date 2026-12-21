@@ -36,6 +36,7 @@ Hazards="*res://scripts/autoloads/Hazards.gd"
 SaveManager="*res://scripts/autoloads/SaveManager.gd"
 Journal="*res://scripts/autoloads/Journal.gd"
 Notify="*res://scripts/autoloads/Notify.gd"
+Field="*res://scripts/autoloads/Field.gd"
 Fps="*uid://bmhoejrqsenkx"
 
 [display]

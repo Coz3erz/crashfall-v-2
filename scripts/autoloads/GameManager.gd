@@ -304,6 +304,7 @@ func apply_snapshot(snap: RunSnapshot) -> void:
 		if inventory.has(k):
 			equipped_loadout[k] = int(snap.equipped_loadout[k])
 	mass_budget = clampf(snap.mass_remaining, 0.0, budget_for_day(current_sol))
+	roll_offer()   # include restored cart items on the sheet
 
 func restart_all() -> void:
 	current_sol = 1

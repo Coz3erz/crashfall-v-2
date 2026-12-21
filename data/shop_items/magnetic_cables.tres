@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="ShopItem" format=3]
+
+[ext_resource type="Script" path="res://scripts/inheritance/ShopItem.gd" id="1_si"]
+
+[resource]
+script = ExtResource("1_si")
+id = "Magnetic Cables"
+name = "Magnetic Cables"
+description = "Press {field_use} next to a machine: its cables stay plugged through dust storms and every hazard. That machine draws 1.5x power for the rest of the day."
+cost = 500.0
+max_limit = 1
+effect_type = "carry"
+effect_value = 1.5
+scene_path = ""
+category = "POWER"
+rarity = 2
+unlock_day = 1
+sort_order = 16
+icon = [{"shape": "arc", "pos": [0.5, 0.55], "r": 0.28}, {"shape": "line", "from": [0.22, 0.55], "to": [0.22, 0.25]}, {"shape": "line", "from": [0.78, 0.55], "to": [0.78, 0.25]}]
+diagram = [{"shape": "arc", "pos": [0.5, 0.55], "r": 0.28}, {"shape": "line", "from": [0.22, 0.55], "to": [0.22, 0.25]}, {"shape": "line", "from": [0.78, 0.55], "to": [0.78, 0.25]}]

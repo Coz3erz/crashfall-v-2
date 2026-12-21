@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="ShopItem" format=3]
+
+[ext_resource type="Script" path="res://scripts/inheritance/ShopItem.gd" id="1_si"]
+
+[resource]
+script = ExtResource("1_si")
+id = "Spare Parts"
+name = "Spare Parts"
+description = "Instantly repairs the broken machine you're standing next to, no minigame. The patched machine is FRAGILE: it fails twice as easily for the rest of the day."
+cost = 350.0
+max_limit = 2
+effect_type = "carry"
+effect_value = 1.0
+scene_path = ""
+category = "TOOL"
+rarity = 1
+unlock_day = 1
+sort_order = 53
+icon = [{"shape": "line", "from": [0.25, 0.75], "to": [0.75, 0.25]}, {"shape": "circle", "pos": [0.75, 0.25], "r": 0.1}]
+diagram = [{"shape": "line", "from": [0.25, 0.75], "to": [0.75, 0.25]}, {"shape": "circle", "pos": [0.75, 0.25], "r": 0.1}]

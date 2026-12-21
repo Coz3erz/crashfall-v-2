@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="ShopItem" format=3]
+
+[ext_resource type="Script" path="res://scripts/inheritance/ShopItem.gd" id="1_si"]
+
+[resource]
+script = ExtResource("1_si")
+id = "Solar Splitter"
+name = "Solar Splitter"
+description = "Plug a reactor cable in and it powers TWO machines with the full kW each, but only draws the larger of the two. Heavy, it's one more cable a storm can rip loose, and when it breaks BOTH outputs go dark."
+cost = 900.0
+max_limit = 1
+effect_type = "splitter"
+effect_value = 0.0
+scene_path = "res://scenes/modules/solar_splitter.tscn"
+category = "POWER"
+rarity = 1
+unlock_day = 2
+sort_order = 15
+icon = [{"shape": "rect", "pos": [0.3, 0.3], "size": [0.4, 0.4]}, {"shape": "line", "from": [0.1, 0.5], "to": [0.3, 0.5]}, {"shape": "line", "from": [0.7, 0.4], "to": [0.9, 0.25]}, {"shape": "line", "from": [0.7, 0.6], "to": [0.9, 0.75]}]
+diagram = [{"shape": "rect", "pos": [0.3, 0.3], "size": [0.4, 0.4]}, {"shape": "line", "from": [0.1, 0.5], "to": [0.3, 0.5]}, {"shape": "line", "from": [0.7, 0.4], "to": [0.9, 0.25]}, {"shape": "line", "from": [0.7, 0.6], "to": [0.9, 0.75]}]

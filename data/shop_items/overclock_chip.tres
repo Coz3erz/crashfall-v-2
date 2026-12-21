@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="ShopItem" format=3]
+
+[ext_resource type="Script" path="res://scripts/inheritance/ShopItem.gd" id="1_si"]
+
+[resource]
+script = ExtResource("1_si")
+id = "Overclock Chip"
+name = "Overclock Chip"
+description = "+{value}% reactor output for 30s. When it burns out, the reactor loses 30% charge."
+cost = 400.0
+max_limit = 1
+effect_type = "carry"
+effect_value = 50.0
+scene_path = ""
+category = "POWER"
+rarity = 2
+unlock_day = 3
+sort_order = 17
+icon = [{"shape": "rect", "pos": [0.3, 0.3], "size": [0.4, 0.4]}, {"shape": "line", "from": [0.4, 0.3], "to": [0.4, 0.15]}, {"shape": "line", "from": [0.6, 0.3], "to": [0.6, 0.15]}, {"shape": "line", "from": [0.4, 0.7], "to": [0.4, 0.85]}, {"shape": "line", "from": [0.6, 0.7], "to": [0.6, 0.85]}]
+diagram = [{"shape": "rect", "pos": [0.3, 0.3], "size": [0.4, 0.4]}, {"shape": "line", "from": [0.4, 0.3], "to": [0.4, 0.15]}, {"shape": "line", "from": [0.6, 0.3], "to": [0.6, 0.15]}, {"shape": "line", "from": [0.4, 0.7], "to": [0.4, 0.85]}, {"shape": "line", "from": [0.6, 0.7], "to": [0.6, 0.85]}]

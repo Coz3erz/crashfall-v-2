@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="ShopItem" format=3]
+
+[ext_resource type="Script" path="res://scripts/inheritance/ShopItem.gd" id="1_si"]
+
+[resource]
+script = ExtResource("1_si")
+id = "O2 Canister"
+name = "O2 Canister"
+description = "+{value} oxygen instantly. Anything above full vents straight out and chills you (CHILL)."
+cost = 220.0
+max_limit = 3
+effect_type = "carry"
+effect_value = 40.0
+scene_path = ""
+category = "VITAL"
+rarity = 0
+unlock_day = 1
+sort_order = 63
+icon = [{"shape": "rect", "pos": [0.38, 0.2], "size": [0.24, 0.65]}, {"shape": "line", "from": [0.5, 0.1], "to": [0.5, 0.2]}]
+diagram = [{"shape": "rect", "pos": [0.38, 0.2], "size": [0.24, 0.65]}, {"shape": "line", "from": [0.5, 0.1], "to": [0.5, 0.2]}]

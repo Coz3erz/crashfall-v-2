@@ -227,7 +227,12 @@ func _launch() -> void:
 			return
 		_start_storm()
 		return
-	var storm: bool = GameManager.current_sol >= STORM_FROM_DAY and randf() < STORM_CHANCE
+	var chance := STORM_CHANCE
+	if GameManager.has_cond("DUST SEASON"):
+		chance = 0.88
+	elif GameManager.has_cond("SOLAR MAX"):
+		chance = 0.35
+	var storm: bool = GameManager.current_sol >= STORM_FROM_DAY and randf() < chance
 	if storm:
 		_start_storm()
 	else:
@@ -402,6 +407,8 @@ func _start_storm() -> void:
 	BaseManager.begin_batch()
 	for cable in get_tree().get_nodes_in_group("wires"):
 		if is_instance_valid(cable) and cable.has_method("disconnect_wire"):
+			if cable.is_plugged and _magnetic(cable):
+				continue   # Magnetic Cables hold through the storm
 			cable.disconnect_wire(cable.hand_pos)
 	for player in get_tree().get_nodes_in_group("player"):
 		player.current_wire = null
@@ -418,6 +425,13 @@ func _end_storm() -> void:
 	_finish("Dust Storm")
 
 # ---------------------------------------------------------------- helpers
+func _magnetic(cable: Node) -> bool:
+	for k in ["target_module", "source_module"]:
+		var m: Variant = cable.get(k)
+		if m is BaseModule and is_instance_valid(m) and (m as BaseModule).has_meta("magnetic"):
+			return true
+	return false
+
 func _module_running(module_name: String) -> bool:
 	for m in BaseManager.active_modules:
 		if is_instance_valid(m) and m.module_name == module_name and m.is_powered and not m.is_broken and not m.is_constructing:
@@ -446,6 +460,7 @@ func _damage(amount: float, reason: String) -> void:
 func _hurt(amount: float, reason: String, flash: bool) -> void:
 	if dev_god or GameManager.current_phase != GameManager.Phase.SURVIVE:
 		return
+	amount *= Field.damage_mult()   # STEADY crops/brews
 	BaseManager.health = maxf(0.0, BaseManager.health - amount)
 	if flash:
 		_fx.hurt_flash()

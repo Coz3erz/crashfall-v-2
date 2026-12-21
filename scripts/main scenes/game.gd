@@ -545,6 +545,8 @@ func _ready() -> void:
 	_setup_wind_effects()
 	_spawn_breaker()
 	_spawn_benches()
+	if outside_mars_area != null:
+		Field.spawn_garden(self, _outside_spawn())
 	var snap: RunSnapshot = SaveManager.pending_resume
 	SaveManager.pending_resume = null
 	SaveManager.attach_world(self)

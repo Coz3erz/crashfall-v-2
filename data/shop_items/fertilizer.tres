@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="ShopItem" format=3]
+
+[ext_resource type="Script" path="res://scripts/inheritance/ShopItem.gd" id="1_si"]
+
+[resource]
+script = ExtResource("1_si")
+id = "Fertilizer"
+name = "Fertilizer"
+description = "Use beside a crop: it grows one stage. On a ripe crop it forces a random MUTATION, which might make it better or might ruin it."
+cost = 250.0
+max_limit = 2
+effect_type = "carry"
+effect_value = 1.0
+scene_path = ""
+category = "GARDEN"
+rarity = 1
+unlock_day = 1
+sort_order = 81
+icon = [{"shape": "rect", "pos": [0.3, 0.3], "size": [0.4, 0.5]}, {"shape": "line", "from": [0.3, 0.45], "to": [0.7, 0.45]}]
+diagram = [{"shape": "rect", "pos": [0.3, 0.3], "size": [0.4, 0.5]}, {"shape": "line", "from": [0.3, 0.45], "to": [0.7, 0.45]}]
