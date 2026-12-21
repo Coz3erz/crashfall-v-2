@@ -20,7 +20,7 @@ var font: Font
 var items: Array[ShopItem] = []
 var selected_index := 0
 var focus_on_bottom := false
-var selected_bottom_index := 0      ## 0 = send, 1 = clear
+var selected_bottom_index := 0      ## 0 = send, 1 = clear, 2 = reroll
 var is_closing := false
 
 var _t := 0.0
@@ -41,16 +41,23 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	focus_mode = Control.FOCUS_ALL
 	font = GameFont.get_font()
-	items = ShopCatalog.items()
-	_bump.resize(items.size())
-	_bump.fill(0.0)
-	_shake.resize(items.size())
-	_shake.fill(0.0)
+	_refresh_items()
 	_sfx = AudioStreamPlayer.new()
 	_sfx.bus = &"SFX"
 	_sfx.volume_db = -12.0
 	_sfx.stream = SynthSfx.beep_wav()
 	add_child(_sfx)
+
+## Today's sheet: core items + the rotating offer (GameManager.roll_offer).
+func _refresh_items() -> void:
+	items = GameManager.offer_items()
+	if items.is_empty():
+		items = ShopCatalog.items()
+	_bump.resize(items.size())
+	_bump.fill(0.0)
+	_shake.resize(items.size())
+	_shake.fill(0.0)
+	selected_index = clampi(selected_index, 0, maxi(0, items.size() - 1))
 
 func _process(delta: float) -> void:
 	_t += delta
@@ -129,7 +136,10 @@ func _draw_sheet(r: Rect2) -> void:
 	draw_string(font, Vector2(x1 - dw, hy), day, HORIZONTAL_ALIGNMENT_LEFT, -1, hfs, STAMP)
 	Diagram.stroke(self, Vector2(x0, hy + 8.0), font.get_string_size("SUPPLY REQUEST", HORIZONTAL_ALIGNMENT_LEFT, -1, hfs).x, Color(INK, 0.7), 1)
 	var nfs := clampi(int(hfs * 0.5), 11, 14)
-	var note_h := Diagram.text_box(self, font, MarsWeather.status_text, Rect2(x0, hy + 16.0, x1 - x0, nfs * 2.6), INK_SOFT, nfs, 10)
+	var note := MarsWeather.status_text
+	if GameManager.endless and not GameManager.forecast.is_empty():
+		note = "FORECAST - " + GameManager.forecast_text()
+	var note_h := Diagram.text_box(self, font, note, Rect2(x0, hy + 16.0, x1 - x0, nfs * 2.6), INK_SOFT, nfs, 10)
 	var ffs := clampi(int(r.size.y * 0.034), 14, 20)
 	var footer_h := ffs * 5.2
 	var rows_top := hy + 22.0 + note_h + 10.0
@@ -247,6 +257,16 @@ func _draw_footer(r: Rect2, fs: int) -> void:
 		Diagram.marker(self, Rect2(cpos + Vector2(-6, -fs - 2), Vector2(cw + 12, fs + 10)), MARKER, 12)
 	draw_string(font, cpos, clear, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, INK if clear_sel else INK_SOFT)
 	_bottom_hits.append(Rect2(cpos + Vector2(-10, -fs - 8), Vector2(cw + 20, fs + 20)))
+	var rr := "REROLL -%dKG" % int(GameManager.reroll_cost())
+	var rw := font.get_string_size(rr, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var rpos := Vector2(cpos.x + cw + 40.0, by)
+	var rr_sel := focus_on_bottom and selected_bottom_index == 2
+	if rr_sel:
+		Diagram.marker(self, Rect2(rpos + Vector2(-6, -fs - 2), Vector2(rw + 12, fs + 10)), MARKER, 13)
+	var rr_ok := GameManager.mass_budget + _rotating_refund() >= GameManager.reroll_cost()
+	draw_string(font, rpos, rr, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, (INK if rr_sel else INK_SOFT) if rr_ok else Color(STAMP, 0.5))
+	_bottom_hits.append(Rect2(rpos + Vector2(-10, -fs - 8), Vector2(rw + 20, fs + 20)))
+	cpos.x = rpos.x + rw - cw   # hint placement below keeps clear of the reroll text
 	var hint := "%s %s  CHANGE    %s  SEND" % [InputSupport.label("ui_left"), InputSupport.label("ui_right"), InputSupport.label("ui_accept")]
 	if InputSupport.device_kind == "touch":
 		hint = "TAP + OR - TO CHANGE"
@@ -335,19 +355,19 @@ func _input(event: InputEvent) -> void:
 				_select_row(items.size() - 1 if focus_on_bottom else posmod(selected_index - 1, items.size()))
 			KEY_DOWN, KEY_S:
 				if focus_on_bottom:
-					_select_bottom(1 - selected_bottom_index)
+					_select_bottom(posmod(selected_bottom_index + 1, 3))
 				elif selected_index < items.size() - 1:
 					_select_row(selected_index + 1)
 				else:
 					_select_bottom(0)
 			KEY_LEFT, KEY_A, KEY_MINUS:
 				if focus_on_bottom:
-					_select_bottom(1 - selected_bottom_index)
+					_select_bottom(posmod(selected_bottom_index - 1, 3))
 				else:
 					_adjust(selected_index, -1)
 			KEY_RIGHT, KEY_D, KEY_EQUAL, KEY_PLUS:
 				if focus_on_bottom:
-					_select_bottom(1 - selected_bottom_index)
+					_select_bottom(posmod(selected_bottom_index + 1, 3))
 				else:
 					_adjust(selected_index, 1)
 			KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
@@ -387,7 +407,24 @@ func _adjust(i: int, dir: int) -> void:
 		_shake[i] = 1.0
 		_beep(0.6)
 
+func _rotating_refund() -> float:
+	var r := 0.0
+	for it in items:
+		if not it.core:
+			r += it.cost * GameManager.refundable(it.id)
+	return r
+
 func _execute_bottom(i: int) -> void:
+	if i == 2:
+		if GameManager.try_reroll():
+			_refresh_items()
+			for k in items.size():
+				_bump[k] = 0.8
+			SaveManager.request_checkpoint("shop")
+			_beep(1.5)
+		else:
+			_beep(0.5)
+		return
 	if i == 0:
 		if is_closing:
 			return

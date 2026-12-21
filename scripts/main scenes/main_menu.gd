@@ -83,6 +83,7 @@ var _confirm_t := 0.0
 var _menu_a := 1.0          ## menu fade: 1 = shown, 0 = hidden behind a sub-screen
 var _menu_target := 1.0
 var _planet_base := Vector2.ZERO
+var _endless := false        ## the pending new run is an Endless Mode run
 
 func _ready() -> void:
 	GameAudio.set_menu_music(true)
@@ -127,6 +128,8 @@ func _build_items() -> void:
 	if _snap != null:
 		_items.append({"label": "Continue", "act": "continue", "note": "Day %d" % _snap.day})
 	_items.append({"label": "New Game", "act": "new"})
+	var best := GameManager.best_endless()
+	_items.append({"label": "Endless Mode", "act": "endless", "note": ("Best: day %d" % best) if best > 0 else "Skip the campaign"})
 	_items.append({"label": "How to Play", "act": "how"})
 	_items.append({"label": "Journal", "act": "book"})
 	_items.append({"label": "Options", "act": "options"})
@@ -332,6 +335,15 @@ func _activate() -> void:
 		"continue":
 			_continue()
 		"new":
+			_endless = false
+			if SaveManager.can_resume():
+				_confirm = true
+				_confirm_sel = 0
+				_confirm_t = 0.0
+			else:
+				_new_game()
+		"endless":
+			_endless = true
 			if SaveManager.can_resume():
 				_confirm = true
 				_confirm_sel = 0
@@ -382,6 +394,9 @@ func _start(path: String) -> void:
 	_busy = true
 	GameAudio.set_menu_music(false)
 	GameManager.restart_all()
+	if _endless:
+		GameManager.start_endless()
+		path = "res://scenes/main scenes/game.tscn"   # endless never runs the intro/tutorial
 	Transition.change_scene(path)
 
 func _open_options() -> void:

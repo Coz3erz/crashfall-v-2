@@ -247,15 +247,32 @@ func _tick_random_failures(delta: float) -> void:
 				break
 
 func apply_day(day: int) -> void:
-	var k := float(maxi(day, 1) - 1)
+	var k := float(clampi(day, 1, 7) - 1)
 	failure_roll_interval = maxf(5.0, 18.0 - 2.5 * k)       # d1 18s ... d7 5s
-	failure_chance = clampf(0.18 + 0.07 * k, 0.0, 0.9)      # d1 18% ... d7 60%
+	# Prompt 7: breakage halved so time spent outside (garden) is affordable.
+	failure_chance = clampf(0.09 + 0.035 * k, 0.0, 0.9)     # d1 9% ... d7 30%
 	max_breaks_per_roll = 1 + int(k / 3.0)                  # d1-3: 1, d4-6: 2, d7: 3
 	hazard_interval = maxf(35.0, 100.0 * pow(0.76, k))
 	o2_drain = 6.25 * (1.0 + 0.20 * k)
 	temp_drain = 2.5 * (1.0 + 0.20 * k)
 	reactor_drain_mult = 0.4 + 0.15 * k
 	health_drain = 4.0 + 1.5 * k
+	# Endless: keep climbing past the campaign, each knob with a hard ceiling so it stays playable.
+	var e := float(GameManager.depth())
+	if e > 0.0:
+		failure_chance = minf(0.55, failure_chance + 0.015 * e)
+		max_breaks_per_roll = mini(5, max_breaks_per_roll + int(e / 5.0))
+		hazard_interval = maxf(16.0, hazard_interval * pow(0.95, e))
+		o2_drain *= minf(1.6, 1.0 + 0.025 * e)
+		temp_drain *= minf(1.6, 1.0 + 0.025 * e)
+		reactor_drain_mult = minf(1.6, reactor_drain_mult + 0.03 * e)
+		health_drain = minf(14.0, health_drain + 0.4 * e)
+	if GameManager.has_cond("COLD SNAP"):
+		temp_drain *= 1.4
+	if GameManager.has_cond("THIN AIR"):
+		o2_drain *= 1.3
+	if GameManager.has_cond("CALM SOL"):
+		hazard_interval *= 1.4
 
 func reset_for_day(day: int) -> void:
 	active_modules.clear()

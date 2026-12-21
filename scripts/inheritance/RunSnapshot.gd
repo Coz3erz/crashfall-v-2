@@ -40,7 +40,7 @@ static func from_dict(d: Variant) -> RunSnapshot:
 		return null
 	s.day = int(d.get("day", 0))
 	s.phase = str(d.get("phase", ""))
-	if s.day < 1 or s.day > 99 or not PHASES.has(s.phase):
+	if s.day < 1 or s.day > 9999 or not PHASES.has(s.phase):
 		return null
 	s.time_left = maxf(0.0, float(d.get("time_left", 0.0)))
 	s.mass_remaining = maxf(0.0, float(d.get("mass_remaining", 0.0)))

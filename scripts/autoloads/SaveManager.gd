@@ -191,7 +191,17 @@ func snapshot_day_start(loadout: Dictionary = {}, day := -1) -> RunSnapshot:
 	s.mass_remaining = GameManager.budget_for_day(s.day)
 	s.inventory = loadout.duplicate()
 	s.equipped_loadout = loadout.duplicate()
+	s.extensions = _ext(true)
 	return s
+
+## Namespaced extra state: run mode (endless/seed/rerolls) and the Field Kit + garden.
+func _ext(morning: bool) -> Dictionary:
+	var out := {"run": GameManager.run_state()}
+	out["run"]["rerolls"] = 0 if morning else GameManager.rerolls
+	var field := get_node_or_null("/root/Field")
+	if field != null:
+		out["field"] = field.save_state(morning)
+	return out
 
 func save_day_start(loadout: Dictionary = {}, day := -1) -> void:
 	write_pending = false
@@ -199,6 +209,9 @@ func save_day_start(loadout: Dictionary = {}, day := -1) -> void:
 
 func begin_new_run() -> void:
 	clear_slot()
+	var field := get_node_or_null("/root/Field")
+	if field != null:
+		field.reset()
 	tutorial_return = "game"
 	armed = true
 	suspended = false
@@ -241,6 +254,7 @@ func capture_run(world: Node) -> RunSnapshot:
 	if phase == "SURVIVE":
 		s.time_left = world.day_loop.time_left
 	s.vitals = BaseManager.capture_vitals()
+	s.extensions = _ext(false)
 	if phase == "BUILD":
 		return s   # the base is rebuilt from scratch every day; nothing placed yet
 	var crate: Variant = world.get("crate")   # may be a freed instance after pickup; never type it

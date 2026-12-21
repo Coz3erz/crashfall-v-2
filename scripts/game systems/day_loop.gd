@@ -167,7 +167,7 @@ func _build_panel() -> void:
 	vb.add_theme_constant_override("separation", 2)
 	panel.add_child(vb)
 	day_lbl = _lbl(16, AMBER)
-	day_lbl.text = "DAY %d / %d" % [GameManager.current_sol, GameManager.total_days]
+	day_lbl.text = ("ENDLESS  DAY %d" % GameManager.current_sol) if GameManager.endless else "DAY %d / %d" % [GameManager.current_sol, GameManager.total_days]
 	day_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	var day_row := HBoxContainer.new()
 	day_row.alignment = BoxContainer.ALIGNMENT_END
@@ -237,7 +237,7 @@ func _card(title: String, sub: String, col: Color, hold: float, solid: bool, dis
 	card.sub = sub
 	card.col = col
 	card.day = GameManager.current_sol
-	card.total = maxi(GameManager.total_days, 1)
+	card.total = 0 if GameManager.endless else maxi(GameManager.total_days, 1)
 	card.show_hint = show_skip_hint
 	card.hint_text = "TAP TO SKIP" if InputSupport.has_touch() else "PRESS ANY KEY TO SKIP"
 	var build_t := card.build_time()
@@ -306,6 +306,8 @@ func play_intro() -> void:
 			trans.shutter_open(0.7)
 	var day := GameManager.current_sol
 	var tag: String = TAGLINES[clampi(day - 1, 0, TAGLINES.size() - 1)]
+	if GameManager.endless:
+		tag = "Endless. " + (" + ".join(GameManager.forecast) if not GameManager.forecast.is_empty() else "No one is coming.")
 	await _card("DAY %d" % day, tag, CYAN, 2.4, true)
 	if _leaving:
 		return
@@ -444,8 +446,17 @@ func _end_day() -> void:
 	GameManager.current_phase = GameManager.Phase.DEBRIEF
 	var day := GameManager.current_sol
 	var trans := get_node_or_null("/root/Transition")
-	if day >= GameManager.total_days:
+	if day >= GameManager.total_days and not GameManager.endless:
 		SaveManager.end_run()   # run complete: nothing left to continue (even if quit mid-card)
+		# ...except Endless: leave a day-8 endless checkpoint so "Continue" keeps this survivor going.
+		var f0 := get_node_or_null("/root/Field")
+		if f0 != null:
+			f0.on_night()
+		GameManager.endless = true
+		SaveManager.armed = true
+		SaveManager.save_day_start({}, day + 1)
+		SaveManager.armed = false
+		GameManager.endless = false
 		await _card("RESCUE TEAM LANDED", "You held the base for all %d days" % day, AMBER, 3.2, false, false, "rescue")
 		if _leaving:
 			return
@@ -460,9 +471,14 @@ func _end_day() -> void:
 		else:
 			get_tree().change_scene_to_file(path)
 		return
+	var field := get_node_or_null("/root/Field")
+	if field != null:
+		field.on_night()   # crops grow, brews keep; becomes tomorrow's morning state
+	if GameManager.endless:
+		GameManager.record_endless(day + 1)
 	SaveManager.save_day_start({}, day + 1)   # single authoritative next-day checkpoint, written before the card
 	Journal.present()
-	await _card("DAY %d CLEAR" % day, "Nice work! Tomorrow is harder.", CYAN, 2.4, false, false, "clear")
+	await _card("DAY %d CLEAR" % day, "Nice work! Tomorrow is harder." if not GameManager.endless else "Still alone. Still alive.", CYAN, 2.4, false, false, "clear")
 	if _leaving:
 		return
 	GameManager.advance_day()

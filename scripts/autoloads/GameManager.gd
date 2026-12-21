@@ -21,6 +21,148 @@ var pending_delivery: Dictionary = {}
 ## Cleared on a new day / new run. See SaveManager.
 var equipped_loadout: Dictionary = {}
 
+# ---------------------------------------------------------------- endless / rotation
+## Endless Mode: the run continues past total_days with escalating difficulty (see BaseManager.apply_day).
+var endless := false
+## Per-run seed so a same-day retry sees the same morning offer (no reroll-by-dying).
+var run_seed: int = 0
+var rerolls: int = 0
+## Item ids on today's supply sheet (core items + rotating slots).
+var offer: Array[String] = []
+## Today's Mars Forecast conditions (endless only). Keys of FORECASTS.
+var forecast: Array[String] = []
+const REROLL_BASE := 150.0
+const REROLL_STEP := 100.0
+const FORECASTS := {
+	"DUST SEASON": "Storms are far more likely today.",
+	"COLD SNAP": "Warmth drains 40% faster.",
+	"THIN AIR": "Oxygen drains 30% faster.",
+	"SOLAR MAX": "Flares likelier, panels +25%. Mutations x3.",
+	"SUPPLY SHORTAGE": "The rover carries 20% less today.",
+	"CALM SOL": "Hazards come 40% less often.",
+	"GROWTH SURGE": "Crops grow two stages tonight.",
+}
+const BEST_PATH := "user://endless.cfg"
+
+## Days past the campaign (0 on the last campaign day and before).
+func depth() -> int:
+	return maxi(0, current_sol - total_days) if endless else 0
+
+func has_cond(c: String) -> bool:
+	return endless and forecast.has(c)
+
+func forecast_text() -> String:
+	if forecast.is_empty():
+		return ""
+	var parts: Array[String] = []
+	for c in forecast:
+		parts.append("%s: %s" % [c, FORECASTS.get(c, "")])
+	return "  ".join(parts)
+
+func _rng(salt: int) -> RandomNumberGenerator:
+	var r := RandomNumberGenerator.new()
+	r.seed = hash([run_seed, current_sol, salt])
+	return r
+
+func _roll_forecast() -> void:
+	forecast.clear()
+	if not endless:
+		return
+	var r := _rng(-1)
+	var keys: Array = FORECASTS.keys()
+	var n := 1 + (1 if depth() >= 8 and r.randf() < 0.6 else 0)
+	while forecast.size() < n:
+		var k: String = keys[r.randi() % keys.size()]
+		if not forecast.has(k):
+			forecast.append(k)
+
+## Core items always; the rest rotate. Endless: fewer slots and rarer rares the deeper you go.
+func roll_offer() -> void:
+	offer.clear()
+	var r := _rng(rerolls)
+	var pool: Array[ShopItem] = []
+	for it in ShopCatalog.items():
+		if it.core:
+			offer.append(it.id)
+		elif it.unlock_day <= current_sol:
+			pool.append(it)
+	var slots := 4 if not endless else clampi(5 - depth() / 6, 3, 5)
+	if not endless and ShopCatalog.by_id("Comms") != null and not offer.has("Comms"):
+		offer.append("Comms")   # the campaign always sells the early-warning radio
+		slots -= 1
+	for i in slots:
+		var total := 0.0
+		var w: Array[float] = []
+		for it in pool:
+			var wt: float = [6.0, 3.0, maxf(0.4, 2.0 - 0.1 * depth())][clampi(it.rarity, 0, 2)]
+			if offer.has(it.id):
+				wt = 0.0
+			w.append(wt)
+			total += wt
+		if total <= 0.0:
+			break
+		var x := r.randf() * total
+		for j in pool.size():
+			x -= w[j]
+			if x <= 0.0 and w[j] > 0.0:
+				offer.append(pool[j].id)
+				break
+	# Anything already in the cart stays on the sheet so it can still be removed.
+	for k in inventory.keys():
+		if int(inventory[k]) > 0 and not offer.has(k):
+			offer.append(k)
+	var order := {}
+	for it in ShopCatalog.items():
+		order[it.id] = order.size()
+	offer.sort_custom(func(a: String, b: String) -> bool: return order.get(a, 0) < order.get(b, 0))
+
+func offer_items() -> Array[ShopItem]:
+	var out: Array[ShopItem] = []
+	for id in offer:
+		var it := ShopCatalog.by_id(id)
+		if it != null:
+			out.append(it)
+	return out
+
+func reroll_cost() -> float:
+	return REROLL_BASE + REROLL_STEP * rerolls
+
+## Spend rover weight to redraw the rotating slots. Refunds rotating items in the cart first.
+func try_reroll() -> bool:
+	for it in ShopCatalog.items():
+		if not it.core:
+			while try_remove(it.id):
+				pass
+	if mass_budget < reroll_cost():
+		return false
+	mass_budget -= reroll_cost()
+	rerolls += 1
+	roll_offer()
+	return true
+
+func run_state() -> Dictionary:
+	return {"endless": endless, "seed": run_seed, "rerolls": rerolls}
+
+func apply_run_state(d: Variant) -> void:
+	if not (d is Dictionary):
+		return
+	endless = bool(d.get("endless", false))
+	run_seed = int(d.get("seed", run_seed))
+	rerolls = maxi(0, int(d.get("rerolls", 0)))
+	_roll_forecast()
+	roll_offer()
+
+static func best_endless() -> int:
+	var cf := ConfigFile.new()
+	return int(cf.get_value("endless", "best", 0)) if cf.load(BEST_PATH) == OK else 0
+
+func record_endless(day: int) -> void:
+	if day <= best_endless():
+		return
+	var cf := ConfigFile.new()
+	cf.set_value("endless", "best", day)
+	cf.save(BEST_PATH)
+
 func _init() -> void:
 	for it in ShopCatalog.items():
 		inventory[it.id] = 0
@@ -108,7 +250,10 @@ func deliver_pending_supplies() -> void:
 		pending_delivery[k] = 0
 
 func budget_for_day(day: int) -> float:
-	return 2400.0 + 600.0 * float(mini(day, RESOURCE_CAP_DAY) - 1)
+	var b := 2400.0 + 600.0 * float(mini(day, RESOURCE_CAP_DAY) - 1)
+	if day == current_sol and has_cond("SUPPLY SHORTAGE"):
+		b *= 0.8
+	return b
 
 func begin_day() -> void:
 	equipped_loadout = {}
@@ -116,16 +261,24 @@ func begin_day() -> void:
 		inventory[k] = 0
 	for k in pending_delivery.keys():
 		pending_delivery[k] = 0
+	rerolls = 0
+	_roll_forecast()
 	mass_budget = budget_for_day(current_sol)
+	roll_offer()
 	current_phase = Phase.BUILD
 	BaseManager.reset_for_day(current_sol)
 
 func advance_day() -> void:
 	current_sol += 1
+	if endless:
+		record_endless(current_sol)
 	begin_day()
 
 ## Same-day retry. Seeds still-owned equipped gear exactly once (replaces, never adds).
 func restart_day(loadout: Dictionary = {}) -> void:
+	var field := get_node_or_null("/root/Field")
+	if field != null:
+		field.revert_to_morning()   # crops/kit go back to how they were this morning
 	begin_day()
 	for k in loadout.keys():
 		if inventory.has(k):
@@ -135,8 +288,15 @@ func restart_day(loadout: Dictionary = {}) -> void:
 
 ## Rebuild run state from a validated snapshot (phase is decided by the game scene).
 func apply_snapshot(snap: RunSnapshot) -> void:
-	current_sol = clampi(snap.day, 1, total_days)
+	var ext: Dictionary = snap.extensions
+	var rs: Variant = ext.get("run", {})
+	endless = rs is Dictionary and bool(rs.get("endless", false))
+	current_sol = clampi(snap.day, 1, 9999 if endless else total_days)
 	begin_day()
+	apply_run_state(rs)
+	var field := get_node_or_null("/root/Field")
+	if field != null:
+		field.load_state(ext.get("field", {}))
 	for k in inventory.keys():
 		inventory[k] = int(snap.inventory.get(k, 0))
 		pending_delivery[k] = int(snap.pending_delivery.get(k, 0))
@@ -147,4 +307,14 @@ func apply_snapshot(snap: RunSnapshot) -> void:
 
 func restart_all() -> void:
 	current_sol = 1
+	endless = false
+	run_seed = randi()
+	begin_day()
+
+## Menu "Endless Mode" (campaign skipped) or the post-rescue continuation.
+func start_endless(day: int = -1) -> void:
+	endless = true
+	if run_seed == 0:
+		run_seed = randi()
+	current_sol = maxi(total_days + 1, day)
 	begin_day()

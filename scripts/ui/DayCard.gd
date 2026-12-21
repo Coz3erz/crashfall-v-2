@@ -484,7 +484,7 @@ func _draw_banner() -> void:
 		var pw := font.get_string_size(part, HORIZONTAL_ALIGNMENT_LEFT, -1, int(8.0 * sf * s)).x / s
 		_text(part, cx - full * 0.5 + pw * 0.5, cap + 5.0 * tf + 5.0, sf, AMBER, OUT)
 	# day pips along the bottom of the plate
-	if total > 1:
+	if total > 1 and total <= 12:
 		var pw := 5.0
 		var gap := 2.0
 		var tw := total * pw + (total - 1) * gap

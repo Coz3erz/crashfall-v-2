@@ -16,8 +16,20 @@ class_name ShopItem
 ## machine: placed module that draws effect_value kW.
 ## power_source: placed module that feeds the reactor effect_value kW.
 ## heal: carried consumable that restores effect_value health.
-@export_enum("machine", "power_source", "heal", "none") var effect_type: String = "machine"
+## carry: goes to the Field Kit hotbar ([Q] cycle, [F] use) - see autoloads/Field.gd.
+## splitter: placed power junction (Solar Splitter).
+@export_enum("machine", "power_source", "heal", "none", "carry", "splitter") var effect_type: String = "machine"
 @export var effect_value: float = 0.0
+
+@export_group("Rotation")
+## Core items are on the sheet every single day. Everything else rotates (see GameManager.roll_offer).
+@export var core: bool = false
+## POWER, TOOL, VITAL, BREW or GARDEN. Purely presentational + used for rotation variety.
+@export_enum("POWER", "TOOL", "VITAL", "BREW", "GARDEN") var category: String = "TOOL"
+## 0 common, 1 uncommon, 2 rare. Rare items get rarer the deeper an endless run goes.
+@export_range(0, 2) var rarity: int = 0
+## First day the item can show up in rotation.
+@export var unlock_day: int = 1
 
 @export_group("Presentation")
 ## Scene placed in build mode. Empty = carried item.
@@ -52,6 +64,12 @@ func stat_line() -> String:
 			parts.append("+%s KW" % value_text())
 		"heal":
 			parts.append("+%s HEALTH" % value_text())
+		"splitter":
+			parts.append("2 x INPUT KW")
+		"carry":
+			parts.append(category)
 	if max_limit > 0:
 		parts.append("MAX %d" % max_limit)
+	if not core:
+		parts.append(["COMMON", "UNCOMMON", "RARE"][clampi(rarity, 0, 2)])
 	return "   ".join(parts)

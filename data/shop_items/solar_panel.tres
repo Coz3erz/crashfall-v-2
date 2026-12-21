@@ -12,6 +12,8 @@ max_limit = 2
 effect_type = "power_source"
 effect_value = 50.0
 scene_path = "res://scenes/modules/solar_panel.tscn"
+core = true
+category = "POWER"
 sort_order = 10
 icon = [{
 "pos": [0.1, 0.25],

@@ -10,6 +10,8 @@ description = "Picks up a solar flare warning 8 seconds early, so you have time 
 cost = 450.0
 effect_value = 15.0
 scene_path = "res://scenes/modules/comms.tscn"
+category = "TOOL"
+rarity = 1
 sort_order = 50
 icon = [{
 "from": 45,

@@ -10,6 +10,8 @@ description = "Keeps the air breathable. Uses {value} kW. If it stops running, y
 cost = 900.0
 effect_value = 20.0
 scene_path = "res://scenes/modules/life_support.tscn"
+core = true
+category = "VITAL"
 sort_order = 20
 icon = [{
 "pos": [0.5, 0.5],
