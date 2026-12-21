@@ -82,11 +82,13 @@ func roll_offer() -> void:
 	var r := _rng(rerolls)
 	var pool: Array[ShopItem] = []
 	for it in ShopCatalog.items():
+		if not it.in_shop:
+			continue
 		if it.core:
 			offer.append(it.id)
 		elif it.unlock_day <= current_sol:
 			pool.append(it)
-	var slots := 4 if not endless else clampi(5 - depth() / 6, 3, 5)
+	var slots := 7 if not endless else clampi(7 - depth() / 8, 5, 7)   # 7 rotating slots
 	if not endless and ShopCatalog.by_id("Comms") != null and not offer.has("Comms"):
 		offer.append("Comms")   # the campaign always sells the early-warning radio
 		slots -= 1
@@ -171,7 +173,11 @@ func _init() -> void:
 # ---------------------------------------------------------------- shop rules (no UI here)
 func can_add(item_id: String) -> bool:
 	var it := ShopCatalog.by_id(item_id)
-	return it != null and not at_max(item_id) and mass_budget >= it.cost
+	if it != null and it.effect_type == "carry" and get_item_count(item_id) == 0:
+		var f := get_node_or_null("/root/Field")
+		if f != null and not f.has_free_slot():
+			return false   # the Field Kit only has so many slots
+	return it != null and it.in_shop and not at_max(item_id) and mass_budget >= it.cost
 
 ## Put one on the rover. False when over weight, at the limit, or unknown.
 func try_add(item_id: String) -> bool:
@@ -253,6 +259,9 @@ func budget_for_day(day: int) -> float:
 	var b := 2400.0 + 600.0 * float(mini(day, RESOURCE_CAP_DAY) - 1)
 	if day == current_sol and has_cond("SUPPLY SHORTAGE"):
 		b *= 0.8
+	var f := get_node_or_null("/root/Field")
+	if day == current_sol and f != null:
+		b = maxf(600.0, b - f.owed)   # yesterday's crafting came out of today's rover
 	return b
 
 func begin_day() -> void:
@@ -264,6 +273,9 @@ func begin_day() -> void:
 	rerolls = 0
 	_roll_forecast()
 	mass_budget = budget_for_day(current_sol)
+	var f := get_node_or_null("/root/Field")
+	if f != null:
+		f.restore_kit()   # gathered/crafted gear carried over from yesterday
 	roll_offer()
 	current_phase = Phase.BUILD
 	BaseManager.reset_for_day(current_sol)

@@ -28,6 +28,8 @@ class_name ShopItem
 @export_enum("POWER", "TOOL", "VITAL", "BREW", "GARDEN") var category: String = "TOOL"
 ## 0 common, 1 uncommon, 2 rare. Rare items get rarer the deeper an endless run goes.
 @export_range(0, 2) var rarity: int = 0
+## False = never sold: only gathered outside or crafted (still gets a Field Kit slot + journal page).
+@export var in_shop: bool = true
 ## First day the item can show up in rotation.
 @export var unlock_day: int = 1
 

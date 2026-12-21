@@ -50,6 +50,8 @@ func _ready() -> void:
 
 ## Today's sheet: core items + the rotating offer (GameManager.roll_offer).
 func _refresh_items() -> void:
+	if GameManager.offer.is_empty():
+		GameManager.roll_offer()
 	items = GameManager.offer_items()
 	if items.is_empty():
 		items = ShopCatalog.items()

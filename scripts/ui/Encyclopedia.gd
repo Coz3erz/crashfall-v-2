@@ -132,8 +132,12 @@ func _wrap(text: String, max_w: float, fs: int) -> Array:
 static func _is_heading(line: String) -> bool:
 	return line != "" and line == line.to_upper() and line.length() > 3 and not line.contains(":") and line.to_lower() != line
 
+## Field books (Crafting Manual / Garden Log / Item Catalogue) pass their own pages and cover title.
+var custom_pages: Array = []
+var custom_title := ""
+
 func _entries() -> Array:
-	return Journal.pages()
+	return custom_pages if not custom_pages.is_empty() else Journal.pages()
 
 func _build_pages(ps: Vector2) -> void:
 	_page_size = ps
@@ -234,7 +238,8 @@ func _advance_writing(delta: float, instant := false) -> void:
 			r = maxf(r, float(pg.next_start))
 		_reveal[id] = r
 		if r >= pg.total:
-			Journal.mark_read(id)
+			if custom_pages.is_empty():
+				Journal.mark_read(id)
 	if wrote and not instant:
 		_scribble_t -= delta
 		if _scribble_t <= 0.0:
@@ -488,8 +493,9 @@ func _draw_cover(ci: CanvasItem, ps: Vector2, mod: Color) -> void:
 		var ly := lab.position.y + lab.size.y * (0.52 + 0.17 * i)
 		ci.draw_line(Vector2(lab.position.x + 6.0, ly), Vector2(lab.end.x - 6.0, ly), Color(0.45, 0.6, 0.78, 0.35 * a), 1.0)
 	var pad := lab.size.x * 0.07
-	var tfs := Diagram.fit_size(_font, "FIELD NOTES", lab.size.x - pad * 2.0, lab.size.y * 0.3, int(ps.x * 0.085), 12)
-	ci.draw_string(_font, lab.position + Vector2(pad, lab.size.y * 0.24), "FIELD NOTES", HORIZONTAL_ALIGNMENT_LEFT, -1, tfs, INK * Color(1, 1, 1, a))
+	var cover := custom_title if custom_title != "" else "FIELD NOTES"
+	var tfs := Diagram.fit_size(_font, cover, lab.size.x - pad * 2.0, lab.size.y * 0.3, int(ps.x * 0.085), 12)
+	ci.draw_string(_font, lab.position + Vector2(pad, lab.size.y * 0.24), cover, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs, INK * Color(1, 1, 1, a))
 	var hfs := int(lab.size.y * 0.12)
 	var pen := Color(0.16, 0.2, 0.34, 0.9 * a)
 	ci.draw_string(_font, Vector2(lab.position.x + pad, lab.position.y + lab.size.y * 0.5), "HELLAS BASIN", HORIZONTAL_ALIGNMENT_LEFT, -1, hfs, pen)
