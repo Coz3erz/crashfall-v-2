@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="ShopItem" format=3]
+
+[ext_resource type="Script" path="res://scripts/inheritance/ShopItem.gd" id="1_si"]
+
+[resource]
+script = ExtResource("1_si")
+id = "Meteor Shard"
+name = "Meteor Shard"
+description = "Still warm from the sky. Amplifies brews (+0.5, may turn VOLATILE) and powers Meteor Batteries and Signal Flares."
+cost = 999.0
+max_limit = 3
+effect_type = "carry"
+effect_value = 0.0
+category = "POWER"
+rarity = 2
+in_shop = false
+sort_order = 92
+icon = [{"shape": "circle", "pos": [0.5, 0.5], "r": 0.25}]
+diagram = [{"shape": "circle", "pos": [0.5, 0.5], "r": 0.25}, {"shape": "label", "pos": [0.5, 0.92], "text": "METEOR SHARD"}]

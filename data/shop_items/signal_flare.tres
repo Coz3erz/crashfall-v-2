@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="ShopItem" format=3]
+
+[ext_resource type="Script" path="res://scripts/inheritance/ShopItem.gd" id="1_si"]
+
+[resource]
+script = ExtResource("1_si")
+id = "Signal Flare"
+name = "Signal Flare"
+description = "Fire it OUTSIDE: tomorrow's rover carries +400 KG. One a day. Workbench only."
+cost = 999.0
+max_limit = 3
+effect_type = "carry"
+effect_value = 0.0
+category = "TOOL"
+rarity = 2
+in_shop = false
+sort_order = 98
+icon = [{"shape": "circle", "pos": [0.5, 0.5], "r": 0.25}]
+diagram = [{"shape": "circle", "pos": [0.5, 0.5], "r": 0.25}, {"shape": "label", "pos": [0.5, 0.92], "text": "SIGNAL FLARE"}]
