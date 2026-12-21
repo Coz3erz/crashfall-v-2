@@ -547,7 +547,7 @@ func _ready() -> void:
 	_spawn_benches()
 	if outside_mars_area != null:
 		Field.spawn_garden(self, _outside_spawn())
-	Field.spawn_stations(self, Vector2(220.0, -150.0))   # back wall of the base: books, workbench, cauldron
+	Field.spawn_stations(self, Vector2(220.0, -100.0))   # back wall of the base: books, workbench, cauldron
 	var snap: RunSnapshot = SaveManager.pending_resume
 	SaveManager.pending_resume = null
 	SaveManager.attach_world(self)

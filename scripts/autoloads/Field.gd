@@ -926,7 +926,7 @@ func spawn_garden(world: Node, origin: Vector2) -> void:
 		var g := GardenPlot.new()
 		g.index = i
 		world.add_child(g)
-		g.global_position = origin + Vector2(-560.0 + (i % COLS) * 124.0, 40.0 + (i / COLS) * 108.0)
+		g.global_position = origin + Vector2(430.0 + (i % COLS) * 124.0, -40.0 + (i / COLS) * 108.0)   # right of the breaker, clear of the wreck
 
 # ================================================================ pixel icons (8x8, shared by hotbar, pickups, books)
 ## Palette keys: o outline, w white, g grey, d dark, r red, y yellow, b blue, c cyan, n green, p pink, m mauve, k brown, s sand, a amber.
@@ -1256,7 +1256,7 @@ func book_pages(which: int) -> Array:
 			out.append(_page("Seeds On The Bench", "SEED + SEED = a spliced seed: one gene from each parent, sometimes a third. 50 KG.\n\nPOD + REGOLITH = a seed of that exact plant, so a strain I love never has to die out. 20 KG."))
 			out.append(_page("The Cauldron", "Two to four ingredients, at least one pod or brew. {field_brew} to boil.\n\nEach gene's count decides its strength: once x1, twice x1.5, three times x2, four times x2.5.\nWARM eats CHILL, SWIFT eats DROWSY, MEND eats BITTER.\n\nADDITIVES\nWater Flask: lasts 50% longer.\nMeteor Shard: +0.5 to everything. Sometimes it goes VOLATILE.\nIce Shard: calms a VOLATILE mix.\nRegolith: filters out the bad genes, but weakens the rest.\n\nPutting a brew back in the pot counts double for its strong genes. Brews in brews."))
 		1:
-			out.append(_page("The Plots", "Six plots outside, left of the airlock. Seeds come from the rover, from storm salvage, and from my own harvests.\n\nThree stages to ripe: one every night, or about %d seconds of daylight. Ripe = 2 pods + 1 seed.\n\nA mature neighbour (left, right, above, below) cross-pollinates the seed. That's how new strains happen.\n\nA flare mutates crops. Mutated plants GLOW. Dust storms knock unprotected crops back a stage. STEADY plants just shrug it off." % int(GROW_SECONDS)))
+			out.append(_page("The Plots", "Six plots outside, right of the airlock past the breaker pole. Seeds come from the rover, from storm salvage, and from my own harvests.\n\nThree stages to ripe: one every night, or about %d seconds of daylight. Ripe = 2 pods + 1 seed.\n\nA mature neighbour (left, right, above, below) cross-pollinates the seed. That's how new strains happen.\n\nA flare mutates crops. Mutated plants GLOW. Dust storms knock unprotected crops back a stage. STEADY plants just shrug it off." % int(GROW_SECONDS)))
 			var g := ""
 			for k in GOOD + BAD + ["VOLATILE"]:
 				g += "%s: %s\n" % [k, INFO[k]]

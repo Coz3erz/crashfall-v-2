@@ -43,3 +43,14 @@ Each step is committed on its own, so a crash never loses finished work.
 5. Shop reroll and rarity tiers.
 6. Raw-vs-brewed potency and gene interactions.
 7. Crops as the only persistent resource, which fits the isolation and scarcity theme.
+
+## Prompt 8 additions (built)
+- **Field Kit hotbar:** 6 pixel slots (1-6 / scroll / Q), F use, G twice to drop, B craft/brew at a station. Stacks by type. Kit contents survive the night.
+- **Back wall of the base:** a bookshelf (Crafting Manual, Garden Log, Item Catalogue, using the page-turning journal book), a workbench (2 items -> 1; the cost is taken from TOMORROW's rover), and a glowing cauldron (2-4 ingredients; gene counts set the strength; additives).
+- **10 new items:** Scrap Metal, Ice Shard, Meteor Shard and Regolith (gathered only), Patch Kit and Water Flask (shop or craft), Meteor Battery, Rich Compost, Signal Flare and Storm Shroud (craft only).
+- **5 disasters** (scripts/hazards/Disasters.gd): Marsquake, Dust Devil, Frost Front, Power Surge, Perchlorate Haze. Each leaves salvage to gather outside.
+- **Salvage pickups** appear after storms, quakes, dust devils and frost; there are loose seeds too.
+- **Glow:** brews, mutated crops, meteor/ice pickups and the cauldron liquid.
+- **Shop:** 7 rotating slots.
+- **Codex** (recipes, strains, brews) persists across runs in user://codex.cfg.
+- **Multiplayer:** NOT built. See the README.

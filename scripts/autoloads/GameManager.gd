@@ -111,7 +111,8 @@ func roll_offer() -> void:
 				break
 	# Anything already in the cart stays on the sheet so it can still be removed.
 	for k in inventory.keys():
-		if int(inventory[k]) > 0 and not offer.has(k):
+		var ki := ShopCatalog.by_id(k)
+		if ki != null and ki.in_shop and refundable(k) > 0 and not offer.has(k):
 			offer.append(k)
 	var order := {}
 	for it in ShopCatalog.items():
@@ -261,7 +262,7 @@ func budget_for_day(day: int) -> float:
 		b *= 0.8
 	var f := get_node_or_null("/root/Field")
 	if day == current_sol and f != null:
-		b = maxf(600.0, b - f.owed)   # yesterday's crafting came out of today's rover
+		b = maxf(600.0, b - f.owed_today)   # yesterday's crafting came out of today's rover
 	return b
 
 func begin_day() -> void:
