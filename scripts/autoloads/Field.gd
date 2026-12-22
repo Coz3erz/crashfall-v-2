@@ -50,6 +50,8 @@ var _crash_pending := false     ## stacked Speed Potion -> DROWSY when it wears 
 var overclock_left := 0.0
 var magnet_id := ""
 var arrestor_charges := 0       ## Surge Arrestor: eats the next power surge
+var gathered := {}               ## outside resource node ids already picked this run
+var outside: Node = null        ## OutsideWorld (set by game.gd)
 var drip_today := false         ## Drip Line: every plot counts as watered
 var tiller_today := false       ## Hand Tiller: hard soil can be tilled
 var soil_loose := 0.0           ## seconds the ground stays loose enough to till by hand (storm/quake/meteors)
@@ -89,12 +91,13 @@ func reset() -> void:
 	owed = 0.0
 	owed_today = 0.0
 	kit = {}
+	gathered = {}
 	_clear_day()
 	_morning = _now()
 
 func _now() -> Dictionary:
 	return {"plots": plots.duplicate(true), "store": store.duplicate(true), "flare": flare_today,
-		"owed": owed, "owed_today": owed_today, "kit": kit.duplicate(), "lit": flare_lit}
+		"owed": owed, "owed_today": owed_today, "kit": kit.duplicate(), "lit": flare_lit, "gathered": gathered.keys()}
 
 func _apply(d: Variant) -> void:
 	if not (d is Dictionary) or not (d.get("plots") is Array):
@@ -120,6 +123,9 @@ func _apply(d: Variant) -> void:
 	owed = float(d.get("owed", 0.0))
 	owed_today = float(d.get("owed_today", 0.0))
 	flare_lit = bool(d.get("lit", false))
+	gathered = {}
+	for g in (d.get("gathered", []) if d.get("gathered") is Array else []):
+		gathered[str(g)] = true
 	kit = {}
 	var k: Variant = d.get("kit", {})
 	if k is Dictionary:
@@ -1203,6 +1209,33 @@ func on_meteor_impact(pos: Vector2) -> void:
 			pk.id = "Meteor Shard"
 			world.add_child(pk)
 			pk.global_position = pos + Vector2(randf_range(-24, 24), randf_range(-10, 10))
+
+## The dust devil rips one random item off the belt. Returns its id ("" if there was nothing to take).
+func steal() -> String:
+	var pool: Array = []
+	for e in entries():
+		if e["kind"] == "item":
+			pool.append(str(e["id"]))
+	if pool.is_empty():
+		return ""
+	var id: String = pool.pick_random()
+	_spend(id)
+	return id
+
+## Extra velocity from the dust devil while the player is outside.
+func outside_pull(pos: Vector2) -> Vector2:
+	if outside == null or not is_instance_valid(outside) or GameManager.current_phase != GameManager.Phase.SURVIVE:
+		return Vector2.ZERO
+	return outside.call("pull_at", pos)
+
+func spawn_pickup(id: String, pos: Vector2, parent: Node = null) -> void:
+	var world := parent if parent != null else get_tree().current_scene
+	if world == null:
+		return
+	var pk := Pickup.new()
+	pk.id = id
+	world.add_child(pk)
+	pk.global_position = pos
 
 ## Disasters churn up the ground: for a while plots can be tilled by hand.
 func loosen(sec: float) -> void:

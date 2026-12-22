@@ -197,7 +197,7 @@ func set_outside_mode(outside: bool, bounds: Rect2) -> void:
 		_dust.color = Color(0.92, 0.55, 0.35, 0.65) if outside else Color(0.85, 0.82, 0.75, 0.55)
 	if player_camera == null:
 		return
-	if outside and bounds.size != Vector2.ZERO:
+	if false and outside and bounds.size != Vector2.ZERO:   # the plain is infinite now: no camera limits
 		player_camera.limit_left = int(bounds.position.x)
 		player_camera.limit_top = int(bounds.position.y)
 		player_camera.limit_right = int(bounds.end.x)
@@ -306,6 +306,8 @@ func _physics_process(delta: float) -> void:
 	var rate := acceleration if input_dir != Vector2.ZERO else friction
 	_move_vel = _move_vel.move_toward(input_dir * speed * Field.speed_mult() * (0.5 if Hazards.slow_left > 0.0 else 1.0), rate * delta)
 	velocity = _move_vel
+	if is_outside:
+		velocity += Field.outside_pull(global_position)   # the dust devil drags you in
 	if current_wire != null and is_instance_valid(current_wire) and "socket_pos" in current_wire:
 		var away: Vector2 = global_position - current_wire.socket_pos
 		var over: float = maxf(current_wire.get_total_rope_length(), away.length()) - current_wire.max_length

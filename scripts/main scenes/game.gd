@@ -496,6 +496,9 @@ class MarsWindRenderer extends Node2D:
 			pos.x += p["speed"] * gust * delta
 			pos.y += (p["drift"] + sin(time * 2.2 + p["phase"]) * 18.0) * delta
 
+			var pl := get_tree().get_first_node_in_group("player") as Node2D
+			if pl != null and "is_outside" in pl and pl.is_outside and not bounds.has_point(pl.global_position):
+				bounds.position = pl.global_position - bounds.size * 0.5   # the wind follows you across the plain
 			if pos.x > bounds.end.x + 50.0:
 				pos.x = bounds.position.x - 50.0
 				pos.y = randf_range(bounds.position.y, bounds.end.y)
@@ -552,6 +555,11 @@ func _ready() -> void:
 	_spawn_breaker()
 	_spawn_benches()
 	if outside_mars_area != null:
+		var plain := OutsideWorld.new()
+		plain.name = "OutsideWorld"
+		plain.origin = _outside_spawn() + Vector2(0.0, 200.0)
+		add_child(plain)
+		Field.outside = plain
 		Field.spawn_garden(self, _outside_spawn())
 	Field.spawn_stations(self, Vector2(220.0, -100.0))   # back wall of the base: books, workbench, cauldron
 	var snap: RunSnapshot = SaveManager.pending_resume
@@ -781,7 +789,7 @@ func _setup_mars_zones_and_walls() -> void:
 		outside_mars_area.body_entered.connect(_on_outside_mars_entered)
 		outside_mars_area.body_exited.connect(_on_outside_mars_exited)
 		mars_bounds_rect = _calculate_mars_bounds(outside_mars_area, 1000.0)
-		_create_invisible_walls(mars_bounds_rect)
+		# no invisible walls: the plain outside is infinite (scripts/world/Outside.gd)
 
 func _get_area_global_rect(area: Area2D) -> Rect2:
 	var col_shape: CollisionShape2D = area.get_node_or_null("CollisionShape2D") as CollisionShape2D
