@@ -133,7 +133,7 @@ func _draw_sheet(r: Rect2) -> void:
 	var hfs := clampi(int(r.size.y * 0.05), 18, 30)
 	var hy := r.position.y + pad + 14.0 + hfs
 	draw_string(font, Vector2(x0, hy), "SUPPLY REQUEST", HORIZONTAL_ALIGNMENT_LEFT, -1, hfs, INK)
-	var day := "DAY %d" % GameManager.current_sol
+	var day := "DAY %d" % GameManager.shown_day()
 	var dw := font.get_string_size(day, HORIZONTAL_ALIGNMENT_LEFT, -1, hfs).x
 	draw_string(font, Vector2(x1 - dw, hy), day, HORIZONTAL_ALIGNMENT_LEFT, -1, hfs, STAMP)
 	Diagram.stroke(self, Vector2(x0, hy + 8.0), font.get_string_size("SUPPLY REQUEST", HORIZONTAL_ALIGNMENT_LEFT, -1, hfs).x, Color(INK, 0.7), 1)

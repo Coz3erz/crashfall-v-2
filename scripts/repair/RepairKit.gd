@@ -106,8 +106,6 @@ func _exit_tree() -> void:
 
 func _pick_game() -> void:
 	var pool: Array[String] = ["sweet", "dial", "torque", "vent", "splice", "pulse"]
-	if InputSupport.device_kind != "gamepad":
-		pool.append_array(["snuff", "reroute"])
 	if pool.size() > 1:
 		pool.erase(_last_game)
 	var id: String = pool.pick_random()

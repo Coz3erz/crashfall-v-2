@@ -1016,6 +1016,8 @@ func _try_interact() -> void:
 			current_wire = new_wire
 			current_wire.pick_up(global_position)
 			_grab_fx()
+		return
+	Field.use_selected(self)   # nothing in focus: E uses the item in the selected belt slot
 
 func _grab_fx() -> void:
 	_pop(-0.14)

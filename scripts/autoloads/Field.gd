@@ -465,6 +465,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	get_viewport().set_input_as_handled()
 
+## E with nothing else in reach: use the selected belt slot.
+func use_selected(p: Node2D) -> void:
+	var list := entries()
+	if sel < list.size():
+		_use(list[sel], p)
+
 func _select(i: int) -> void:
 	sel = i
 	_pop = 1.0

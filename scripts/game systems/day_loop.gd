@@ -167,7 +167,7 @@ func _build_panel() -> void:
 	vb.add_theme_constant_override("separation", 2)
 	panel.add_child(vb)
 	day_lbl = _lbl(16, AMBER)
-	day_lbl.text = ("ENDLESS  DAY %d" % GameManager.current_sol) if GameManager.endless else "DAY %d / %d" % [GameManager.current_sol, GameManager.total_days]
+	day_lbl.text = ("ENDLESS  DAY %d" % GameManager.shown_day()) if GameManager.endless else "DAY %d / %d" % [GameManager.current_sol, GameManager.total_days]
 	day_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	var day_row := HBoxContainer.new()
 	day_row.alignment = BoxContainer.ALIGNMENT_END
@@ -236,7 +236,7 @@ func _card(title: String, sub: String, col: Color, hold: float, solid: bool, dis
 	card.title = title
 	card.sub = sub
 	card.col = col
-	card.day = GameManager.current_sol
+	card.day = GameManager.shown_day()
 	card.total = 0 if GameManager.endless else maxi(GameManager.total_days, 1)
 	card.show_hint = show_skip_hint
 	card.hint_text = "TAP TO SKIP" if InputSupport.has_touch() else "PRESS ANY KEY TO SKIP"
@@ -308,7 +308,7 @@ func play_intro() -> void:
 	var tag: String = TAGLINES[clampi(day - 1, 0, TAGLINES.size() - 1)]
 	if GameManager.endless:
 		tag = "Endless. " + (" + ".join(GameManager.forecast) if not GameManager.forecast.is_empty() else "No one is coming.")
-	await _card("DAY %d" % day, tag, CYAN, 2.4, true)
+	await _card("DAY %d" % GameManager.shown_day(day), tag, CYAN, 2.4, true)
 	if _leaving:
 		return
 	if trans != null:
@@ -448,6 +448,7 @@ func _end_day() -> void:
 	var trans := get_node_or_null("/root/Transition")
 	if day >= GameManager.total_days and not GameManager.endless:
 		SaveManager.end_run()   # run complete: nothing left to continue (even if quit mid-card)
+		GameManager.unlock_endless()
 		# ...except Endless: leave a day-8 endless checkpoint so "Continue" keeps this survivor going.
 		var f0 := get_node_or_null("/root/Field")
 		if f0 != null:
@@ -478,7 +479,7 @@ func _end_day() -> void:
 		GameManager.record_endless(day + 1)
 	SaveManager.save_day_start({}, day + 1)   # single authoritative next-day checkpoint, written before the card
 	Journal.present()
-	await _card("DAY %d CLEAR" % day, "Nice work! Tomorrow is harder." if not GameManager.endless else "Still alone. Still alive.", CYAN, 2.4, false, false, "clear")
+	await _card("DAY %d CLEAR" % GameManager.shown_day(day), "Nice work! Tomorrow is harder." if not GameManager.endless else "Still alone. Still alive.", CYAN, 2.4, false, false, "clear")
 	if _leaving:
 		return
 	GameManager.advance_day()
@@ -595,7 +596,7 @@ func _death_sequence(reason: String) -> void:
 	var tip := "new notes in the journal. read them at the bench." if Journal.has_news() \
 		else "check the journal on the bench to learn what hit you."
 	term.text = "> SUIT TELEMETRY ....... NO RESPONSE\n> VISOR INTEGRITY ...... 0%%\n> VITALS ............... FLATLINE\n> CAUSE: %s\n\nASTRONAUT DECEASED - SOL %d\n\n> rewinding to the morning of day %d_\n\n%s" % [
-		reason.to_upper(), GameManager.current_sol, GameManager.current_sol, tip]
+		reason.to_upper(), GameManager.shown_day(), GameManager.shown_day(), tip]
 	layer_fx.add_child(term)
 	var snd := AudioStreamPlayer.new()
 	snd.stream = gen_sfx("glass_shatter")

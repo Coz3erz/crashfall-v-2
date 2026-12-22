@@ -155,6 +155,22 @@ func apply_run_state(d: Variant) -> void:
 	_roll_forecast()
 	roll_offer()
 
+## Endless unlocks once the campaign has been beaten (rescue reached) on this machine.
+static func endless_unlocked() -> bool:
+	var cf := ConfigFile.new()
+	return cf.load(BEST_PATH) == OK and bool(cf.get_value("endless", "unlocked", false))
+
+static func unlock_endless() -> void:
+	var cf := ConfigFile.new()
+	cf.load(BEST_PATH)
+	cf.set_value("endless", "unlocked", true)
+	cf.save(BEST_PATH)
+
+## Day number shown to the player: endless restarts the count at 1.
+func shown_day(day: int = -1) -> int:
+	var d := current_sol if day < 0 else day
+	return maxi(1, d - total_days) if endless else d
+
 static func best_endless() -> int:
 	var cf := ConfigFile.new()
 	return int(cf.get_value("endless", "best", 0)) if cf.load(BEST_PATH) == OK else 0
@@ -163,6 +179,7 @@ func record_endless(day: int) -> void:
 	if day <= best_endless():
 		return
 	var cf := ConfigFile.new()
+	cf.load(BEST_PATH)
 	cf.set_value("endless", "best", day)
 	cf.save(BEST_PATH)
 
