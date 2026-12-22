@@ -46,6 +46,8 @@ var effects: Dictionary = {}    ## name -> {t, k}
 var _crash_pending := false     ## stacked Speed Potion -> DROWSY when it wears off
 var overclock_left := 0.0
 var magnet_id := ""
+var arrestor_charges := 0       ## Surge Arrestor: eats the next power surge
+var soil_loose := 0.0           ## seconds the ground stays loose enough to till by hand (storm/quake/meteors)
 var sel := 0
 var _hud: Control
 var _layer: CanvasLayer
@@ -176,6 +178,8 @@ func _clear_day() -> void:
 	_crash_pending = false
 	overclock_left = 0.0
 	magnet_id = ""
+	soil_loose = 0.0
+	arrestor_charges = 0
 
 # ================================================================ genes
 func _rand_gene() -> String:
@@ -285,6 +289,7 @@ func _process(delta: float) -> void:
 				p["grow"] = 0.0
 				p["stage"] = int(p["stage"]) + 1
 	_tick_effects(delta)
+	soil_loose = maxf(0.0, soil_loose - delta)
 	if overclock_left > 0.0:
 		overclock_left -= delta
 		if overclock_left <= 0.0:
@@ -912,6 +917,8 @@ func plot_interact(i: int, p: Node2D) -> bool:
 	return false
 
 func _on_hazard(hname: String) -> void:
+	if hname == "Dust Storm" or hname == "Meteorites":
+		loosen(120.0)
 	if hname == "Dust Storm":
 		var hit := 0
 		for p in plots:
@@ -958,6 +965,13 @@ func on_meteor_impact(pos: Vector2) -> void:
 			pk.id = "Meteor Shard"
 			world.add_child(pk)
 			pk.global_position = pos + Vector2(randf_range(-24, 24), randf_range(-10, 10))
+
+## Disasters churn up the ground: for a while plots can be tilled by hand.
+func loosen(sec: float) -> void:
+	var was := soil_loose > 0.0
+	soil_loose = maxf(soil_loose, sec)
+	if not was:
+		_say("THE GROUND IS LOOSE", "For a little while I can till hard soil by hand.", "info")
 
 func spawn_garden(world: Node, origin: Vector2) -> void:
 	for i in PLOTS:

@@ -1,24 +1,35 @@
 extends Node
 class_name Disasters
-## Five extra Mars disasters, run by Hazards (_start_disaster). Each one is a short timed event with a
-## screen tint in the game's palette, a gameplay bite, and something to GATHER afterwards (salvage).
-##   Marsquake        shakes the base, knocks one machine offline, rattles scrap + regolith loose.
-##   Dust Devil       a pixel whirlwind roams outside: touching it hurts/slows; it rips one cable loose.
-##   Frost Front      warmth drains hard (WARM effects resist); frost kills crop growth; leaves ice.
-##   Power Surge      3 s warning, then reactor -25% charge and one powered machine fries (magnetic = safe).
-##   Perchlorate Haze toxic dust: oxygen drains (BREATH resists); un-STEADY crops may turn BITTER.
+## SECONDARY disasters, run by Hazards. They can happen on their own, or stack on top of a PRIMARY
+## hazard (dust storm, solar flare, meteors, outage) from day 3: "when it rains, it pours".
+##   Marsquake        3 aftershocks: one machine breaks, cables pop loose, the soil loosens (tillable).
+##   Power Surge      3.5 s of flicker, then reactor -35% and 1-2 running machines fry.
+##                    Magnetic / "shielded" (Reinforced Plate, Surge Arrestor) machines are spared.
+##   Frost Front      warmth drains hard (WARM resists), frost sets crops back, leaves ice.
+##   Perchlorate Haze toxic dust: air drains (BREATH / Filter Mask resist), crops may sour.
+##   Hull Breach      a crack opens in the floor and vents air until you weld it (hold E or SPACE).
+##   Ion Static       holding a cable hurts; unlocked cables pop out every few seconds.
+## The Dust Devil is no longer a disaster: it lives outside permanently (scripts/world/Outside.gd).
 
-const KINDS := ["Marsquake", "Dust Devil", "Frost Front", "Power Surge", "Perchlorate Haze"]
-const TINT := {"Marsquake": Color(0.55, 0.3, 0.15, 0.10), "Dust Devil": Color(0.8, 0.45, 0.2, 0.08),
-	"Frost Front": Color(0.55, 0.8, 1.0, 0.16), "Power Surge": Color(0.45, 0.9, 1.0, 0.0), "Perchlorate Haze": Color(0.85, 0.8, 0.25, 0.14)}
-const LEN := {"Marsquake": 6.0, "Dust Devil": 22.0, "Frost Front": 25.0, "Power Surge": 3.5, "Perchlorate Haze": 25.0}
+const KINDS := ["Marsquake", "Power Surge", "Frost Front", "Perchlorate Haze", "Hull Breach", "Ion Static"]
+const TINT := {"Marsquake": Color(0.55, 0.3, 0.15, 0.10), "Frost Front": Color(0.55, 0.8, 1.0, 0.14),
+	"Power Surge": Color(0.45, 0.9, 1.0, 0.0), "Perchlorate Haze": Color(0.85, 0.8, 0.25, 0.12),
+	"Hull Breach": Color(1.0, 0.2, 0.15, 0.0), "Ion Static": Color(0.35, 0.55, 1.0, 0.07)}
+const LEN := {"Marsquake": 8.0, "Frost Front": 25.0, "Power Surge": 3.5, "Perchlorate Haze": 25.0,
+	"Hull Breach": 45.0, "Ion Static": 20.0}
+const WELD_SECONDS := 2.5
 
 var kind := ""
 var left := 0.0
+var standalone := true
 var _tint: ColorRect
 var _layer: CanvasLayer
-var _devil: DustDevil
+var _over: Overlay
+var _breach: Breach
 var _gen := 0
+var _shocks := 0
+var _pop_cd := 0.0
+var _zap_cd := 0.0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -30,56 +41,73 @@ func _ready() -> void:
 	_tint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tint.color = Color(0, 0, 0, 0)
 	_layer.add_child(_tint)
+	_over = Overlay.new()
+	_over.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_layer.add_child(_over)
 
 func active() -> bool:
 	return kind != ""
 
-func start(k: String) -> void:
+## alone = false: stacked on a primary hazard. It then doesn't own the Hazards scheduler.
+func start(k: String, alone := true) -> void:
 	stop()
 	kind = k
+	standalone = alone
 	left = LEN[k]
 	_gen += 1
+	_shocks = 0
+	_pop_cd = 4.0
+	_zap_cd = 0.0
+	_over.kind = k
+	_over.t = 0.0
 	var c: Color = TINT[k]
 	create_tween().tween_property(_tint, "color", c, 1.2).from(Color(c, 0.0))
 	var H := Hazards
+	var also := "" if alone else "And on top of that: "
 	match k:
 		"Marsquake":
-			H._fx.toast("Marsquake! Hold on. Something will shake loose.", H.ORANGE)
-			_quake_hit()
-		"Dust Devil":
-			H._fx.toast("Dust devil outside! Stay clear of it. It's tearing at the cable runs.", H.ORANGE)
-			_spawn_devil()
-			_rip_cable()
+			H._fx.toast(also + "Marsquake! More shocks are coming. Hold on.", H.ORANGE)
+			_aftershock()
 		"Frost Front":
-			H._fx.toast("Frost front! Warmth is draining fast. Heat packs and WARM brews help.", H.CYAN)
+			H._fx.toast(also + "Frost front! Warmth is draining fast. Heat packs and WARM brews help.", H.CYAN)
 			var hit := 0
 			for p in Field.plots:
-				if not p["genes"].is_empty() and not p["genes"].has("WARM") and int(p["stage"]) > 0 and randf() < 0.4:
+				if not p["genes"].is_empty() and not p["genes"].has("WARM") and int(p.get("cover", 0)) <= 0 and int(p["stage"]) > 0 and randf() < 0.4:
 					p["stage"] = int(p["stage"]) - 1
 					hit += 1
 			if hit > 0:
-				Notify.push("FROST BIT THE GARDEN", "%d crop(s) set back. WARM strains survive frost." % hit, "warn")
+				Notify.push("FROST BIT THE GARDEN", "%d crop(s) set back. Covers and WARM strains survive frost." % hit, "warn")
 		"Power Surge":
-			H._fx.toast("Grid instability! Surge in 3 seconds. Drop any cable you're holding!", H.RED)
+			H._fx.toast(also + "Grid instability! Surge in 3 seconds. Drop any cable you're holding!", H.RED)
 		"Perchlorate Haze":
-			H._fx.toast("Perchlorate haze! Toxic dust is clogging the air. BREATH helps.", H.AMBER)
+			H._fx.toast(also + "Perchlorate haze! Toxic dust is clogging the air. BREATH or a mask helps.", H.AMBER)
 			var sour := 0
 			for p in Field.plots:
-				if not p["genes"].is_empty() and not p["genes"].has("STEADY") and not p["genes"].has("BITTER") and randf() < 0.25:
+				if not p["genes"].is_empty() and not p["genes"].has("STEADY") and not p["genes"].has("BITTER") and int(p.get("cover", 0)) <= 0 and randf() < 0.25:
 					p["genes"][randi() % p["genes"].size()] = "BITTER"
 					sour += 1
 			if sour > 0:
 				Notify.push("THE HAZE SOURED CROPS", "%d crop(s) picked up BITTER." % sour, "warn")
+		"Hull Breach":
+			H._fx.toast(also + "HULL BREACH! Air is venting. Find the crack and hold %s or SPACE to weld it." % InputSupport.label("interact"), H.RED)
+			_open_breach()
+		"Ion Static":
+			H._fx.toast(also + "Ion static! Don't hold cables. Loose plugs will jump out.", H.CYAN)
+	if not alone:
+		Journal.trigger("event:stack")
 
 func stop() -> void:
 	_gen += 1
 	kind = ""
 	left = 0.0
-	if is_instance_valid(_devil):
-		_devil.queue_free()
-	_devil = null
+	if is_instance_valid(_breach):
+		_breach.queue_free()
+	_breach = null
 	if _tint != null:
 		_tint.color = Color(0, 0, 0, 0)
+	if _over != null:
+		_over.kind = ""
+		_over.queue_redraw()
 
 func _process(delta: float) -> void:
 	if kind == "":
@@ -88,39 +116,63 @@ func _process(delta: float) -> void:
 		stop()
 		return
 	left -= delta
+	_over.t += delta
+	_over.left = left
+	_over.queue_redraw()
+	var player := get_tree().get_first_node_in_group("player") as Node2D
 	match kind:
 		"Marsquake":
-			Hazards.shake(0.35 + 0.25 * sin(left * 20.0))
+			Hazards.shake(0.6 + 0.4 * sin(left * 22.0))
+			var due := int((LEN[kind] - left) / 2.6)
+			if due > _shocks and _shocks < 3:
+				_aftershock()
 		"Frost Front":
 			if Field.k_of("WARM") <= 0.0:
 				BaseManager.temp_level = maxf(0.0, BaseManager.temp_level - 2.6 * delta)
 			_tint.color.a = TINT[kind].a * (0.85 + 0.15 * sin(left * 2.0))
 		"Perchlorate Haze":
-			if Field.k_of("BREATH") <= 0.0:
-				BaseManager.oxygen_level = maxf(0.0, BaseManager.oxygen_level - 2.2 * delta)
+			if Field.k_of("BREATH") <= 0.0 and Field.k_of("FILTER") <= 0.0:
+				BaseManager.oxygen_level = maxf(0.0, BaseManager.oxygen_level - 2.0 * delta)
 		"Power Surge":
 			_tint.color = Color(0.45, 0.9, 1.0, 0.18 if fmod(left, 0.4) < 0.2 else 0.0)
+		"Hull Breach":
+			if is_instance_valid(_breach) and not _breach.sealed:
+				BaseManager.oxygen_level = maxf(0.0, BaseManager.oxygen_level - 2.4 * delta)
+				_tint.color = Color(1.0, 0.15, 0.1, 0.05 + 0.04 * sin(left * 5.0))
+			else:
+				left = minf(left, 0.0)
+		"Ion Static":
+			_pop_cd -= delta
+			if _pop_cd <= 0.0:
+				_pop_cd = 4.0
+				_rip_cable()
+			_zap_cd = maxf(0.0, _zap_cd - delta)
+			if player != null and "current_wire" in player and player.current_wire != null and _zap_cd <= 0.0:
+				_zap_cd = 0.8
+				Hazards._damage(3.0, "ZAPPED BY ION STATIC")
 	if left <= 0.0:
 		_end()
 
 func _end() -> void:
 	var k := kind
+	var alone := standalone
 	match k:
 		"Marsquake":
-			Field.scatter(["Scrap Metal", "Regolith", "Regolith", "Scrap Metal"], randi_range(3, 5), 0.15)
-		"Dust Devil":
-			var at := _devil.global_position if is_instance_valid(_devil) else Vector2.ZERO
-			Field.scatter(["Scrap Metal", "Regolith", "Scrap Metal"], randi_range(2, 4), 0.3)
-			if at != Vector2.ZERO:
-				for pk in get_tree().get_nodes_in_group("salvage"):
-					if randf() < 0.5:
-						pk.global_position = at + Vector2(randf_range(-160, 160), randf_range(-120, 120))
+			Field.scatter(["Scrap Metal", "Regolith", "Iron Nodule", "Scrap Metal"], randi_range(3, 5), 0.15)
 		"Frost Front":
 			Field.scatter(["Ice Shard"], randi_range(3, 4))
 		"Power Surge":
 			_surge_hit()
+		"Hull Breach":
+			if is_instance_valid(_breach) and _breach.sealed:
+				Notify.push("BREACH SEALED", "The weld holds. Air stops leaking.", "good")
+			else:
+				Notify.push("THE BREACH SEALED ITSELF", "Frost plugged the crack, but a lot of air got out.", "warn")
 	stop()
-	Hazards._finish(k)
+	if alone:
+		Hazards._finish(k)
+	else:
+		EventBus.hazard_ended.emit(k)
 
 # ---------------------------------------------------------------- effects
 func _candidates(powered_only: bool) -> Array:
@@ -128,31 +180,52 @@ func _candidates(powered_only: bool) -> Array:
 	for m in BaseManager.active_modules:
 		if not is_instance_valid(m) or m.is_broken or m.is_constructing:
 			continue
-		if m.module_name == "Reactor" or m.module_name == "Solar Panel" or m.has_meta("magnetic"):
+		if m.module_name == "Reactor" or m.module_name == "Solar Panel" or m.has_meta("magnetic") or m.has_meta("shielded"):
 			continue
 		if powered_only and not m.is_powered:
 			continue
 		out.append(m)
 	return out
 
-func _quake_hit() -> void:
-	var c := _candidates(false)
-	if not c.is_empty():
-		var m: BaseModule = c[randi() % c.size()]
-		BaseManager.break_module_with_fx(m, true)
-		Notify.push("QUAKE DAMAGE", "%s shook itself apart." % m.module_name, "danger")
-	Hazards._damage(8.0, "CRUSHED IN A MARSQUAKE")
+func _aftershock() -> void:
+	_shocks += 1
+	Hazards.shake(22.0 if _shocks == 1 else 14.0)
+	GameAudio.sfx("meteor_impact", -8.0, 0.15, 0.0)
+	if _shocks == 1:
+		var c := _candidates(false)
+		if not c.is_empty():
+			var m: BaseModule = c[randi() % c.size()]
+			BaseManager.break_module_with_fx(m, true)
+			Notify.push("QUAKE DAMAGE", "%s shook itself apart." % m.module_name, "danger")
+		Hazards._damage(6.0, "CRUSHED IN A MARSQUAKE")
+		if Field.has_method("loosen"):
+			Field.call("loosen", 150.0)
+	else:
+		_rip_cable()
+	BaseManager.calculate_power()
 
 func _surge_hit() -> void:
-	BaseManager.reactor_energy = maxf(0.0, BaseManager.reactor_energy - 25.0)
+	if int(Field.get("arrestor_charges")) > 0:
+		Field.set("arrestor_charges", int(Field.get("arrestor_charges")) - 1)
+		Notify.push("THE ARRESTOR ATE THE SURGE", "Nothing fried. It's spent now.", "good")
+		Hazards.shake(6.0)
+		return
+	BaseManager.reactor_energy = maxf(0.0, BaseManager.reactor_energy - 35.0)
 	var c := _candidates(true)
-	if not c.is_empty():
-		var m: BaseModule = c[randi() % c.size()]
+	c.shuffle()
+	var fried: Array = []
+	for i in mini(c.size(), 2 if randf() < 0.45 else 1):
+		var m: BaseModule = c[i]
 		BaseManager.break_module_with_fx(m, true)
-		Notify.push("SURGE FRIED " + m.module_name.to_upper(), "Reactor lost 25%. Magnetic-locked machines were spared.", "danger")
+		fried.append(m.module_name)
+	if fried.is_empty():
+		Notify.push("POWER SURGE", "Reactor lost 35%. Nothing else was running to fry.", "danger")
+	else:
+		Notify.push("SURGE FRIED " + " + ".join(fried).to_upper(), "Reactor lost 35%. Magnetic or shielded machines were spared.", "danger")
 	for p in get_tree().get_nodes_in_group("player"):
 		if "current_wire" in p and p.current_wire != null:
-			Hazards._damage(12.0, "ELECTROCUTED BY A POWER SURGE")
+			Hazards._damage(14.0, "ELECTROCUTED BY A POWER SURGE")
+	Hazards.shake(12.0)
 	BaseManager.calculate_power()
 
 func _rip_cable() -> void:
@@ -167,53 +240,178 @@ func _rip_cable() -> void:
 		w.plugged_receiver.remove_wire(w)
 	elif w.has_method("disconnect_wire"):
 		w.disconnect_wire(w.hand_pos)
+	GameAudio.sfx("ui_move", -6.0, 0.2, 0.0)
 	BaseManager.calculate_power()
 
-func _spawn_devil() -> void:
+func _open_breach() -> void:
 	var world := get_tree().current_scene
-	if world == null or not world.has_method("crate_drop_pos"):
+	if world == null:
 		return
-	_devil = DustDevil.new()
-	_devil.home = world.call("crate_drop_pos")
-	world.add_child(_devil)
-	_devil.global_position = _devil.home + Vector2(randf_range(-500, 500), randf_range(-200, 300))
+	var at := Vector2(560, 380)
+	var r := world.get_node_or_null("Reactor") as Node2D
+	if r != null:
+		at = r.global_position
+	var mods := BaseManager.active_modules.filter(func(m): return is_instance_valid(m) and m.module_name != "Solar Panel")
+	if not mods.is_empty():
+		var m: BaseModule = mods.pick_random()
+		at = m.get_center() + Vector2.from_angle(randf() * TAU) * randf_range(70.0, 110.0)
+	_breach = Breach.new()
+	world.add_child(_breach)
+	_breach.global_position = at
 
-## A roaming pixel whirlwind. Drawn in stacked, offset dust bands (4 px grid) like the storm sprites.
-class DustDevil extends Node2D:
-	var home := Vector2.ZERO
-	var vel := Vector2.ZERO
+# ---------------------------------------------------------------- hull breach crack
+class Breach extends Node2D:
+	var sealed := false
+	var weld := 0.0
 	var _t := 0.0
-	var _hit_cd := 0.0
+	var _near := false
+	var _cracks: Array = []
 
 	func _ready() -> void:
-		z_index = 60
-		vel = Vector2.from_angle(randf() * TAU) * 90.0
+		z_index = 1
+		add_to_group("hull_breach")
+		var r := RandomNumberGenerator.new()
+		r.randomize()
+		for i in 5:
+			var p := Vector2.ZERO
+			var pts := PackedVector2Array([p])
+			var a := TAU * i / 5.0 + r.randf_range(-0.3, 0.3)
+			for j in r.randi_range(3, 5):
+				p += Vector2.from_angle(a + r.randf_range(-0.5, 0.5)) * 8.0
+				pts.append(p.snapped(Vector2(4, 4)))
+			_cracks.append(pts)
 
 	func _process(d: float) -> void:
 		_t += d
-		_hit_cd = maxf(0.0, _hit_cd - d)
 		var p := get_tree().get_first_node_in_group("player") as Node2D
-		var steer := (home - global_position).limit_length(1.0) * 30.0
-		if p != null and p.is_outside and p.global_position.distance_to(global_position) < 600.0:
-			steer += (p.global_position - global_position).normalized() * 25.0   # it drifts toward you
-		vel = (vel + steer * d + Vector2.from_angle(_t * 1.3) * 40.0 * d).limit_length(130.0)
-		global_position += vel * d
-		if p != null and p.is_outside and p.global_position.distance_to(global_position + Vector2(0, -40)) < 70.0:
-			Hazards.slow_left = maxf(Hazards.slow_left, 0.4)
-			if _hit_cd <= 0.0:
-				_hit_cd = 0.8
-				Hazards._damage(5.0, "SHREDDED BY A DUST DEVIL")
+		_near = not sealed and p != null and not ("is_outside" in p and p.is_outside) and p.global_position.distance_to(global_position) < 80.0
+		if _near and (Input.is_action_pressed("interact") or Input.is_physical_key_pressed(KEY_SPACE)):
+			weld += d
+			if Engine.get_process_frames() % 6 == 0:
+				GameAudio.sfx("ui_move", -14.0, 0.3, 0.0)
+			if weld >= Disasters.WELD_SECONDS:
+				sealed = true
+				GameAudio.sfx("repair_done", -4.0)
+		else:
+			weld = maxf(0.0, weld - d * 0.5)
 		queue_redraw()
 
 	func _draw() -> void:
-		draw_rect(Rect2(-40, -6, 80, 12), Color(0, 0, 0, 0.25))
-		var cols := [Color(0.62, 0.34, 0.18, 0.85), Color(0.78, 0.45, 0.25, 0.8), Color(0.9, 0.6, 0.35, 0.7)]
-		for i in 14:
-			var y := -i * 10.0
-			var w := 16.0 + i * 5.0
-			var off := roundf(sin(_t * 6.0 + i * 0.7) * (4.0 + i * 1.5) / 4.0) * 4.0
-			var c: Color = cols[i % 3]
-			draw_rect(Rect2(off - w * 0.5, y - 8, w, 8), c)
-			if i % 2 == 0:
-				var sx := roundf(cos(_t * 9.0 + i) * w * 0.5 / 4.0) * 4.0
-				draw_rect(Rect2(off + sx - 4, y - 12, 4, 4), Color(0.95, 0.75, 0.5, 0.9))
+		var out := Color(0.047, 0.055, 0.094)
+		for pts in _cracks:
+			draw_polyline(pts, out, 4.0)
+			if not sealed:
+				draw_polyline(pts, Color(1.0, 0.35, 0.2, 0.6 + 0.4 * sin(_t * 8.0)), 2.0)
+			else:
+				draw_polyline(pts, Color(0.7, 0.72, 0.8), 2.0)
+		draw_rect(Rect2(-6, -6, 12, 12), out)
+		if not sealed:
+			# venting air: pixel puffs streaming up out of the crack
+			for i in 7:
+				var k := fmod(_t * 1.4 + i / 7.0, 1.0)
+				var x := roundf(sin(i * 2.3 + _t * 3.0) * 10.0 * k / 4.0) * 4.0
+				var s := 4.0 + roundf(k * 2.0) * 4.0
+				draw_rect(Rect2(x - s * 0.5, -10.0 - k * 60.0, s, s), Color(0.85, 0.92, 1.0, 0.55 * (1.0 - k)))
+			if _near:
+				PixelKit.plate(self, Vector2(0, -84), "HOLD %s / SPACE  WELD" % InputSupport.label("interact"), Color(1.0, 0.6, 0.4), 12)
+			if weld > 0.0:
+				draw_rect(Rect2(-30, 18, 60, 8), out)
+				draw_rect(Rect2(-28, 20, 56.0 * weld / Disasters.WELD_SECONDS, 4), Color(1.0, 0.8, 0.35))
+				for i in 4:
+					draw_rect(Rect2(Vector2(randf_range(-10, 10), randf_range(-10, 6)).snapped(Vector2(2, 2)), Vector2(2, 2)), Color(1.0, 0.9, 0.5))
+		else:
+			draw_rect(Rect2(-12, -4, 24, 8), Color(0.55, 0.57, 0.66))
+			draw_rect(Rect2(-12, -4, 24, 2), Color(0.8, 0.82, 0.9))
+
+# ---------------------------------------------------------------- screen overlay (pixel art, 4 px grid)
+class Overlay extends Control:
+	var kind := ""
+	var t := 0.0
+	var left := 0.0
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _h(i: int, salt: int) -> float:
+		return fposmod(sin(float(i) * 12.9898 + float(salt) * 78.233) * 43758.5453, 1.0)
+
+	func _px(x: float, y: float, s: float, c: Color) -> void:
+		draw_rect(Rect2(Vector2(x, y).snapped(Vector2(4, 4)), Vector2(s, s)), c)
+
+	func _draw() -> void:
+		if kind == "":
+			return
+		var sz := size
+		match kind:
+			"Marsquake":
+				# dust and grit shaken from the ceiling
+				for i in 70:
+					var sp := 120.0 + _h(i, 1) * 200.0
+					var y := fmod(_h(i, 2) * sz.y + t * sp, sz.y + 40.0) - 20.0
+					var c := Color(0.62, 0.4, 0.24, 0.7) if i % 3 else Color(0.85, 0.62, 0.4, 0.8)
+					_px(_h(i, 3) * sz.x, y, 4.0 if i % 4 else 8.0, c)
+				# cracks creeping in from the corners
+				var k := clampf(t / 1.5, 0.0, 1.0)
+				for corner in 4:
+					var o := Vector2(0 if corner % 2 == 0 else sz.x, 0 if corner < 2 else sz.y)
+					var dir := Vector2(1 if corner % 2 == 0 else -1, 1 if corner < 2 else -1)
+					var p := o
+					for j in int(10 * k):
+						p += Vector2(dir.x * (8 + _h(j + corner * 20, 4) * 12), dir.y * (4 + _h(j + corner * 20, 5) * 12))
+						_px(p.x, p.y, 4.0, Color(0.05, 0.04, 0.03, 0.85))
+			"Power Surge":
+				# arcs crackling along the screen edges, faster as it builds
+				var flick := 0.5 + 0.5 * sin(t * 40.0)
+				for e in 4:
+					var n := 22
+					var prev := Vector2.ZERO
+					for i in n:
+						var u := float(i) / (n - 1)
+						var jit := (_h(i + int(t * 18.0) * 31, e) - 0.5) * 28.0
+						var p := Vector2(u * sz.x, 10 + jit) if e == 0 else (Vector2(u * sz.x, sz.y - 10 + jit) if e == 1 else (Vector2(10 + jit, u * sz.y) if e == 2 else Vector2(sz.x - 10 + jit, u * sz.y)))
+						if i > 0:
+							draw_line(prev, p, Color(0.55, 0.95, 1.0, 0.75 * flick), 3.0)
+							draw_line(prev, p, Color(1, 1, 1, 0.9 * flick), 1.0)
+						prev = p
+			"Frost Front":
+				# ice crystals growing in from the corners
+				var g := clampf(t / 6.0, 0.15, 1.0)
+				for i in 90:
+					var corner := i % 4
+					var d := _h(i, 7) * 260.0 * g
+					var a := _h(i, 8) * PI * 0.5
+					var o := Vector2(0 if corner % 2 == 0 else sz.x, 0 if corner < 2 else sz.y)
+					var dir := Vector2(cos(a) * (1 if corner % 2 == 0 else -1), sin(a) * (1 if corner < 2 else -1))
+					var p := o + dir * d
+					var c := Color(0.85, 0.95, 1.0, 0.55 * (1.0 - d / 300.0)) if i % 3 else Color(0.5, 0.75, 1.0, 0.5)
+					_px(p.x, p.y, 8.0 if d < 80.0 else 4.0, c)
+				for i in 30:
+					var y := fmod(_h(i, 9) * sz.y + t * 40.0, sz.y)
+					var x := _h(i, 10) * sz.x + sin(t + i) * 20.0
+					_px(x, y, 4.0, Color(1, 1, 1, 0.6))
+			"Perchlorate Haze":
+				for i in 26:
+					var x := fmod(_h(i, 11) * sz.x + t * (14.0 + _h(i, 12) * 22.0), sz.x + 200.0) - 100.0
+					var y := _h(i, 13) * sz.y + sin(t * 0.6 + i) * 18.0
+					var s := 48.0 + _h(i, 14) * 64.0
+					draw_rect(Rect2(Vector2(x, y).snapped(Vector2(8, 8)), Vector2(s, s * 0.6).snapped(Vector2(8, 8))), Color(0.85, 0.78, 0.2, 0.07))
+				for i in 40:
+					var x := fmod(_h(i, 15) * sz.x + t * 30.0, sz.x)
+					var y := fmod(_h(i, 16) * sz.y + sin(t + i) * 10.0, sz.y)
+					_px(x, y, 4.0, Color(0.95, 0.88, 0.3, 0.5))
+			"Hull Breach":
+				# red warning bars pulsing on the edges
+				var a := 0.18 + 0.12 * sin(t * 6.0)
+				for i in int(sz.x / 32.0) + 1:
+					var c := Color(1.0, 0.25, 0.15, a) if i % 2 == 0 else Color(0.05, 0.05, 0.06, a)
+					draw_rect(Rect2(i * 32.0, 0, 32, 12), c)
+					draw_rect(Rect2(i * 32.0, sz.y - 12, 32, 12), c)
+			"Ion Static":
+				for i in 24:
+					var seed_i := i + int(t * 10.0) * 24
+					var p := Vector2(_h(seed_i, 17) * sz.x, _h(seed_i, 18) * sz.y)
+					var q := p
+					for j in 4:
+						var nq := q + Vector2((_h(seed_i + j, 19) - 0.5) * 24.0, (_h(seed_i + j, 20) - 0.5) * 24.0)
+						draw_line(q.snapped(Vector2(4, 4)), nq.snapped(Vector2(4, 4)), Color(0.55, 0.75, 1.0, 0.6), 2.0)
+						q = nq
