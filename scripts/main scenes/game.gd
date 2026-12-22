@@ -561,7 +561,7 @@ func _ready() -> void:
 		add_child(plain)
 		Field.outside = plain
 		Field.spawn_garden(self, _outside_spawn())
-	Field.spawn_stations(self, Vector2(220.0, -100.0))   # back wall of the base: books, workbench, cauldron
+	Field.spawn_stations(self, Vector2(220.0, -100.0))   # back wall of the base: woodworking workshop + chemistry lab
 	var snap: RunSnapshot = SaveManager.pending_resume
 	SaveManager.pending_resume = null
 	SaveManager.attach_world(self)
@@ -681,6 +681,7 @@ func _spawn_benches() -> void:
 			var bench := JournalBench.new()
 			add_child(bench)
 			bench.global_position = tm.to_global(tm.map_to_local(c)) - Vector2(32.0, 32.0)
+			Field.spawn_catalogue(self, bench.global_position + Vector2(80.0, -8.0))   # item catalogue beside the journal
 			return
 
 func _setup_background_music() -> void:

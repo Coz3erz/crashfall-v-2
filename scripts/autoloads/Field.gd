@@ -500,8 +500,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_use(list[sel], p)
 	elif event.is_action_pressed("field_brew") and not event.is_echo():
 		var st := _station_near(p)
-		if st == null or st.kind == "books":
-			_say("NO STATION HERE", "Brew at the cauldron, craft at the workbench (back wall of the base).", "warn")
+		if st == null or st.kind == "catalogue":
+			_say("NO STATION HERE", "Brew in the chemistry lab, craft at the workshop (back wall of the base).", "warn")
 		else:
 			station_work(st)
 	elif event.is_action_pressed("field_drop") and not event.is_echo():
@@ -534,7 +534,12 @@ func _spend(id: String) -> void:
 		GameManager.equipped_loadout[id] = GameManager.get_item_count(id)
 	SaveManager.request_checkpoint("field")
 
+var last_msg := ""   ## last thing said (the bench menu shows it inline)
+
 func _say(t: String, b: String, kind := "info") -> void:
+	last_msg = t if b == "" else "%s - %s" % [t, b]
+	if is_instance_valid(_menu):
+		return   # the bench menu shows it itself: no popup spam
 	Notify.push(t, b, kind)
 
 func _use(e: Dictionary, p: Node2D) -> void:
@@ -821,16 +826,10 @@ func _station_near(p: Node2D) -> Station:
 func _same(a: Dictionary, b: Dictionary) -> bool:
 	return a["kind"] == b["kind"] and str(a.get("id", "")) == str(b.get("id", "")) and JSON.stringify(a.get("data")) == JSON.stringify(b.get("data"))
 
-func station_add(st: Station, _p: Node2D) -> void:
-	var list := entries()
-	if sel >= list.size():
-		if not st.slots.is_empty():
-			st.slots.clear()
-			_say("TOOK IT ALL BACK", "", "info")
-		return
-	var e: Dictionary = list[sel]
+## Put one of a belt entry on a bench (StationMenu).
+func station_put(st: Station, e: Dictionary) -> void:
 	if st.slots.size() >= st.cap():
-		_say("STATION FULL", "Press %s to work it, or select an empty slot + E to clear." % InputSupport.label("field_brew"), "warn")
+		_say("TABLE FULL", "Take something back or work the bench.", "warn")
 		return
 	var used := 0
 	for s in st.slots:
@@ -839,8 +838,8 @@ func station_add(st: Station, _p: Node2D) -> void:
 	if used >= int(e["count"]):
 		_say("NONE LEFT", "All your %s are already on it." % str(e["name"]), "warn")
 		return
-	if st.kind == "brewery" and not (e["kind"] == "pods" or e["kind"] == "brews" or (e["kind"] == "item" and BREW_ADD.has(e["id"]))):
-		_say("WON'T DISSOLVE", "The cauldron takes pods, brews, Water, Ice, Meteor Shards and Regolith.", "warn")
+	if st.kind == "lab" and not (e["kind"] == "pods" or e["kind"] == "brews" or (e["kind"] == "item" and BREW_ADD.has(e["id"]))):
+		_say("WON'T DISSOLVE", "The lab takes pods, brews and additives (see the lab notes).", "warn")
 		return
 	st.slots.append(e.duplicate(true))
 	st.bump = 1.0
@@ -890,7 +889,7 @@ func station_work(st: Station) -> void:
 		st.slots.clear()
 		_say("SOMETHING'S MISSING", "You used an item that was on the station.", "warn")
 		return
-	if st.kind == "workbench":
+	if st.kind == "workshop":
 		var pv := craft_preview(st.slots)
 		if pv.is_empty():
 			_say("NO RECIPE", "Those two don't go together. Check the Crafting Manual.", "warn")
@@ -1422,29 +1421,29 @@ func _draw_hud() -> void:
 # ================================================================ stations (back of the base)
 ## Workbench (craft 2 -> 1), Cauldron (brew 2-4), Bookshelf (Crafting Manual / Garden Log / Item Catalogue).
 class Station extends Node2D:
-	var kind := "workbench"
+	## workshop (woodworking, 2 slots), lab (chemistry, 4 slots), catalogue (lectern: item catalogue).
+	var kind := "workshop"
 	var slots: Array = []
 	var bump := 0.0
 	var _t := 0.0
 	var _near := false
-	var _book := 0
-	var size := Vector2(128, 88)
+	var size := Vector2(192, 96)
 
 	func cap() -> int:
-		return 2 if kind == "workbench" else 4
+		return 2 if kind == "workshop" else 4
 
 	func _ready() -> void:
 		add_to_group("field_station")
 		z_index = 1
 		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		if kind == "brewery":
-			size = Vector2(104, 88)
+		if kind == "catalogue":
+			size = Vector2(48, 72)
 		var body := StaticBody2D.new()
 		var sh := CollisionShape2D.new()
 		var rs := RectangleShape2D.new()
 		rs.size = Vector2(size.x - 8, 40)
 		sh.shape = rs
-		sh.position = Vector2(size.x * 0.5, 40)
+		sh.position = Vector2(size.x * 0.5, size.y - 40)
 		body.add_child(sh)
 		add_child(body)
 
@@ -1454,8 +1453,6 @@ class Station extends Node2D:
 		var p := get_tree().get_first_node_in_group("player") as Node2D
 		var foot := global_position + Vector2(size.x * 0.5, size.y + 24.0)
 		_near = p != null and not p.is_outside and not p.is_build_mode and absf(p.global_position.x - foot.x) <= size.x * 0.5 + 20.0 and absf(p.global_position.y - foot.y) <= 60.0
-		if _near and kind == "books":
-			_book = clampi(int((p.global_position.x - global_position.x) / (size.x / 3.0)), 0, 2)
 		queue_redraw()
 
 	func _unhandled_input(event: InputEvent) -> void:
@@ -1465,109 +1462,186 @@ class Station extends Node2D:
 		if p == null or ("current_wire" in p and p.current_wire != null):
 			return
 		get_viewport().set_input_as_handled()
-		if kind == "books":
-			Field.open_book(_book)
+		if kind == "catalogue":
+			Field.open_book(2)
 		else:
-			Field.station_add(self, p)
+			Field.open_menu(self)
 
 	func _px(x: float, y: float, w: float, h: float, c: Color) -> void:
 		draw_rect(Rect2(x * 4.0, y * 4.0, w * 4.0, h * 4.0), c)
 
 	func _draw() -> void:
 		var o := Color(0.047, 0.055, 0.094)
-		var st := Color(0.27, 0.29, 0.38)
-		var hi := Color(0.45, 0.48, 0.6)
-		var lo := Color(0.16, 0.17, 0.24)
 		var W := size.x / 4.0
 		draw_rect(Rect2(Vector2(4, size.y - 6), Vector2(size.x, 8)), Color(0, 0, 0, 0.3))   # contact shadow
 		match kind:
-			"workbench":
-				_px(0, 8, W, 3, o)
-				_px(1, 9, W - 2, 2, Color(0.55, 0.36, 0.22))
-				_px(1, 9, W - 2, 1, Color(0.7, 0.48, 0.3))
-				_px(2, 11, 2, 10, o)
-				_px(W - 4, 11, 2, 10, o)
-				_px(2.5, 11, 1, 10, lo)
-				_px(W - 3.5, 11, 1, 10, lo)
-				_px(3, 16, W - 6, 1, o)
-				# vice + tools on the pegboard
-				_px(3, 0, W - 6, 8, o)
-				_px(4, 1, W - 8, 6, lo)
-				for i in 4:
-					_px(6 + i * 5, 2, 1, 4, hi)
-					_px(5 + i * 5, 2, 3, 1, hi)
-			"brewery":
-				_px(4, 3, W - 8, 2, o)
-				_px(3, 5, W - 6, 13, o)
-				_px(4, 5, W - 8, 12, st)
-				_px(4, 5, W - 8, 1, hi)
-				_px(5, 6, W - 10, 3, Color(0.1, 0.1, 0.14))
+			"workshop":
+				var wood := Color(0.6, 0.38, 0.22)
+				var wood_hi := Color(0.76, 0.52, 0.32)
+				var wood_lo := Color(0.4, 0.24, 0.14)
+				# pegboard with tools
+				_px(4, 0, W - 8, 9, o)
+				_px(5, 1, W - 10, 7, Color(0.5, 0.34, 0.22))
+				for i in int((W - 10) / 3.0):
+					for j in 2:
+						_px(6 + i * 3, 2 + j * 3, 1, 1, Color(0.32, 0.2, 0.12))
+				_px(8, 2, 1, 5, Color(0.6, 0.62, 0.7))    # saw blade
+				_px(7, 2, 3, 1, wood_lo)
+				_px(9, 3, 4, 3, Color(0.7, 0.72, 0.8))
+				_px(17, 2, 1, 5, wood_lo)                  # hammer
+				_px(16, 2, 3, 1, Color(0.45, 0.48, 0.6))
+				_px(24, 2, 1, 4, Color(0.95, 0.75, 0.2))   # chisel
+				_px(24, 6, 1, 1, Color(0.7, 0.72, 0.8))
+				_px(30, 3, 6, 1, Color(0.85, 0.3, 0.25))   # clamp
+				_px(30, 3, 1, 4, Color(0.85, 0.3, 0.25))
+				# thick plank top
+				_px(0, 10, W, 4, o)
+				_px(1, 10, W - 2, 3, wood)
+				_px(1, 10, W - 2, 1, wood_hi)
+				for i in 5:
+					_px(3 + i * 9, 11, 5, 1, wood_lo)      # grain
+				# vise on the right
+				_px(W - 9, 7, 6, 3, o)
+				_px(W - 8, 7, 4, 2, Color(0.45, 0.48, 0.6))
+				_px(W - 10, 8, 2, 1, Color(0.7, 0.72, 0.8))
+				# legs + stretcher + plank pile underneath
+				for lx in [2, W - 5]:
+					_px(lx, 14, 3, 10, o)
+					_px(lx + 0.5, 14, 2, 10, wood_lo)
+				_px(4, 20, W - 8, 1, o)
+				_px(8, 17, 16, 3, o)
+				_px(9, 17, 14, 1, wood_hi)
+				_px(9, 18, 14, 1, wood)
+				# sawdust
+				for i in 6:
+					_px(6 + i * 6, 23, 1, 1, Color(0.85, 0.7, 0.45, 0.7))
+			"lab":
+				var steel := Color(0.4, 0.43, 0.52)
+				var steel_hi := Color(0.6, 0.63, 0.72)
+				var steel_lo := Color(0.22, 0.24, 0.31)
 				var liquid := Color(0.45, 1.0, 0.55)
 				if not slots.is_empty():
 					var gs: Array = slots[0].get("genes", [])
 					if not gs.is_empty():
 						liquid = Field.COL.get(gs[0], liquid)
 				var pulse := 0.75 + 0.25 * sin(_t * 3.0)
-				_px(5, 6, W - 10, 2, Color(liquid.r * 1.6 * pulse, liquid.g * 1.6 * pulse, liquid.b * 1.6 * pulse))
-				for i in 3:   # bubbles
-					var by := 5.0 - fmod(_t * 3.0 + i * 1.3, 4.0)
-					_px(7 + i * 5, by, 1, 1, Color(liquid, 0.8))
-				draw_circle(Vector2(size.x * 0.5, 28), 26.0, Color(liquid.r, liquid.g, liquid.b, 0.10 * pulse))
-				_px(5, 18, 2, 3, o)
-				_px(W - 7, 18, 2, 3, o)
-				_px(8, 18, W - 16, 2, Color(1.0, 0.5, 0.2, 0.6 + 0.4 * sin(_t * 9.0)))   # burner
-			"books":
-				_px(0, 0, W, 21, o)
-				_px(1, 1, W - 2, 19, Color(0.42, 0.27, 0.17))
-				_px(1, 10, W - 2, 1, o)
-				var cols := [Color(0.85, 0.35, 0.3), Color(0.4, 0.75, 0.4), Color(0.35, 0.55, 0.9)]
-				for b in 3:
-					var bx := 2.0 + b * (W - 4) / 3.0
-					var lift := -1.0 if (_near and _book == b) else 0.0
-					_px(bx + 1, 2 + lift, (W - 4) / 3.0 - 2, 8, o)
-					_px(bx + 2, 3 + lift, (W - 4) / 3.0 - 4, 7, cols[b])
-					_px(bx + 2, 5 + lift, (W - 4) / 3.0 - 4, 1, Color(1.0, 0.86, 0.4))
-				for j in 6:   # spare journals on the lower shelf
-					_px(3 + j * 4.5, 12 + (j % 2), 3, 8 - (j % 2), [Color(0.6, 0.55, 0.45), Color(0.3, 0.35, 0.45), Color(0.5, 0.3, 0.3)][j % 3])
-		# items sitting on the station
-		for i in slots.size():
-			var e: Dictionary = slots[i]
-			var gs: Array = e.get("genes", [])
-			var c1: Color = Field.COL.get(gs[0], Color.WHITE) if gs.size() > 0 else Color.WHITE
-			var c2: Color = Field.COL.get(gs[1], c1) if gs.size() > 1 else c1
-			var ix := 10.0 + i * 26.0 if kind == "workbench" else 14.0 + i * 20.0
-			var iy := 14.0 - bump * 6.0 if kind == "workbench" else -10.0 - bump * 6.0
-			Field.draw_icon(self, Field.icon_key(e), Rect2(ix, iy, 24, 24), c1, c2, 0.6 if e["kind"] == "brews" else 0.0)
+				# fume hood back panel
+				_px(3, 0, W - 6, 10, o)
+				_px(4, 1, W - 8, 8, Color(0.16, 0.2, 0.26))
+				_px(4, 1, W - 8, 1, steel_hi)
+				# shelf of bottles
+				_px(5, 4, W - 10, 1, steel)
+				var bc := [Color(0.85, 0.35, 0.3), Color(0.45, 0.9, 1.0), Color(1.0, 0.86, 0.3), Color(0.7, 0.5, 1.0), Color(0.45, 1.0, 0.55)]
+				for i in 8:
+					var bx := 6.0 + i * 4.5
+					_px(bx, 2, 2, 2, o)
+					_px(bx + 0.5, 2.5, 1, 1.5, bc[i % 5])
+				# counter top
+				_px(0, 10, W, 4, o)
+				_px(1, 10, W - 2, 3, steel)
+				_px(1, 10, W - 2, 1, steel_hi)
+				# big round flask over a burner (centre)
+				var fx := W * 0.5 - 3.0
+				_px(fx + 2, 2, 2, 3, o)
+				_px(fx, 5, 6, 5, o)
+				_px(fx + 1, 6, 4, 3, Color(liquid.r * pulse * 1.4, liquid.g * pulse * 1.4, liquid.b * pulse * 1.4))
+				_px(fx + 1, 6, 1, 1, Color(1, 1, 1, 0.7))
+				draw_circle(Vector2((fx + 3) * 4.0, 30), 30.0, Color(liquid.r, liquid.g, liquid.b, 0.10 * pulse))
+				for i in 3:
+					var by := 4.5 - fmod(_t * 2.5 + i * 1.1, 4.0)
+					_px(fx + 2 + (i % 2), by, 1, 1, Color(liquid, 0.8))
+				_px(fx + 1, 9.5, 4, 0.5, Color(1.0, 0.5, 0.2, 0.6 + 0.4 * sin(_t * 9.0)))
+				# test tube rack (left) + beaker (right) + coil
+				_px(5, 7, 10, 3, o)
+				for i in 4:
+					_px(6 + i * 2.2, 5, 1, 4, o)
+					_px(6.2 + i * 2.2, 7, 0.6, 2, bc[(i + 1) % 5])
+				_px(W - 14, 6, 5, 4, o)
+				_px(W - 13, 7, 3, 2.5, Color(0.45, 0.9, 1.0, 0.8))
+				_px(W - 7, 6, 3, 4, o)
+				for i in 3:
+					_px(W - 6.5, 6.5 + i, 2, 0.5, Color(0.95, 0.6, 0.25))
+				# cabinet base with drawers
+				_px(2, 14, W - 4, 10, o)
+				_px(3, 14, W - 6, 9, steel_lo)
+				for i in 3:
+					var dx := 4.0 + i * (W - 8) / 3.0
+					_px(dx, 15, (W - 8) / 3.0 - 1, 7, steel)
+					_px(dx + (W - 8) / 6.0 - 1.5, 18, 3, 1, steel_hi)
+			"catalogue":
+				# lectern with an open catalogue
+				_px(4, 6, 4, 12, o)
+				_px(5, 6, 2, 12, Color(0.4, 0.24, 0.14))
+				_px(1, 16, 10, 2, o)
+				_px(0, 3, 12, 4, o)
+				_px(1, 3, 10, 3, Color(0.55, 0.34, 0.2))
+				var lift := -0.5 if _near else 0.0
+				_px(1, 0 + lift, 10, 4, o)
+				_px(1.5, 0.5 + lift, 4.25, 3, Color(0.95, 0.92, 0.82))
+				_px(6.25, 0.5 + lift, 4.25, 3, Color(0.92, 0.88, 0.76))
+				for j in 3:
+					_px(2, 1 + j + lift, 3, 0.25, Color(0.4, 0.4, 0.5))
+					_px(7, 1 + j + lift, 3, 0.25, Color(0.4, 0.4, 0.5))
+		# items sitting on the table
+		if kind != "catalogue":
+			for i in slots.size():
+				var e: Dictionary = slots[i]
+				var gs: Array = e.get("genes", [])
+				var c1: Color = Field.COL.get(gs[0], Color.WHITE) if gs.size() > 0 else Color.WHITE
+				var c2: Color = Field.COL.get(gs[1], c1) if gs.size() > 1 else c1
+				Field.draw_icon(self, Field.icon_key(e), Rect2(20.0 + i * 28.0, 20.0 - bump * 6.0, 24, 24), c1, c2, 0.6 if e["kind"] == "brews" else 0.0)
 		if _near:
 			var txt := ""
 			match kind:
-				"books":
-					txt = "%s READ %s" % [InputSupport.label("interact"), ["CRAFTING MANUAL", "GARDEN LOG", "ITEM CATALOGUE"][_book]]
-				"workbench":
-					var pv: Array = Field.craft_preview(slots)
-					txt = "%s ADD  %s CRAFT" % [InputSupport.label("interact"), InputSupport.label("field_brew")]
-					if not pv.is_empty():
-						txt = "-> %s (%d KG)  %s CRAFT" % [str(pv[2]).to_upper(), int(pv[1]), InputSupport.label("field_brew")]
-				"brewery":
-					txt = "%s ADD (%d/4)  %s BREW" % [InputSupport.label("interact"), slots.size(), InputSupport.label("field_brew")]
+				"catalogue": txt = "%s READ ITEM CATALOGUE" % InputSupport.label("interact")
+				"workshop": txt = "%s OPEN WORKSHOP" % InputSupport.label("interact")
+				"lab": txt = "%s OPEN CHEMISTRY LAB" % InputSupport.label("interact")
 			PixelKit.plate(self, Vector2(size.x * 0.5, -30.0), txt, Color(0.55, 1.0, 0.7), 12)
 
+## The two big tables along the back wall of the base (the bookshelf is gone).
 func spawn_stations(world: Node, at: Vector2) -> void:
-	var specs := [["books", 0.0], ["workbench", 152.0], ["brewery", 306.0]]
-	for s in specs:
+	for s in [["workshop", 0.0], ["lab", 216.0]]:
 		var st := Station.new()
 		st.kind = s[0]
 		world.add_child(st)
 		st.global_position = at + Vector2(s[1], 0.0)
 
+## The item catalogue lectern stands next to the journal bench.
+func spawn_catalogue(world: Node, at: Vector2) -> void:
+	var st := Station.new()
+	st.kind = "catalogue"
+	world.add_child(st)
+	st.global_position = at
+
+var _menu: Control = null
+
+func open_menu(st: Station) -> void:
+	if is_instance_valid(_menu):
+		return
+	var layer := CanvasLayer.new()
+	layer.layer = 150
+	layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	get_tree().current_scene.add_child(layer)
+	var m := StationMenu.new()
+	m.st = st
+	layer.add_child(m)
+	_menu = m
+	get_tree().paused = true
+	m.closed.connect(func() -> void:
+		_menu = null
+		if is_instance_valid(layer):
+			layer.queue_free()
+		if not PauseMenu.opened:
+			get_tree().paused = false)
+
 # ================================================================ books (reuse the journal's page-turning book)
-func open_book(which: int) -> void:
+func open_book(which: int, pause := true) -> void:
 	var layer := CanvasLayer.new()
 	layer.layer = 155
 	layer.process_mode = Node.PROCESS_MODE_ALWAYS
 	get_tree().current_scene.add_child(layer)
 	var book := Encyclopedia.new()
-	book.custom_title = ["CRAFTING MANUAL", "GARDEN LOG", "ITEM CATALOGUE"][which]
+	book.custom_title = ["WORKSHOP MANUAL", "GARDEN LOG", "ITEM CATALOGUE", "LAB MANUAL"][which]
 	book.custom_pages = book_pages(which)
 	layer.add_child(book)
 	GameAudio.sfx("ui_select", -10.0)
@@ -1575,7 +1649,7 @@ func open_book(which: int) -> void:
 	book.closed.connect(func() -> void:
 		if is_instance_valid(layer):
 			layer.queue_free()
-		if not PauseMenu.opened:
+		if not PauseMenu.opened and not is_instance_valid(_menu):
 			get_tree().paused = false)
 
 func _page(title: String, text: String, diagram: Array = []) -> Dictionary:
@@ -1608,6 +1682,15 @@ func book_pages(which: int) -> Array:
 			out.append(_page("Genes", g + "\nThe leaf colour shows the first two genes. Raw pods give good genes at half strength and bad genes at full. Brew them instead."))
 			var s := known("strain")
 			out.append(_page("Strains Grown", ("\n".join(s) if not s.is_empty() else "Nothing harvested yet.") + "\n\n%d strains so far." % s.size()))
+		3:
+			var t := "Two to four ingredients, at least one pod or brew.\n\nEach gene's count decides its strength: once x1, twice x1.5, three times x2, four times x2.5. WARM eats CHILL, SWIFT eats DROWSY, MEND eats BITTER.\n\nPutting a brew back in counts double for its strong genes."
+			out.append(_page("The Chemistry Lab", t))
+			var a := ""
+			for k in BREW_ADD:
+				a += "%s: %s\n" % [k, BREW_ADD[k]]
+			out.append(_page("Additives", a + "\nBrine, Sulfur, Salt and Lichen come from the plain outside. The farther out, the richer."))
+			var b := known("brew")
+			out.append(_page("Brews Made", ("\n".join(b) if not b.is_empty() else "Nothing brewed yet.")))
 		2:
 			out.append(_page("The Kit", "Only %d slots on the belt. Items of the same kind stack. 1-6 or the scroll wheel picks a slot, {field_use} uses it, {field_drop} twice throws one away.\n\nAnything left in the kit at the end of the day stays with me tomorrow. Leftover rover cargo too." % KIT_SLOTS))
 			for it in ShopCatalog.items():
