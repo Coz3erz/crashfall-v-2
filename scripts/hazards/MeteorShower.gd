@@ -104,7 +104,7 @@ func _process(delta: float) -> void:
 					sf.fade_out(0.8)
 		if on_fire:
 			burning += 1
-			if player != null and not player.is_outside and player.global_position.distance_to(s.pos) <= FIRE_RADIUS:
+			if player != null and player.global_position.distance_to(s.pos) <= FIRE_RADIUS:
 				Hazards.ignite()
 			if GameSettings.particles_enabled() and randf() < delta * 10.0:
 				var fp: Vector2 = s.pos + Vector2(randf_range(-30, 30), randf_range(-14, 10))
@@ -158,8 +158,9 @@ func _impact(pos: Vector2, player: Node2D) -> void:
 				continue
 			_broken += 1
 			BaseManager.break_module_with_fx(m, true)
-	if player != null and not player.is_outside and player.global_position.distance_to(pos) <= RADIUS:
+	if player != null and player.global_position.distance_to(pos) <= RADIUS:
 		Hazards.hit_player()
+	Field.on_meteor_impact(pos)
 	var near := 1.0
 	if player != null:
 		near = clampf(1.0 - player.global_position.distance_to(pos) / 900.0, 0.25, 1.0)
@@ -211,7 +212,8 @@ func _target(player: Node2D) -> Vector2:
 		if ok:
 			break
 		best = _pick(player)
-	best = _snap_inside(best)
+	if not _out_pick:
+		best = _snap_inside(best)
 	_recent.append(best)
 	if _recent.size() > 6:
 		_recent.pop_front()
@@ -230,7 +232,21 @@ func _snap_inside(p: Vector2) -> Vector2:
 			best = f
 	return p if bd < 40.0 * 40.0 else best
 
+var _out_pick := false
+
 func _pick(player: Node2D) -> Vector2:
+	_out_pick = false
+	if player != null and player.is_outside:
+		# out on the surface the sky isn't safe either: rocks hunt you and the garden
+		var roll := remaining % 3
+		if roll == 1:
+			_out_pick = true
+			var pv: Vector2 = player.velocity if "velocity" in player else Vector2.ZERO
+			return player.global_position + pv * 0.4 + Vector2(randf_range(-40, 40), randf_range(-40, 40))
+		var plots := get_tree().get_nodes_in_group("garden_plot")
+		if roll == 2 and not plots.is_empty() and randf() < 0.5:
+			_out_pick = true
+			return (plots.pick_random() as Node2D).call("center") + Vector2(randf_range(-20, 20), randf_range(-14, 14))
 	if player != null and not player.is_outside and remaining % 3 == 1:
 		var v: Vector2 = player.velocity if "velocity" in player else Vector2.ZERO
 		return player.global_position + v * 0.4 + Vector2(randf_range(-20, 20), randf_range(-20, 20))

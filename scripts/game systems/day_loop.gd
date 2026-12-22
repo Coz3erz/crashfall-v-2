@@ -517,45 +517,119 @@ func _death_shake(v: float, cam: Camera2D) -> void:
 
 ## Visor cracks: jagged lines radiating from an impact point, plus a few rings. Pure _draw, no assets.
 class GlassCracks extends Control:
-	var lines: Array = []   # [PackedVector2Array, width]
-	var k := 0.0            # 0..1 reveal
+	## Visor shatter: a crushed impact pit, jagged spokes (dark core + bright edge),
+	## ring fractures between the spokes, and loose shards that drop out of the frame.
+	var spokes: Array = []   # [PackedVector2Array, width]
+	var rings: Array = []    # [PackedVector2Array]
+	var shards: Array = []   # {poly, vel, rot, spin, delay}
+	var pit: PackedVector2Array
+	var c := Vector2.ZERO
+	var k := 0.0             # 0..1 reveal
+	var fall := 0.0
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _jag(r: RandomNumberGenerator, a: Vector2, b: Vector2, n: int) -> PackedVector2Array:
+		var out := PackedVector2Array([a])
+		var nrm := (b - a).orthogonal().normalized()
+		for i in range(1, n):
+			var t := float(i) / n
+			out.append(a.lerp(b, t) + nrm * r.randf_range(-1.0, 1.0) * (b - a).length() * 0.05)
+		out.append(b)
+		return out
 	func build(sz: Vector2) -> void:
 		var r := RandomNumberGenerator.new()
 		r.randomize()
-		var c := Vector2(sz.x * r.randf_range(0.35, 0.65), sz.y * r.randf_range(0.3, 0.6))
-		var n := 16
-		var ends: Array = []
+		c = Vector2(sz.x * r.randf_range(0.38, 0.62), sz.y * r.randf_range(0.35, 0.58))
+		# impact pit: a small crushed star polygon
+		pit = PackedVector2Array()
+		for i in 14:
+			var rad := r.randf_range(10.0, 22.0) if i % 2 == 0 else r.randf_range(4.0, 9.0)
+			pit.append(c + Vector2.from_angle(TAU * i / 14.0) * rad)
+		var n := r.randi_range(11, 15)
+		var angs: Array = []
+		var reach := sz.length()
 		for i in n:
-			var ang := TAU * float(i) / n + r.randf_range(-0.18, 0.18)
+			var ang := TAU * float(i) / n + r.randf_range(-0.2, 0.2)
+			angs.append(ang)
 			var pts := PackedVector2Array([c])
 			var p := c
-			var steps := r.randi_range(5, 9)
-			for j in steps:
-				ang += r.randf_range(-0.35, 0.35)
-				p += Vector2.from_angle(ang) * r.randf_range(50, 130)
+			var run := 0.0
+			var dir := ang
+			while run < reach * r.randf_range(0.45, 0.8):
+				dir = ang + r.randf_range(-0.12, 0.12)
+				var step := r.randf_range(28.0, 70.0)
+				p += Vector2.from_angle(dir) * step
+				run += step
 				pts.append(p)
-				if r.randf() < 0.3:   # side branch
-					var q := p + Vector2.from_angle(ang + r.randf_range(-1.2, 1.2)) * r.randf_range(30, 90)
-					lines.append([PackedVector2Array([p, q]), 1.0])
-			lines.append([pts, 2.0 if i % 3 == 0 else 1.0])
-			ends.append(pts)
-		for ring: float in [26.0, 70.0, 140.0]:   # concentric fracture rings joining spokes
+				if r.randf() < 0.18:
+					var q := p + Vector2.from_angle(dir + r.randf_range(-0.9, 0.9)) * r.randf_range(25.0, 70.0)
+					spokes.append([_jag(r, p, q, 3), 1.0])
+			spokes.append([pts, 3.0 if i % 3 == 0 else 2.0])
+		for ring: float in [38.0, 90.0, 170.0, 280.0]:
 			for i in n:
-				var a0: PackedVector2Array = ends[i]
-				var a1: PackedVector2Array = ends[(i + 1) % n]
-				var p0 := c + (a0[1] - c).normalized() * ring * r.randf_range(0.8, 1.2)
-				var p1 := c + (a1[1] - c).normalized() * ring * r.randf_range(0.8, 1.2)
-				if r.randf() < 0.8:
-					lines.append([PackedVector2Array([p0, p1]), 1.0])
+				if r.randf() > 0.75:
+					continue
+				var a0: float = angs[i]
+				var a1: float = angs[(i + 1) % n] + (TAU if i == n - 1 else 0.0)
+				var p0 := c + Vector2.from_angle(a0) * ring * r.randf_range(0.85, 1.15)
+				var p1 := c + Vector2.from_angle(a1) * ring * r.randf_range(0.85, 1.15)
+				rings.append(_jag(r, p0, p1, 3))
+				# the wedge between the first rings can come loose
+				if ring <= 90.0 and r.randf() < 0.45:
+					var inner := ring * 0.55
+					var poly := PackedVector2Array([
+						c + Vector2.from_angle(a0) * inner, p0, p1, c + Vector2.from_angle(a1) * inner])
+					shards.append({"poly": poly, "vel": Vector2(r.randf_range(-40, 40), r.randf_range(-60, 0)),
+						"rot": 0.0, "spin": r.randf_range(-2.0, 2.0), "delay": r.randf_range(0.25, 1.1), "off": Vector2.ZERO})
+	func _process(delta: float) -> void:
+		if k < 1.0 or shards.is_empty():
+			return
+		fall += delta
+		for sh in shards:
+			if fall < sh["delay"]:
+				continue
+			sh["vel"] += Vector2(0, 900.0) * delta
+			sh["off"] += sh["vel"] * delta
+			sh["rot"] += sh["spin"] * delta
+		queue_redraw()
+	func _part(pts: PackedVector2Array) -> PackedVector2Array:
+		var m := maxi(2, int(ceil(pts.size() * k)))
+		return pts.slice(0, mini(m, pts.size()))
 	func _draw() -> void:
-		for l in lines:
-			var pts: PackedVector2Array = l[0]
-			var m := maxi(2, int(ceil(pts.size() * k)))
-			var sub := pts.slice(0, mini(m, pts.size()))
-			draw_polyline(sub, Color(0.85, 0.9, 1.0, 0.55), l[1] + 1.0)
-			draw_polyline(sub, Color(1, 1, 1, 0.9), l[1])
+		var dark := Color(0.05, 0.07, 0.1, 0.95)
+		var edge := Color(0.88, 0.94, 1.0, 0.95)
+		var glow := Color(0.6, 0.75, 1.0, 0.25)
+		for l in spokes:
+			var sub := _part(l[0])
+			draw_polyline(sub, glow, l[1] + 4.0)
+			draw_polyline(sub, dark, l[1] + 1.0)
+			draw_polyline(_shift(sub, Vector2(-1, -1)), edge, maxf(1.0, l[1] - 1.0))
+		if k > 0.5:
+			var rk := clampf((k - 0.5) * 2.0, 0.0, 1.0)
+			for rp in rings:
+				draw_polyline(rp, Color(dark, dark.a * rk), 2.0)
+				draw_polyline(_shift(rp, Vector2(-1, -1)), Color(edge, 0.8 * rk), 1.0)
+		for sh in shards:
+			if fall < sh["delay"]:
+				continue
+			var poly: PackedVector2Array = sh["poly"]
+			var mid := (poly[0] + poly[2]) * 0.5
+			var xf := Transform2D(sh["rot"], mid + sh["off"]) * Transform2D(0.0, -mid)
+			var moved := xf * poly
+			draw_colored_polygon(poly, Color(0, 0, 0, 1))   # the hole it leaves behind
+			draw_colored_polygon(moved, Color(0.55, 0.68, 0.85, 0.35))
+			var outline := moved.duplicate()
+			outline.append(moved[0])
+			draw_polyline(outline, edge, 1.0)
+		draw_colored_polygon(pit, Color(0.92, 0.96, 1.0, 0.9 * k))
+		var pr := pit.duplicate()
+		pr.append(pit[0])
+		draw_polyline(pr, dark, 2.0)
+	func _shift(pts: PackedVector2Array, o: Vector2) -> PackedVector2Array:
+		var out := PackedVector2Array()
+		for p in pts:
+			out.append(p + o)
+		return out
 
 func _death_sequence(reason: String) -> void:
 	cutscene = true

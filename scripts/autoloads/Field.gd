@@ -934,6 +934,31 @@ func _on_hazard(hname: String) -> void:
 		if mut > 0:
 			_say("THE FLARE MUTATED %d CROP(S)" % mut, "Seeds harvested today mutate far more often.", "info")
 
+## A meteor landed: crops nearby get set back (unless under a Crop Cover), and the crater may leave a shard.
+func on_meteor_impact(pos: Vector2) -> void:
+	var p := _player()
+	var outside: bool = p != null and "is_outside" in p and p.is_outside
+	for g in get_tree().get_nodes_in_group("garden_plot"):
+		if g.center().distance_to(pos) > 90.0:
+			continue
+		var pl: Dictionary = plots[g.index]
+		if pl["genes"].is_empty():
+			continue
+		if int(pl.get("cover", 0)) > 0:
+			pl["cover"] = int(pl["cover"]) - 1
+			_say("THE COVER TOOK THE HIT", "%s is safe. The cover is dented." % plant_name(pl["genes"]), "info")
+			continue
+		pl["stage"] = maxi(0, int(pl["stage"]) - 1)
+		pl["grow"] = 0.0
+		_say("A METEOR HIT THE GARDEN", "%s got knocked back a stage." % plant_name(pl["genes"]), "warn")
+	if outside and randf() < 0.45:
+		var world := get_tree().current_scene
+		if world != null:
+			var pk := Pickup.new()
+			pk.id = "Meteor Shard"
+			world.add_child(pk)
+			pk.global_position = pos + Vector2(randf_range(-24, 24), randf_range(-10, 10))
+
 func spawn_garden(world: Node, origin: Vector2) -> void:
 	for i in PLOTS:
 		var g := GardenPlot.new()

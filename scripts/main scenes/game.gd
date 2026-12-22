@@ -4,6 +4,12 @@ extends Node2D
 
 @export_group("Music & Audio")
 @export var background_music: AudioStream
+## In-game ambience: these alternate, one after the other (overrides background_music when set).
+@export var ambient_tracks: Array[AudioStream] = [
+	preload("res://sounds/music/cozy-music-complete-lite/ogg/late-night-study-calm.ogg"),
+	preload("res://sounds/music/cozy-music-complete-lite/ogg/tea-house-calm.ogg"),
+]
+var _ambient_i: int = 0
 @export var music_volume_db: float = -8.0
 @export var wind_sfx: AudioStream
 @export var wind_volume_db: float = -6.0
@@ -677,6 +683,18 @@ func _setup_background_music() -> void:
 	if AudioServer.get_bus_index("Music") != -1:
 		music_player.bus = &"Music"
 
+	if not ambient_tracks.is_empty():
+		_ambient_i = randi() % ambient_tracks.size()
+		music_player.stream = _no_loop(ambient_tracks[_ambient_i])
+		music_player.finished.connect(func():
+			if is_instance_valid(music_player):
+				_ambient_i = (_ambient_i + 1) % ambient_tracks.size()
+				music_player.stream = _no_loop(ambient_tracks[_ambient_i])
+				music_player.play()
+		)
+		add_child(music_player)
+		music_player.play()
+		return
 	if background_music != null:
 		var st := background_music.duplicate()
 		if "loop" in st:
@@ -696,6 +714,12 @@ func _setup_background_music() -> void:
 	)
 	add_child(music_player)
 	music_player.play()
+
+func _no_loop(s: AudioStream) -> AudioStream:
+	var st: AudioStream = s.duplicate()
+	if "loop" in st:
+		st.loop = false
+	return st
 
 func _generate_space_music_loop_wav() -> AudioStreamWAV:
 	var mix_rate: int = 22050
