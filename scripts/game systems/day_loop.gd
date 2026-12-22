@@ -493,7 +493,7 @@ func _on_failed(reason: String) -> void:
 	ended = true
 	running = false
 	# Equipped gear the player still owns; checkpointed before anything resets.
-	var loadout := GameManager.owned_loadout()
+	var loadout := {}   # retry = same morning; the last rover order is pre-ticked in the shop instead
 	Journal.trigger("death")
 	Journal.stat("deaths")
 	SaveManager.save_day_start(loadout)   # retry checkpoint first, so quitting mid-sequence is safe

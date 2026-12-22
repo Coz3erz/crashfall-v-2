@@ -76,28 +76,22 @@ func _roll_forecast() -> void:
 		if not forecast.has(k):
 			forecast.append(k)
 
-## Core items always; the rest rotate. Endless: fewer slots and rarer rares the deeper you go.
-func roll_offer() -> void:
-	offer.clear()
-	var r := _rng(rerolls)
-	var pool: Array[ShopItem] = []
-	for it in ShopCatalog.items():
-		if not it.in_shop:
-			continue
-		if it.core:
-			offer.append(it.id)
-		elif it.unlock_day <= current_sol:
-			pool.append(it)
-	var slots := 7 if not endless else clampi(7 - depth() / 8, 5, 7)   # 7 rotating slots
-	if not endless and ShopCatalog.by_id("Comms") != null and not offer.has("Comms"):
-		offer.append("Comms")   # the campaign always sells the early-warning radio
-		slots -= 1
-	for i in slots:
+## Supply sheet sections: 4 ESSENTIALS (core), 4 ROTATING gear, 2 APOTHECARY (brew/garden), 1 SPECIAL ORDER.
+var sec_core: Array[String] = []
+var sec_rot: Array[String] = []
+var sec_brew: Array[String] = []
+var special_id := ""
+## What was bought on the last rover order; pre-ticked in the next shop (retry or new day).
+var last_order: Dictionary = {}
+
+func _weighted(pool: Array, n: int, r: RandomNumberGenerator) -> Array[String]:
+	var out: Array[String] = []
+	for i in n:
 		var total := 0.0
 		var w: Array[float] = []
 		for it in pool:
 			var wt: float = [6.0, 3.0, maxf(0.4, 2.0 - 0.1 * depth())][clampi(it.rarity, 0, 2)]
-			if offer.has(it.id):
+			if out.has(it.id):
 				wt = 0.0
 			w.append(wt)
 			total += wt
@@ -107,17 +101,78 @@ func roll_offer() -> void:
 		for j in pool.size():
 			x -= w[j]
 			if x <= 0.0 and w[j] > 0.0:
-				offer.append(pool[j].id)
+				out.append(pool[j].id)
 				break
-	# Anything already in the cart stays on the sheet so it can still be removed.
-	for k in inventory.keys():
-		var ki := ShopCatalog.by_id(k)
-		if ki != null and ki.in_shop and refundable(k) > 0 and not offer.has(k):
-			offer.append(k)
-	var order := {}
+	return out
+
+func roll_offer() -> void:
+	var r := _rng(rerolls)
+	sec_core.clear()
+	var rot_pool: Array = []
+	var brew_pool: Array = []
 	for it in ShopCatalog.items():
-		order[it.id] = order.size()
-	offer.sort_custom(func(a: String, b: String) -> bool: return order.get(a, 0) < order.get(b, 0))
+		if not it.in_shop:
+			continue
+		if it.core:
+			sec_core.append(it.id)
+		elif it.unlock_day <= current_sol:
+			if it.category == "BREW" or it.category == "GARDEN":
+				brew_pool.append(it)
+			else:
+				rot_pool.append(it)
+	sec_rot = _weighted(rot_pool, 4 if depth() < 12 else 3, r)
+	sec_brew = _weighted(brew_pool, 2, r)
+	for k in inventory.keys():   # anything already paid for stays listed so it can be removed
+		var ki := ShopCatalog.by_id(k)
+		if ki != null and ki.in_shop and refundable(k) > 0 and not natural(k) and k != special_id:
+			(sec_brew if (ki.category == "BREW" or ki.category == "GARDEN") else sec_rot).append(k)
+	if special_id == "" or natural(special_id):
+		special_id = ""
+		for it in ShopCatalog.items():
+			if it.in_shop and not it.core and not natural(it.id):
+				special_id = it.id
+				break
+	_rebuild_offer()
+
+func _rebuild_offer() -> void:
+	offer.clear()
+	offer.append_array(sec_core)
+	offer.append_array(sec_rot)
+	offer.append_array(sec_brew)
+	if special_id != "":
+		offer.append(special_id)
+
+## Listed in a regular section (not only as the special order).
+func natural(id: String) -> bool:
+	return sec_core.has(id) or sec_rot.has(id) or sec_brew.has(id)
+
+## SPECIAL ORDER: any rover item, one unit, cycled on the sheet.
+func cycle_special(dir: int) -> void:
+	var pool: Array[String] = []
+	for it in ShopCatalog.items():
+		if it.in_shop and not it.core and not natural(it.id):
+			pool.append(it.id)
+	if pool.is_empty():
+		return
+	if special_id != "":
+		while try_remove(special_id):
+			pass
+	special_id = pool[posmod(pool.find(special_id) + dir, pool.size())]
+	_rebuild_offer()
+
+## Re-tick the last rover order (same run): after a death, and on a new morning.
+func prefill_order() -> void:
+	for k in inventory.keys():
+		if refundable(k) > 0:
+			return   # an order is already on the sheet (resumed save)
+	for k in last_order.keys():
+		if not offer.has(k):
+			var it := ShopCatalog.by_id(k)
+			if it != null and it.in_shop and not it.core:
+				special_id = k
+				_rebuild_offer()
+		while offer.has(k) and refundable(k) < int(last_order[k]) and try_add(k):
+			pass
 
 func offer_items() -> Array[ShopItem]:
 	var out: Array[ShopItem] = []
@@ -144,7 +199,7 @@ func try_reroll() -> bool:
 	return true
 
 func run_state() -> Dictionary:
-	return {"endless": endless, "seed": run_seed, "rerolls": rerolls}
+	return {"endless": endless, "seed": run_seed, "rerolls": rerolls, "last_order": last_order.duplicate(), "special": special_id}
 
 func apply_run_state(d: Variant) -> void:
 	if not (d is Dictionary):
@@ -152,6 +207,8 @@ func apply_run_state(d: Variant) -> void:
 	endless = bool(d.get("endless", false))
 	run_seed = int(d.get("seed", run_seed))
 	rerolls = maxi(0, int(d.get("rerolls", 0)))
+	last_order = d.get("last_order", {}) if d.get("last_order") is Dictionary else {}
+	special_id = str(d.get("special", ""))
 	_roll_forecast()
 	roll_offer()
 
@@ -236,7 +293,10 @@ func get_item_count(item_id: String) -> int:
 ## Per-request purchase limit for an item (999 = effectively unlimited).
 func max_for(item_id: String) -> int:
 	var it := ShopCatalog.by_id(item_id)
-	return it.max_limit if it != null and it.max_limit > 0 else 999
+	var m := it.max_limit if it != null and it.max_limit > 0 else 999
+	if item_id == special_id and not natural(item_id) and current_phase == Phase.BUILD:
+		m = mini(m, int(equipped_loadout.get(item_id, 0)) + 1)   # special order: one unit
+	return m
 
 func at_max(item_id: String) -> bool:
 	return get_item_count(item_id) >= max_for(item_id)
@@ -247,6 +307,10 @@ func refundable(item_id: String) -> int:
 
 ## The cargo order ships in the crate; equipped loadout stays on the player.
 func stage_for_rover_drop() -> bool:
+	last_order = {}
+	for k in inventory.keys():
+		if refundable(k) > 0:
+			last_order[k] = refundable(k)
 	var has_any := false
 	for k in inventory.keys():
 		var keep: int = mini(int(inventory[k]), int(equipped_loadout.get(k, 0)))
@@ -289,6 +353,7 @@ func begin_day() -> void:
 	for k in pending_delivery.keys():
 		pending_delivery[k] = 0
 	rerolls = 0
+	special_id = ""
 	_roll_forecast()
 	mass_budget = budget_for_day(current_sol)
 	var f := get_node_or_null("/root/Field")
@@ -337,6 +402,7 @@ func apply_snapshot(snap: RunSnapshot) -> void:
 	roll_offer()   # include restored cart items on the sheet
 
 func restart_all() -> void:
+	last_order = {}
 	current_sol = 1
 	endless = false
 	run_seed = randi()

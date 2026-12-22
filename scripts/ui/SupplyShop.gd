@@ -34,6 +34,15 @@ var _minus_hits: Array[Rect2] = []
 var _plus_hits: Array[Rect2] = []
 var _bottom_hits: Array[Rect2] = []
 var _sfx: AudioStreamPlayer
+var _scroll := 0.0
+var _scroll_target := 0.0
+var _content_h := 0.0
+var _view := Rect2()
+var _sel_span := Vector2.ZERO          ## selected row [top, height] in content space (incl. its header)
+var _head_hits: Array = []             ## [Rect2, dir] for the special-order arrows
+var _close_k := 0.0
+var _prefilled := false
+var _free_scroll := false
 
 func _ready() -> void:
 	add_to_group("shop_ui")
@@ -52,6 +61,9 @@ func _ready() -> void:
 func _refresh_items() -> void:
 	if GameManager.offer.is_empty():
 		GameManager.roll_offer()
+	if not _prefilled:
+		_prefilled = true
+		GameManager.prefill_order()   # the last order this run comes back pre-ticked
 	items = GameManager.offer_items()
 	if items.is_empty():
 		items = ShopCatalog.items()
@@ -61,8 +73,54 @@ func _refresh_items() -> void:
 	_shake.fill(0.0)
 	selected_index = clampi(selected_index, 0, maxi(0, items.size() - 1))
 
+const SECTION_TITLES := {"core": "ESSENTIALS - ALWAYS STOCKED", "rot": "TODAY'S ROTATION", "brew": "APOTHECARY - BREWS & GARDEN", "special": "SPECIAL ORDER - ANY ONE ITEM"}
+
+func _section(id: String) -> String:
+	if GameManager.sec_core.has(id):
+		return "core"
+	if GameManager.sec_rot.has(id):
+		return "rot"
+	if GameManager.sec_brew.has(id):
+		return "brew"
+	return "special"
+
+func _draw_header(sec: String, r: Rect2, fs: int) -> void:
+	var hfs := maxi(fs - 4, 11)
+	var t: String = SECTION_TITLES.get(sec, sec)
+	var y := r.position.y + r.size.y * 0.72
+	draw_string(font, Vector2(r.position.x, y), t, HORIZONTAL_ALIGNMENT_LEFT, -1, hfs, STAMP)
+	var tw := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, hfs).x
+	draw_line(Vector2(r.position.x + tw + 10.0, y - hfs * 0.3), Vector2(r.end.x, y - hfs * 0.3), Color(STAMP, 0.35), 1.0)
+	if sec == "special":
+		var lab := "< CHANGE >  TAB"
+		var lw := font.get_string_size(lab, HORIZONTAL_ALIGNMENT_LEFT, -1, hfs).x
+		var lx := r.end.x - lw
+		draw_rect(Rect2(lx - 6.0, y - hfs - 2.0, lw + 12.0, hfs + 8.0), PAPER)
+		draw_string(font, Vector2(lx, y), lab, HORIZONTAL_ALIGNMENT_LEFT, -1, hfs, INK)
+		_head_hits.append([Rect2(lx - 8.0, y - hfs - 6.0, lw * 0.5 + 8.0, hfs + 14.0), -1])
+		_head_hits.append([Rect2(lx + lw * 0.5, y - hfs - 6.0, lw * 0.5 + 8.0, hfs + 14.0), 1])
+
+func _cycle_special(dir: int) -> void:
+	GameManager.cycle_special(dir)
+	_refresh_items()
+	for i in items.size():
+		if _section(items[i].id) == "special":
+			selected_index = i
+	_free_scroll = false
+	_beep(1.25)
+	SaveManager.request_checkpoint("shop")
+
 func _process(delta: float) -> void:
 	_t += delta
+	if _view.size.y > 0.0 and not focus_on_bottom and not _free_scroll:   # keep the selected row visible
+		if _sel_span.x < _scroll_target:
+			_scroll_target = _sel_span.x
+		elif _sel_span.x + _sel_span.y > _scroll_target + _view.size.y:
+			_scroll_target = _sel_span.x + _sel_span.y - _view.size.y
+	_scroll_target = clampf(_scroll_target, 0.0, maxf(0.0, _content_h - _view.size.y))
+	_scroll = lerpf(_scroll, _scroll_target, 1.0 - exp(-14.0 * delta))
+	if is_closing:
+		_close_k = move_toward(_close_k, 1.0, delta * 2.4)
 	_open = move_toward(_open, 1.0, delta * 2.2)
 	_hl = move_toward(_hl, 1.0, delta * 5.0)
 	for i in items.size():
@@ -106,11 +164,14 @@ func _draw() -> void:
 		var p := Vector2(fmod(i * 337.0, vs.x), fmod(i * 211.0 + 90.0, vs.y))
 		draw_circle(p, 120.0 + i * 30.0, Color(1, 1, 1, 0.012))
 	var sheet: Rect2 = L.sheet
-	sheet.position.y += (1.0 - _out(_open * 1.4)) * vs.y * 0.35
+	sheet.position.y += (1.0 - _out(_open * 1.4)) * vs.y * 0.35 + roundf(sin(_t * 1.1) * 2.0) - _out(_close_k) * vs.y * 1.1
 	var card: Rect2 = L.card
-	card.position.x += (1.0 - _out(_open * 1.4 - 0.25)) * vs.x * 0.45
+	card.position.x += (1.0 - _out(_open * 1.4 - 0.25)) * vs.x * 0.45 + _out(_close_k * 1.3) * vs.x * 0.6
+	card.position.y += roundf(sin(_t * 0.9 + 1.0) * 2.0)
 	_draw_sheet(sheet)
 	_draw_card(card)
+	if _close_k > 0.0:
+		draw_rect(Rect2(Vector2.ZERO, vs), Color(0, 0, 0, _close_k * 0.6))
 
 func _paper(r: Rect2, col: Color, angle := 0.0) -> void:
 	draw_set_transform(r.get_center(), angle)
@@ -146,15 +207,44 @@ func _draw_sheet(r: Rect2) -> void:
 	var footer_h := ffs * 5.2
 	var rows_top := hy + 22.0 + note_h + 10.0
 	var rows_bot := r.end.y - pad - footer_h
-	var rh := minf((rows_bot - rows_top) / maxi(items.size(), 1), 70.0)
-	var fs := clampi(int(rh * 0.36), 13, 22)
+	# Scrolling, sectioned list: fixed-height rows, headers between sections.
+	var rh := clampf((rows_bot - rows_top) / 7.5, 36.0, 54.0)
+	var fs := clampi(int(rh * 0.36), 13, 21)
+	var hh := rh * 0.72
+	_view = Rect2(x0, rows_top, x1 - x0, rows_bot - rows_top)
 	_row_hits.clear()
 	_minus_hits.clear()
 	_plus_hits.clear()
+	_head_hits.clear()
+	var y := rows_top - _scroll
+	var last := ""
 	for i in items.size():
-		var y := rows_top + i * rh
-		_draw_row(i, Rect2(x0, y, x1 - x0, rh), fs)
-		draw_line(Vector2(r.position.x + 6.0, y + rh), Vector2(r.end.x - 6.0, y + rh), RULE, 1.0)
+		var sec := _section(items[i].id)
+		var has_head := sec != last
+		if has_head:
+			last = sec
+			if y >= rows_top - 2.0 and y + hh <= rows_bot + 2.0:
+				_draw_header(sec, Rect2(x0, y, x1 - x0, hh), fs)
+			y += hh
+		if i == selected_index:
+			_sel_span = Vector2(y + _scroll - rows_top - (hh if has_head else 0.0), rh + (hh if has_head else 0.0))
+		if y >= rows_top - 2.0 and y + rh <= rows_bot + 2.0:
+			_draw_row(i, Rect2(x0, y, x1 - x0, rh), fs)
+			draw_line(Vector2(r.position.x + 6.0, y + rh), Vector2(r.end.x - 6.0, y + rh), RULE, 1.0)
+		else:
+			_row_hits.append(Rect2())
+			_minus_hits.append(Rect2())
+			_plus_hits.append(Rect2())
+		y += rh
+	_content_h = y + _scroll - rows_top
+	if _content_h > _view.size.y:   # pencil scrollbar in the margin
+		var track := Rect2(r.end.x - 14.0, rows_top, 3.0, _view.size.y)
+		draw_rect(track, Color(INK_SOFT, 0.18))
+		var k := _view.size.y / _content_h
+		var off := _scroll / maxf(1.0, _content_h - _view.size.y) * (track.size.y * (1.0 - k))
+		draw_rect(Rect2(track.position + Vector2(-1, off), Vector2(5, track.size.y * k)), Color(INK, 0.55))
+		if _scroll < _content_h - _view.size.y - 2.0:
+			draw_string(font, Vector2(x1 - 60.0, rows_bot + 2.0), "MORE v", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(INK_SOFT, 0.7))
 	_draw_footer(Rect2(x0, rows_bot + 8.0, x1 - x0, footer_h), ffs)
 
 func _draw_row(i: int, r: Rect2, fs: int) -> void:
@@ -169,7 +259,7 @@ func _draw_row(i: int, r: Rect2, fs: int) -> void:
 	var isz := minf(r.size.y * 0.62, 40.0)
 	var ibox := Rect2(r.position.x, cy - isz * 0.5, isz, isz)
 	if Field.ICONS.has(it.id):
-		Field.draw_icon(self, it.id, ibox)   # carried gear: same pixel icon as the belt
+		Field.draw_icon(self, it.id, ibox, Color.WHITE, Color.WHITE, 0.0, Color(INK, 0.85))   # monochrome ink on paper
 	else:
 		Diagram.draw(self, it.icon, ibox, Color(INK, 0.8), font)
 	var b := clampf(r.size.y * 0.42, 18.0, 26.0)
@@ -306,7 +396,7 @@ func _draw_card(r: Rect2) -> void:
 		var box := Rect2(x, y, w, dh)
 		Diagram.hand_rect(self, box, Color(INK_SOFT, 0.5), selected_index, 1.2)
 		if Field.ICONS.has(it.id):
-			Field.draw_icon(self, it.id, box.grow(-12.0))
+			Field.draw_icon(self, it.id, box.grow(-12.0), Color.WHITE, Color.WHITE, 0.0, Color(INK, 0.85))
 		else:
 			Diagram.draw(self, it.diagram, box.grow(-10.0), Color(INK, 0.85), font)
 		y += dh + 14.0
@@ -331,7 +421,15 @@ func _input(event: InputEvent) -> void:
 				return
 	elif event is InputEventMouseButton and event.pressed:
 		var p: Vector2 = event.position
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP or event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_scroll_target += (-1.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0) * 60.0
+			_free_scroll = true
+			return _handled()
 		if event.button_index == MOUSE_BUTTON_LEFT:
+			for h in _head_hits:
+				if (h[0] as Rect2).has_point(p):
+					_cycle_special(int(h[1]))
+					return _handled()
 			for i in _plus_hits.size():
 				if _plus_hits[i].has_point(p):
 					_select_row(i)
@@ -359,6 +457,8 @@ func _input(event: InputEvent) -> void:
 					return _handled()
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
+			KEY_TAB, KEY_Q:
+				_cycle_special(1)
 			KEY_UP, KEY_W:
 				_select_row(items.size() - 1 if focus_on_bottom else posmod(selected_index - 1, items.size()))
 			KEY_DOWN, KEY_S:
@@ -391,6 +491,7 @@ func _handled() -> void:
 	get_viewport().set_input_as_handled()
 
 func _select_row(i: int) -> void:
+	_free_scroll = false
 	if focus_on_bottom or selected_index != i:
 		focus_on_bottom = false
 		selected_index = i
@@ -439,7 +540,7 @@ func _execute_bottom(i: int) -> void:
 		is_closing = true
 		_stamp = 1.0
 		_beep(0.7)
-		get_tree().create_timer(0.22).timeout.connect(func() -> void: deploy_confirmed.emit())
+		get_tree().create_timer(0.55).timeout.connect(func() -> void: deploy_confirmed.emit())   # stamp, then the sheet slides away
 	else:
 		GameManager.clear_order()
 		for k in items.size():

@@ -267,7 +267,11 @@ func consume(strengths: Dictionary, raw: bool) -> void:
 func _process(delta: float) -> void:
 	var ph := GameManager.current_phase
 	var live := ph == GameManager.Phase.SURVIVE or ph == GameManager.Phase.ROVER
-	_layer.visible = live and get_tree().get_first_node_in_group("player") != null and get_tree().current_scene != null and get_tree().current_scene.has_method("checkpoint_phase")
+	var want := ph == GameManager.Phase.SURVIVE and get_tree().get_first_node_in_group("player") != null and get_tree().current_scene != null and get_tree().current_scene.has_method("checkpoint_phase") and not Transition.transitioning
+	_hud_a = move_toward(_hud_a, 1.0 if want else 0.0, delta * (2.0 if want else 6.0))   # fades in after the rover, never pops
+	_layer.visible = _hud_a > 0.01
+	_hud.modulate.a = _hud_a
+	_hud.position.y = (1.0 - _hud_a) * 40.0
 	if _layer.visible:
 		_hud.queue_redraw()
 	if ph != GameManager.Phase.SURVIVE:
@@ -352,6 +356,7 @@ const SOURCES := {
 	"Med Kit": "Rover, or a MEND brew."}
 
 var _pop := 0.0
+var _hud_a := 0.0
 var _drop_armed := 0.0
 
 func brew_genes(b: Dictionary) -> Array:
@@ -967,7 +972,7 @@ const ICONS := {
 }
 
 ## Draws an 8x8 icon into r. c1/c2 recolour the "1"/"2" pixels (gene colours for seeds/pods/brews).
-static func draw_icon(ci: CanvasItem, key: String, r: Rect2, c1 := Color.WHITE, c2 := Color.WHITE, glow := 0.0) -> void:
+static func draw_icon(ci: CanvasItem, key: String, r: Rect2, c1 := Color.WHITE, c2 := Color.WHITE, glow := 0.0, mono := Color(0, 0, 0, 0)) -> void:
 	var rows: Array = ICONS.get(key, ICONS["Scrap Metal"])
 	var px := floorf(minf(r.size.x, r.size.y) / 8.0)
 	var o := r.position + (r.size - Vector2(px, px) * 8.0) * 0.5
@@ -982,6 +987,8 @@ static func draw_icon(ci: CanvasItem, key: String, r: Rect2, c1 := Color.WHITE, 
 			if ch == ".":
 				continue
 			var col: Color = c1 if ch == "1" else (c2 if ch == "2" else PAL.get(ch, Color.MAGENTA))
+			if mono.a > 0.0:   # paper/ink look: outline in ink, fills as a light wash
+				col = mono if ch in ["o", "d", "k"] else (Color(mono, mono.a * 0.12) if ch == "w" else Color(mono, mono.a * 0.45))
 			if glow > 0.0 and ch in ["1", "2", "w", "y", "c"]:
 				col = Color(col.r * (1.0 + 0.6 * glow), col.g * (1.0 + 0.6 * glow), col.b * (1.0 + 0.6 * glow), col.a)
 			ci.draw_rect(Rect2(o + Vector2(x, y) * px, Vector2(px, px)), col)
@@ -1079,8 +1086,8 @@ func _draw_hud() -> void:
 	var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 	c.draw_string(font, Vector2(vs.x * 0.5 - lw * 0.5 + 2, y0 - 14), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, out)
 	c.draw_string(font, Vector2(vs.x * 0.5 - lw * 0.5, y0 - 16), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1.0, 0.95, 0.84))
-	var hint := "%s  %s USE  %s DROP  %s CRAFT/BREW" % [sub, InputSupport.label("field_use"), InputSupport.label("field_drop"), InputSupport.label("field_brew")]
-	c.draw_string(font, Vector2(x0, y0 + slot + 20), hint, HORIZONTAL_ALIGNMENT_CENTER, w, 11, Color(0.65, 0.72, 0.82, 0.85))
+	if sub != "":
+		c.draw_string(font, Vector2(x0, y0 + slot + 20), sub, HORIZONTAL_ALIGNMENT_CENTER, w, 11, Color(0.65, 0.72, 0.82, 0.85))
 
 # ================================================================ stations (back of the base)
 ## Workbench (craft 2 -> 1), Cauldron (brew 2-4), Bookshelf (Crafting Manual / Garden Log / Item Catalogue).
