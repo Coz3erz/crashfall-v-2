@@ -480,7 +480,7 @@ func _end_storm() -> void:
 func _magnetic(cable: Node) -> bool:
 	for k in ["target_module", "source_module"]:
 		var m: Variant = cable.get(k)
-		if m is BaseModule and is_instance_valid(m) and (m as BaseModule).has_meta("magnetic"):
+		if m is BaseModule and is_instance_valid(m) and ((m as BaseModule).has_meta("magnetic") or (m as BaseModule).has_meta("clamped")):
 			return true
 	return false
 

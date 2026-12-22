@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="ShopItem" format=3]
+
+[ext_resource type="Script" path="res://scripts/inheritance/ShopItem.gd" id="1_si"]
+
+[resource]
+script = ExtResource("1_si")
+id = "Perchlorate Salt"
+name = "Perchlorate Salt"
+description = "White salt flats. In the lab it doubles duration but may turn the brew VOLATILE. Makes Oxy Candles."
+cost = 80.0
+max_limit = 0
+effect_type = "carry"
+effect_value = 0.0
+category = "BREW"
+rarity = 1
+in_shop = false
+unlock_day = 1
+sort_order = 203
+icon = [{"shape": "circle", "pos": [0.5, 0.5], "r": 0.25}]
+diagram = [{"shape": "circle", "pos": [0.5, 0.5], "r": 0.25}, {"shape": "label", "pos": [0.5, 0.92], "text": "PERCHLORATE SALT"}]

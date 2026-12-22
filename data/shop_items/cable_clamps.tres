@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="ShopItem" format=3]
+
+[ext_resource type="Script" path="res://scripts/inheritance/ShopItem.gd" id="1_si"]
+
+[resource]
+script = ExtResource("1_si")
+id = "Cable Clamps"
+name = "Cable Clamps"
+description = "Clamp one machine's cables for the day: quakes, static and storms can't pop them. No extra power draw."
+cost = 220.0
+max_limit = 2
+effect_type = "carry"
+effect_value = 0.0
+category = "POWER"
+rarity = 1
+in_shop = true
+unlock_day = 1
+sort_order = 18
+icon = [{"shape": "circle", "pos": [0.5, 0.5], "r": 0.25}]
+diagram = [{"shape": "circle", "pos": [0.5, 0.5], "r": 0.25}, {"shape": "label", "pos": [0.5, 0.92], "text": "CABLE CLAMPS"}]

@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="ShopItem" format=3]
+
+[ext_resource type="Script" path="res://scripts/inheritance/ShopItem.gd" id="1_si"]
+
+[resource]
+script = ExtResource("1_si")
+id = "Grapple Line"
+name = "Grapple Line"
+description = "Anchors you for 60s: the dust devil can't pull you or steal from you. You walk 10% slower."
+cost = 260.0
+max_limit = 1
+effect_type = "carry"
+effect_value = 0.0
+category = "TOOL"
+rarity = 1
+in_shop = true
+unlock_day = 1
+sort_order = 54
+icon = [{"shape": "circle", "pos": [0.5, 0.5], "r": 0.25}]
+diagram = [{"shape": "circle", "pos": [0.5, 0.5], "r": 0.25}, {"shape": "label", "pos": [0.5, 0.92], "text": "GRAPPLE LINE"}]

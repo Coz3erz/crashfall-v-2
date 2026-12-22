@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="ShopItem" format=3]
+
+[ext_resource type="Script" path="res://scripts/inheritance/ShopItem.gd" id="1_si"]
+
+[resource]
+script = ExtResource("1_si")
+id = "Iron Nodule"
+name = "Iron Nodule"
+description = "Heavy iron lump from rock outcrops. Workshop material for plates, clamps, thermite and drones."
+cost = 80.0
+max_limit = 0
+effect_type = "carry"
+effect_value = 0.0
+category = "TOOL"
+rarity = 0
+in_shop = false
+unlock_day = 1
+sort_order = 200
+icon = [{"shape": "circle", "pos": [0.5, 0.5], "r": 0.25}]
+diagram = [{"shape": "circle", "pos": [0.5, 0.5], "r": 0.25}, {"shape": "label", "pos": [0.5, 0.92], "text": "IRON NODULE"}]

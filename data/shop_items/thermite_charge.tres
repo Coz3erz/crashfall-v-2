@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="ShopItem" format=3]
+
+[ext_resource type="Script" path="res://scripts/inheritance/ShopItem.gd" id="1_si"]
+
+[resource]
+script = ExtResource("1_si")
+id = "Thermite Charge"
+name = "Thermite Charge"
+description = "Melts a broken machine back into shape: repaired AND reinforced. Sets you on fire."
+cost = 120.0
+max_limit = 0
+effect_type = "carry"
+effect_value = 0.0
+category = "TOOL"
+rarity = 1
+in_shop = false
+unlock_day = 1
+sort_order = 205
+icon = [{"shape": "circle", "pos": [0.5, 0.5], "r": 0.25}]
+diagram = [{"shape": "circle", "pos": [0.5, 0.5], "r": 0.25}, {"shape": "label", "pos": [0.5, 0.92], "text": "THERMITE CHARGE"}]

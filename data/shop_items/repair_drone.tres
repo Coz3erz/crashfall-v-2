@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="ShopItem" format=3]
+
+[ext_resource type="Script" path="res://scripts/inheritance/ShopItem.gd" id="1_si"]
+
+[resource]
+script = ExtResource("1_si")
+id = "Repair Drone"
+name = "Repair Drone"
+description = "Repairs every broken machine within reach. Costs 15% reactor charge."
+cost = 200.0
+max_limit = 0
+effect_type = "carry"
+effect_value = 0.0
+category = "TOOL"
+rarity = 2
+in_shop = false
+unlock_day = 1
+sort_order = 206
+icon = [{"shape": "circle", "pos": [0.5, 0.5], "r": 0.25}]
+diagram = [{"shape": "circle", "pos": [0.5, 0.5], "r": 0.25}, {"shape": "label", "pos": [0.5, 0.92], "text": "REPAIR DRONE"}]
