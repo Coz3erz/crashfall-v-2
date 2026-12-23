@@ -53,7 +53,6 @@ var arrestor_charges := 0       ## Surge Arrestor: eats the next power surge
 var gathered := {}               ## outside resource node ids already picked this run
 var outside: Node = null        ## OutsideWorld (set by game.gd)
 var drip_today := false         ## Drip Line: every plot counts as watered
-var tiller_today := false       ## Hand Tiller: hard soil can be tilled
 var soil_loose := 0.0           ## seconds the ground stays loose enough to till by hand (storm/quake/meteors)
 var sel := 0
 var _hud: Control
@@ -85,8 +84,8 @@ func _ready() -> void:
 func reset() -> void:
 	plots.clear()
 	for i in PLOTS:
-		plots.append({"genes": [], "stage": 0, "grow": 0.0, "soil": 1 if i < 2 else 0, "wet": false, "cover": 0})   # the crash churned up two plots
-	store = {"seeds": [_rand_seed(), _rand_seed()], "pods": [], "brews": []}   # the crash left a pouch of seeds
+		plots.append({"genes": [], "stage": 0, "grow": 0.0, "soil": 0, "wet": false, "cover": 0})
+	store = {"seeds": [], "pods": [], "brews": []}   # no seeds: they have to be found out on the plain
 	flare_today = false
 	owed = 0.0
 	owed_today = 0.0
@@ -200,7 +199,6 @@ func _clear_day() -> void:
 	soil_loose = 0.0
 	arrestor_charges = 0
 	drip_today = false
-	tiller_today = false
 
 # ================================================================ genes
 func _rand_gene() -> String:
@@ -260,6 +258,7 @@ func mutation_chance() -> float:
 func apply(g: String, k: float, dur_mul := 1.0) -> void:
 	if k <= 0.0 or not DUR.has(g):
 		return
+	Journal.trigger("event:effect")
 	var e: Dictionary = effects.get(g, {"t": 0.0, "k": 0.0})
 	e["t"] = maxf(float(e["t"]), DUR[g] * dur_mul)
 	e["k"] = maxf(float(e["k"]), k)
@@ -371,7 +370,7 @@ const RECIPES := {
 	"Iron Nodule+Iron Nodule": ["Cable Clamps", 1, 60.0],
 	"Iron Nodule+Meteor Shard": ["Thermite Charge", 1, 70.0],
 	"Iron Nodule+Meteor Battery": ["Repair Drone", 1, 120.0],
-	"Iron Nodule+Regolith": ["Hand Tiller", 1, 60.0],
+	"Iron Nodule+Sticks": ["Hoe", 1, 20.0],
 	"Meteor Battery+Scrap Metal": ["Surge Arrestor", 1, 100.0],
 	"Perchlorate Salt+Scrap Metal": ["Oxy Candle", 2, 40.0],
 	"Brine+Brine": ["Water Flask", 1, 20.0],
@@ -400,7 +399,7 @@ const SOURCES := {
 	"Repair Drone": "Workshop: Iron + Meteor Battery.", "Reinforced Plate": "Rover, or Workshop: Iron + Scrap.",
 	"Cable Clamps": "Rover, or Workshop: Iron + Iron.", "Surge Arrestor": "Rover, or Workshop: Meteor Battery + Scrap.",
 	"Oxy Candle": "Rover, or Workshop: Perchlorate + Scrap.", "Crop Cover": "Rover, or Workshop: Ice + Scrap.",
-	"Drip Line": "Rover, or Workshop: Brine + Regolith.", "Hand Tiller": "Rover, or Workshop: Iron + Regolith."}
+	"Drip Line": "Rover, or Workshop: Brine + Regolith.", "Hoe": "Workshop: Sticks + Iron.", "Sticks": "Rover (from day 2)."}
 
 var _pop := 0.0
 var _hud_a := 0.0
@@ -704,12 +703,9 @@ func _use_item(id: String, p: Node2D) -> void:
 				if int(pl.get("soil", 0)) >= 1:
 					pl["wet"] = true
 			_say("DRIP LINE LAID", "Every plot stays watered for the rest of the day.", "good")
-		"Hand Tiller":
-			if tiller_today:
-				_say("ALREADY GOT ONE", "The tiller works all day.", "warn")
-				return
-			tiller_today = true
-			_say("HAND TILLER", "I can break hard soil for the rest of the day.", "good")
+		"Hoe", "Sticks":
+			_say("USE IT AT A PLOT" if id == "Hoe" else "MATERIAL", "Stand at a dirt plot outside and press %s." % InputSupport.label("interact") if id == "Hoe" else "Sticks + Iron at the workshop = a Hoe.", "info")
+			return
 		"Grapple Line":
 			apply("ANCHOR", 1.0)
 			_say("GRAPPLE LINE", "Anchored for 60s. The devil can't drag me or rob me.", "good")
@@ -1095,7 +1091,7 @@ func _need(pl: Dictionary) -> float:
 	return (day - 60.0) / 3.0
 
 func can_till() -> bool:
-	return soil_loose > 0.0 or tiller_today
+	return GameManager.get_item_count("Hoe") > 0
 
 const WATER_ITEMS := ["Brine", "Water Flask", "Ice Shard"]
 
@@ -1132,11 +1128,11 @@ func plot_interact(i: int, p: Node2D) -> bool:
 	var pl: Dictionary = plots[i]
 	if int(pl.get("soil", 0)) < 1:
 		if not can_till():
-			_say("TOO HARD TO DIG", "After a dust storm, quake or meteor shower the ground loosens. Or bring a Hand Tiller.", "warn")
+			_say("I NEED A HOE", "Sticks + Iron at the workshop.", "warn")
 			return true
 		pl["soil"] = 1
 		GameAudio.sfx("ui_move", -4.0, 0.2, 0.0)
-		_say("TILLED", "A nice soft mound. Plant a seed, then water it.", "good")
+		_say("TILLED", "", "good")
 		return true
 	if pl["genes"].is_empty():
 		if store["seeds"].is_empty():
@@ -1247,8 +1243,8 @@ func spawn_pickup(id: String, pos: Vector2, parent: Node = null) -> void:
 func loosen(sec: float) -> void:
 	var was := soil_loose > 0.0
 	soil_loose = maxf(soil_loose, sec)
-	if not was:
-		_say("THE GROUND IS LOOSE", "For a little while I can till hard soil by hand.", "info")
+	if was:
+		pass
 
 func spawn_garden(world: Node, origin: Vector2) -> void:
 	for i in PLOTS:
@@ -1284,7 +1280,8 @@ const ICONS := {
 	"Storm Shroud": ["........", ".oooooo.", "osssssso", "osgsgsso", "osssssso", ".osssso.", "..osso..", "...oo..."],
 	"Crop Cover":   ["...oo...", "..owwo..", ".owccwo.", ".oc..co.", ".oc.nco.", "oooooooo", "okkkkkko", "........"],
 	"Drip Line":    ["oooooooo", "obbbbbbo", "oooooooo", ".b..b..b", "........", "..b..b..", ".nn.nn.n", "kkkkkkkk"],
-	"Hand Tiller":  ["..ooo...", "..okko..", "...oko..", "...oko..", "...oko..", "..ogggo.", ".oggggo.", "..o.o.o."],
+	"Hoe":          [".oooo...", ".oggo...", "..ogko..", "....oko.", ".....oko", "......ok", ".......o", "........"],
+	"Sticks":       ["......o.", ".....oko", "..o.oko.", ".okooko.", "..okoko.", "..okko..", ".okko...", ".oo....."],
 	"Grapple Line": ["..oooo..", ".og..go.", ".og..go.", "..oggo..", "...oo...", "...ok...", "..okko..", "..kkkk.."],
 	"Filter Mask":  ["........", ".oooooo.", "oggggggo", "ogcgcggo", "oggggggo", ".odddo..", "..odo...", "........"],
 	"Cable Clamps": ["........", "oo....oo", "ogo..ogo", ".oggggo.", ".oyyyyo.", ".oggggo.", "ogo..ogo", "oo....oo"],
@@ -1629,6 +1626,7 @@ func open_menu(st: Station) -> void:
 	layer.layer = 150
 	layer.process_mode = Node.PROCESS_MODE_ALWAYS
 	get_tree().current_scene.add_child(layer)
+	Journal.trigger("event:lab" if st.kind == "lab" else "event:bench")
 	var m := StationMenu.new()
 	m.st = st
 	layer.add_child(m)
@@ -1682,7 +1680,7 @@ func book_pages(which: int) -> Array:
 			out.append(_page("Seeds On The Bench", "SEED + SEED = a spliced seed: one gene from each parent, sometimes a third. 50 KG.\n\nPOD + REGOLITH = a seed of that exact plant, so a strain I love never has to die out. 20 KG."))
 			out.append(_page("The Cauldron", "Two to four ingredients, at least one pod or brew. {field_brew} to boil.\n\nEach gene's count decides its strength: once x1, twice x1.5, three times x2, four times x2.5.\nWARM eats CHILL, SWIFT eats DROWSY, MEND eats BITTER.\n\nADDITIVES\nWater Flask: lasts 50% longer.\nMeteor Shard: +0.5 to everything. Sometimes it goes VOLATILE.\nIce Shard: calms a VOLATILE mix.\nRegolith: filters out the bad genes, but weakens the rest.\n\nPutting a brew back in the pot counts double for its strong genes. Brews in brews."))
 		1:
-			out.append(_page("The Plots", "Six dirt patches outside, right of the airlock past the breaker pole. Most of the ground is HARD. I can only till it after a dust storm, quake or meteor shower loosens it, or with a Hand Tiller.\n\nTill, plant, then WATER (Brine from the puddles, a Water Flask or Ice). Dry crops grow at 40%.\n\nA normal crop planted at dawn is ripe about a minute before sunset. Strong ones (3 genes, or mutated) take until tomorrow but give 3 pods.\n\nA mature neighbour cross-pollinates the seed. Flares mutate crops (they GLOW). Storms, frost, haze and meteors knock crops back. A Crop Cover takes two hits for them."))
+			out.append(_page("The Plots", "Six dirt piles outside, right of the airlock. The ground is hard: I need a HOE to till it (Sticks + Iron at the workshop).\n\nTill, plant, water. Seeds aren't handed out: I find them out on the plain.\n\nA normal crop is ripe by the end of the day if I water it. 3-gene crops take until tomorrow."))
 			var g := ""
 			for k in GOOD + BAD + ["VOLATILE"]:
 				g += "%s: %s\n" % [k, INFO[k]]
@@ -1789,6 +1787,8 @@ class GardenPlot extends Node2D:
 		_t += d
 		var p := get_tree().get_first_node_in_group("player") as Node2D
 		_near = p != null and "is_outside" in p and p.is_outside and center().distance_to(p.global_position) <= Field.REACH
+		if _near:
+			Journal.trigger("event:garden")
 		queue_redraw()
 
 	func _unhandled_input(event: InputEvent) -> void:
@@ -1803,41 +1803,53 @@ class GardenPlot extends Node2D:
 	func _px(x: float, y: float, w: float, h: float, c: Color) -> void:
 		draw_rect(Rect2(x * 4.0, y * 4.0, w * 4.0, h * 4.0), c)
 
-	## Dirt mound: hard = flat cracked crust, tilled = rounded pile with furrows, wet = darker with a sheen.
+	## Ant-hill dirt pile. Hard ground = a low, pale, cracked hump. Tilled = a tall crumbly cone with a hole on
+	## top. Wet = darker with a damp sheen. Lit from the top-left like the rest of the art.
+	func _crumb(x: int, y: int) -> float:
+		return fposmod(sin(float(x * 31 + y * 17 + index * 7)) * 43758.5453, 1.0)
+
 	func _mound(pl: Dictionary) -> void:
 		var out := Color(0.047, 0.055, 0.094)
 		var soft := int(pl.get("soil", 0)) >= 1
 		var wet := bool(pl.get("wet", false))
-		_px(1, 16, 22, 2, Color(0, 0, 0, 0.25))   # shadow
-		if not soft:
-			_px(0, 12, 24, 5, out)
-			_px(1, 12, 22, 4, Color(0.55, 0.3, 0.19))
-			_px(1, 12, 22, 1, Color(0.68, 0.4, 0.26))
-			for c in [[4, 13, 3], [11, 14, 4], [17, 13, 3]]:
-				_px(c[0], c[1], c[2], 1, Color(0.36, 0.18, 0.11))
-				_px(c[0] + 1, c[1] + 1, 1, 1, Color(0.36, 0.18, 0.11))
-			return
-		var top := Color(0.42, 0.22, 0.14) if not wet else Color(0.27, 0.14, 0.1)
-		var mid := Color(0.34, 0.17, 0.11) if not wet else Color(0.2, 0.1, 0.08)
-		var lit := Color(0.55, 0.3, 0.2) if not wet else Color(0.38, 0.24, 0.22)
-		# stepped mound silhouette
-		_px(5, 8, 14, 1, out)
-		_px(3, 9, 18, 1, out)
-		_px(1, 10, 22, 1, out)
-		_px(0, 11, 24, 6, out)
-		_px(6, 9, 12, 1, lit)
-		_px(4, 10, 16, 1, top)
-		_px(2, 11, 20, 2, top)
-		_px(1, 13, 22, 3, mid)
-		for x in [5, 11, 17]:   # furrows
-			_px(x, 11, 2, 1, mid.darkened(0.25))
-			_px(x + 1, 13, 1, 2, mid.darkened(0.35))
-		_px(3, 15, 1, 1, lit)
-		_px(20, 14, 1, 1, lit)
+		var cx := 12.0
+		var top_y := 13 if not soft else 8
+		var base_y := 16
+		var lit := Color(0.72, 0.43, 0.27)
+		var mid := Color(0.56, 0.31, 0.19)
+		var dk := Color(0.4, 0.2, 0.12)
+		if soft:
+			lit = Color(0.55, 0.3, 0.19) if not wet else Color(0.4, 0.23, 0.16)
+			mid = Color(0.42, 0.22, 0.13) if not wet else Color(0.29, 0.15, 0.1)
+			dk = Color(0.3, 0.15, 0.09) if not wet else Color(0.2, 0.1, 0.07)
+		_px(cx - 11, base_y + 1, 22, 1, Color(0, 0, 0, 0.25))   # ground shadow
+		var rows := base_y - top_y + 1
+		for r in rows:
+			var y := top_y + r
+			var half := roundf(1.5 + float(r) * (9.5 / maxf(1.0, float(rows - 1))))
+			_px(cx - half - 1, y, half * 2 + 2, 1, out)   # outline
+			for x in range(int(cx - half), int(cx + half)):
+				var u := (float(x) - (cx - half)) / maxf(1.0, half * 2.0)
+				var c := lit if u < 0.35 else (mid if u < 0.75 else dk)
+				var n := _crumb(x, y)
+				if n > 0.86:
+					c = c.lightened(0.12)
+				elif n < 0.12:
+					c = c.darkened(0.18)
+				_px(x, y, 1, 1, c)
+		_px(cx - 2, top_y - 1, 4, 1, out)   # rounded cap
+		if soft:
+			_px(cx - 1, top_y, 2, 1, Color(0.12, 0.06, 0.04))   # the hole on top
+			for g in [[cx - 7, base_y - 1], [cx + 6, base_y], [cx - 4, base_y + 1], [cx + 9, base_y - 1]]:
+				_px(g[0], g[1], 1, 1, lit)   # loose crumbs at the foot
+		else:
+			_px(cx - 4, top_y + 1, 2, 1, dk)   # cracks in the crust
+			_px(cx - 3, top_y + 2, 1, 1, dk)
+			_px(cx + 3, top_y + 2, 2, 1, dk)
 		if wet:
-			var gl := 0.35 + 0.25 * sin(_t * 2.0 + index)
-			_px(7, 10, 3, 1, Color(0.6, 0.8, 1.0, gl))
-			_px(15, 12, 2, 1, Color(0.6, 0.8, 1.0, gl * 0.8))
+			var gl := 0.3 + 0.2 * sin(_t * 2.0 + index)
+			_px(cx - 4, top_y + 3, 2, 1, Color(0.6, 0.8, 1.0, gl))
+			_px(cx + 2, top_y + 5, 2, 1, Color(0.6, 0.8, 1.0, gl * 0.8))
 
 	func _leaf(x: float, y: float, dir: int, c: Color) -> void:
 		var o := Color(0.047, 0.055, 0.094)
@@ -1865,8 +1877,8 @@ class GardenPlot extends Node2D:
 				c0 = c0.lightened(0.3 * gk)
 				c1 = c1.lightened(0.3 * gk)
 			var sway := roundf(sin(_t * 1.6 + index) * 0.6)
-			var bx := 11.0
-			var base := 10.0
+			var bx := 11.5
+			var base := 8.0
 			if st == 0:
 				_px(bx - 1, base - 1, 4, 2, out)
 				_px(bx, base - 1, 2, 1, Color(0.75, 0.6, 0.4))   # seed in the dirt
@@ -1914,9 +1926,9 @@ class GardenPlot extends Node2D:
 			var txt := ""
 			var key := InputSupport.label("interact")
 			if int(pl.get("soil", 0)) < 1:
-				txt = ("%s  TILL" % key) if Field.can_till() else "HARD GROUND - WAIT FOR LOOSE SOIL"
+				txt = ("%s  TILL" % key) if Field.can_till() else "HARD GROUND - NEEDS A HOE"
 			elif genes.is_empty():
-				txt = ("%s  PLANT SEED" % key) if not Field.store["seeds"].is_empty() else "TILLED - NO SEEDS"
+				txt = ("%s  PLANT SEED" % key) if not Field.store["seeds"].is_empty() else "NO SEEDS - FIND SOME OUTSIDE"
 				if not bool(pl.get("wet", false)):
 					txt += "  (DRY)"
 			elif int(pl["stage"]) >= 3:

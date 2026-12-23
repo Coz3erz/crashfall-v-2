@@ -109,7 +109,15 @@ func _used(e: Dictionary) -> int:
 	return n
 
 func _text(pos: Vector2, s: String, size: int, col: Color, w := -1.0, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
-	draw_string(_font, pos, s, align, w, size, col)
+	var fs := size
+	if w > 0.0:
+		while fs > 10 and _font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > w:
+			fs -= 1
+		if _font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > w:
+			while s.length() > 3 and _font.get_string_size(s + "..", HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > w:
+				s = s.left(s.length() - 1)
+			s += ".."
+	draw_string(_font, pos, s, align, w, fs, col)
 
 func _panel(r: Rect2, fill: Color) -> void:
 	draw_rect(Rect2(r.position + Vector2(6, 6), r.size), Color(0, 0, 0, 0.35))
@@ -160,8 +168,7 @@ func _draw() -> void:
 		_slot(r, e, left, r.has_point(get_local_mouse_position()))
 		_text(r.position + Vector2(2, SLOT + 16), str(i + 1), 12, INK.lightened(0.35))
 		_hits.append([r, "belt", i])
-	_text(o + Vector2(24, 290), "click or 1-6: put on table", 12, INK.lightened(0.3))
-	_text(o + Vector2(24, 306), "click a table slot: take back", 12, INK.lightened(0.3))
+	_text(o + Vector2(24, 296), "Click to add / remove", 12, INK.lightened(0.3), 210.0)
 
 	# ---- table
 	var tx := o.x + 260.0
@@ -193,7 +200,7 @@ func _draw() -> void:
 	_text(wr.position + Vector2(0, 27), ("CRAFT" if not lab else "BREW") + "  [ENTER]", 16, INK, 200.0, HORIZONTAL_ALIGNMENT_CENTER)
 	_hits.append([wr, "work", 0])
 	if _flash > 0.0 and _msg != "":
-		_text(Vector2(tx, o.y + H - 26), _msg, 14, Color(0.45, 0.15, 0.1, minf(1.0, _flash)), 400.0)
+		_text(Vector2(tx, o.y + H - 26), _msg.split(" - ")[0], 14, Color(0.45, 0.15, 0.1, minf(1.0, _flash)), 330.0)
 
 	# ---- notebook (the bench's own journal)
 	var nb := Rect2(o + Vector2(W - 250, 60), Vector2(226, H - 84))
@@ -216,27 +223,28 @@ func _draw() -> void:
 
 func _preview() -> Dictionary:
 	if st.slots.is_empty():
-		return {"label": "Put things on the table.", "sub": ("2 items -> 1 craft. Costs rover weight tomorrow." if not _lab() else "2-4 ingredients, at least one pod or brew.")}
+		return {"label": "Add two things." if not _lab() else "Add a pod or brew + more.", "sub": ""}
 	if not _lab():
 		var pv: Array = Field.craft_preview(st.slots)
 		if pv.is_empty():
-			return {"label": "Nothing I know how to make." if st.slots.size() == 2 else "Needs a second thing.", "sub": "Try other pairs. New recipes get written down."}
+			return {"label": "No recipe." if st.slots.size() == 2 else "Add one more.", "sub": ""}
 		var adds: Array = pv[0]
-		return {"entry": adds[0], "n": adds.size(), "label": str(pv[2]), "sub": "-%d KG off tomorrow's rover" % int(pv[1]), "ok": true}
+		return {"entry": adds[0], "n": adds.size(), "label": str(pv[2]), "sub": "-%d KG tomorrow" % int(pv[1]), "ok": true}
 	var has_base := false
 	for s in st.slots:
 		has_base = has_base or s["kind"] == "pods" or s["kind"] == "brews"
 	if not has_base or st.slots.size() < 2:
-		return {"label": "Needs a pod or brew + something.", "sub": "Additives: Water, Ice, Meteor, Regolith, Brine, Sulfur, Salt, Lichen."}
+		return {"label": "Needs a pod or brew.", "sub": ""}
 	var res: Dictionary = Field.brew_mix(st.slots, true)
 	if res.is_empty():
-		return {"label": "It would fizzle.", "sub": "The genes cancel each other out."}
+		return {"label": "It would fizzle.", "sub": ""}
 	var gs: Array = Field.brew_genes(res)
 	var parts: Array = []
 	for g in gs:
 		parts.append("%s x%s" % [g, str(res[g])])
 	return {"entry": {"kind": "brews", "genes": gs, "data": res}, "n": 1, "label": Field.plant_name(gs), "sub": ", ".join(parts), "ok": true}
 
+## Only what I've actually discovered: no walls of text.
 func _notes() -> Array:
 	var out: Array = []
 	if not _lab():
@@ -247,16 +255,11 @@ func _notes() -> Array:
 			if known.has(k):
 				out.append("%s = %s" % [str(k).replace("+", " + "), Field.RECIPES[k][0]])
 		if out.is_empty():
-			out.append("Nothing written yet.")
-			out.append("Scrap + Scrap makes")
-			out.append("something useful...")
-		out.append("Seed + Seed = spliced seed")
-		out.append("Pod + Regolith = its seed")
+			out.append("Sticks + Iron = Hoe")
 	else:
-		for k in Field.BREW_ADD:
-			out.append("%s:" % k)
-			out.append("  " + str(Field.BREW_ADD[k]))
 		var b: Array = Field.known("brew")
-		if not b.is_empty():
-			out.append("Brewed: " + ", ".join(b.slice(0, 6)))
+		for n in b:
+			out.append(str(n))
+		if out.is_empty():
+			out.append("Nothing brewed yet.")
 	return out

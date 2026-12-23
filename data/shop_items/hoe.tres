@@ -4,17 +4,17 @@
 
 [resource]
 script = ExtResource("1_si")
-id = "Hand Tiller"
-name = "Hand Tiller"
-description = "Lets you till hard soil for the rest of the day, no disaster needed."
-cost = 200.0
+id = "Hoe"
+name = "Hoe"
+description = "Breaks hard ground so you can plant. Keep it on the belt. Never wears out."
+cost = 100.0
 max_limit = 1
 effect_type = "carry"
 effect_value = 0.0
 category = "GARDEN"
 rarity = 0
-in_shop = true
+in_shop = false
 unlock_day = 1
-sort_order = 84
+sort_order = 47
 icon = [{"shape": "circle", "pos": [0.5, 0.5], "r": 0.25}]
-diagram = [{"shape": "circle", "pos": [0.5, 0.5], "r": 0.25}, {"shape": "label", "pos": [0.5, 0.92], "text": "HAND TILLER"}]
+diagram = [{"shape": "circle", "pos": [0.5, 0.5], "r": 0.25}, {"shape": "label", "pos": [0.5, 0.92], "text": "HOE"}]

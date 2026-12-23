@@ -686,6 +686,23 @@ func _setup_background_music() -> void:
 	if AudioServer.get_bus_index("Music") != -1:
 		music_player.bus = &"Music"
 
+	# ONLY two tracks in game, taking turns: the user's ambience + the original title track.
+	var tracks: Array = []
+	if background_music != null:
+		tracks.append(background_music)
+	if ResourceLoader.exists(OLD_TRACK):
+		tracks.append(load(OLD_TRACK))
+	if tracks.size() >= 2:
+		var i := [0]
+		music_player.stream = _no_loop(tracks[0])
+		music_player.finished.connect(func():
+			if is_instance_valid(music_player):
+				i[0] = (i[0] + 1) % tracks.size()
+				music_player.stream = _no_loop(tracks[i[0]])
+				music_player.play())
+		add_child(music_player)
+		music_player.play()
+		return
 	if background_music != null:
 		var st := background_music.duplicate()
 		if "loop" in st:
@@ -705,6 +722,14 @@ func _setup_background_music() -> void:
 	)
 	add_child(music_player)
 	music_player.play()
+
+const OLD_TRACK := "res://sounds/music/cozy-music-complete-lite/ogg/late-night-study.ogg"
+
+func _no_loop(s: AudioStream) -> AudioStream:
+	var st: AudioStream = s.duplicate()
+	if "loop" in st:
+		st.loop = false
+	return st
 
 func _generate_space_music_loop_wav() -> AudioStreamWAV:
 	var mix_rate: int = 22050

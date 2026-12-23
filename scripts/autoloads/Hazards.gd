@@ -220,6 +220,10 @@ func demo(kind: String) -> void:
 ## can also stack on top of a primary one.
 func _secondary_pool() -> Array:
 	var pool: Array = Disasters.KINDS.duplicate()
+	if not GameManager.endless:   # campaign keeps it small: quake + frost, surges from day 4
+		pool = ["Marsquake", "Frost Front"]
+		if GameManager.current_sol >= 4:
+			pool.append("Power Surge")
 	if not BaseManager.has_module("Reactor"):
 		pool.erase("Power Surge")
 	if get_tree().get_nodes_in_group("wires").is_empty():
@@ -236,8 +240,8 @@ func _start_disaster(kind: String = "") -> void:
 
 ## Maybe pile a secondary disaster on top of the primary that just started.
 func _stack_secondary() -> void:
-	if GameManager.current_sol < 3 or disasters.active():
-		return
+	if not GameManager.endless or disasters.active():
+		return   # stacking is endless-only
 	var chance := 0.22 + 0.03 * minf(float(GameManager.depth()) if GameManager.endless else 0.0, 6.0)
 	if GameManager.endless:
 		chance += 0.1
@@ -255,7 +259,7 @@ func _stack_secondary() -> void:
 
 func _launch() -> void:
 	_hazard_count += 1
-	if GameManager.current_sol >= 2 and randf() < (0.35 if GameManager.endless else 0.25):
+	if GameManager.current_sol >= 3 and randf() < (0.35 if GameManager.endless else 0.2):
 		_start_disaster()
 		return
 	_launch_primary()

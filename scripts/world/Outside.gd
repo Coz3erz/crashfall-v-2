@@ -92,14 +92,22 @@ func _make(k: Vector2i) -> void:
 		var node := ResNode.new()
 		node.id = id
 		node.kind = _pick_kind(r, dist)
+		if node.kind == "sinkhole" or node.kind == "geyser":
+			node.queue_free()
+			var hz := Hazard.new()
+			hz.kind = node.kind
+			hz.phase = r.randf() * 6.0
+			ch.add_child(hz)
+			hz.global_position = at.snapped(Vector2(4, 4))
+			continue
 		node.rich = 1 + int(dist > 2600.0) + int(dist > 5200.0)
 		ch.add_child(node)
 		node.global_position = at.snapped(Vector2(4, 4))
 
 func _pick_kind(r: RandomNumberGenerator, dist: float) -> String:
-	var pool := ["iron", "iron", "scrap", "scrap", "puddle", "puddle", "salt", "vent", "crater"]
+	var pool := ["iron", "iron", "scrap", "puddle", "puddle", "seed", "seed", "crater", "sinkhole", "geyser"]
 	if dist > 2200.0:
-		pool.append_array(["lichen", "vent", "crater"])
+		pool.append_array(["salt", "vent", "seed", "sinkhole", "geyser"])
 	if dist > 4500.0:
 		pool.append_array(["lichen", "lichen"])
 	return pool[r.randi() % pool.size()]
@@ -123,9 +131,9 @@ class Chunk extends Node2D:
 # ================================================================ resource node
 class ResNode extends Node2D:
 	const GIVES := {"iron": "Iron Nodule", "scrap": "Scrap Metal", "puddle": "Brine", "salt": "Perchlorate Salt",
-		"vent": "Sulfur Crust", "lichen": "Glow Lichen", "crater": "Meteor Shard"}
+		"vent": "Sulfur Crust", "lichen": "Glow Lichen", "crater": "Meteor Shard", "seed": ""}
 	const LABEL := {"iron": "IRON ROCK", "scrap": "WRECKAGE", "puddle": "BRINE PUDDLE", "salt": "SALT FLAT",
-		"vent": "SULFUR VENT", "lichen": "GLOW LICHEN", "crater": "SMALL CRATER"}
+		"vent": "SULFUR VENT", "lichen": "GLOW LICHEN", "crater": "SMALL CRATER", "seed": "SPROUT - DIG UP SEED"}
 	const HOLD := 1.2
 	var id := ""
 	var kind := "iron"
@@ -165,7 +173,11 @@ class ResNode extends Node2D:
 		var item: String = GIVES[kind]
 		var n := rich if kind != "lichen" else 1
 		var adds: Array = []
-		for i in n:
+		if kind == "seed":
+			n = 1
+			item = "seed"
+			adds.append({"kind": "seeds", "data": Field.call("_rand_seed")})
+		for i in (n if kind != "seed" else 0):
 			adds.append({"kind": "item", "id": item})
 		if not Field._commit([], adds):
 			_hold = 0.0
@@ -226,6 +238,14 @@ class ResNode extends Node2D:
 				for s in [[-4, -2], [-1, -3], [2, -2], [0, -1], [3, -1]]:
 					_px(s[0], s[1], 1, 2, Color(0.4, 1.0, 0.55).lightened(0.3 * g))
 					_px(s[0], s[1] - 1, 1, 1, Color(1.0, 0.95, 0.5, g))
+			"seed":
+				_px(-4, 0, 8, 2, o)
+				_px(-3, 0, 6, 1, Color(0.42, 0.22, 0.14))
+				var sw := roundf(sin(_t * 2.0) * 0.5)
+				for s2 in [[-2, -3, 1], [0, -4, -1], [2, -3, 1]]:
+					_px(s2[0] + sw, s2[1], 1, 3, Color(0.35, 0.7, 0.35))
+					_px(s2[0] + s2[2] + sw, s2[1], 1, 1, Color(0.5, 0.9, 0.45))
+				_px(-1 + sw, -5, 2, 1, Color(0.95, 0.85, 0.4, 0.6 + 0.4 * sin(_t * 3.0)))
 			"crater":
 				_px(-9, -3, 18, 6, Color(0.35, 0.16, 0.1))
 				_px(-7, -2, 14, 4, Color(0.25, 0.11, 0.07))
@@ -243,116 +263,232 @@ class ResNode extends Node2D:
 				draw_rect(Rect2(-24, 14, 48, 6), o)
 				draw_rect(Rect2(-23, 15, 46.0 * _hold / HOLD, 4), Color(0.55, 1.0, 0.6))
 
+# ================================================================ outdoor hazards
+## sinkhole: a dark crack that's easy to miss. Step on it and the ground gives: damage + you're stuck a moment.
+## geyser: a CO2 vent that rumbles, then erupts every ~7 s. Caught in the blast = damage + knocked back.
+class Hazard extends Node2D:
+	var kind := "sinkhole"
+	var phase := 0.0
+	var _t := 0.0
+	var _cd := 0.0
+	var _erupt := 0.0
+
+	func _ready() -> void:
+		z_index = 1
+		_t = phase
+
+	func _process(d: float) -> void:
+		_t += d
+		_cd = maxf(0.0, _cd - d)
+		var p := get_tree().get_first_node_in_group("player") as Node2D
+		var live := GameManager.current_phase == GameManager.Phase.SURVIVE
+		var dist := INF
+		if p != null and "is_outside" in p and p.is_outside:
+			dist = p.global_position.distance_to(global_position)
+		match kind:
+			"sinkhole":
+				if dist < 40.0 and _cd <= 0.0 and live:
+					_cd = 3.0
+					Hazards._damage(10.0, "SWALLOWED BY A SINKHOLE")
+					Hazards.slow_left = maxf(Hazards.slow_left, 1.5)
+					Hazards.shake(10.0)
+					GameAudio.sfx("meteor_impact", -10.0, 0.2, 0.0)
+					Field._say("SINKHOLE!", "The ground gave way under me.", "danger")
+			"geyser":
+				var cyc := fmod(_t, 7.0)
+				_erupt = 1.0 if cyc > 5.8 else 0.0
+				if _erupt > 0.0 and dist < 90.0 and _cd <= 0.0 and live:
+					_cd = 1.5
+					Hazards._damage(12.0, "BLASTED BY A CO2 GEYSER")
+					Hazards.shake(14.0)
+					if "_move_vel" in p:
+						p._move_vel += (p.global_position - global_position).normalized() * 700.0
+					Field._say("GEYSER!", "It rumbles before it blows. Keep clear.", "danger")
+		if dist < 1000.0:
+			queue_redraw()
+
+	func _px(x: float, y: float, w: float, h: float, c: Color) -> void:
+		draw_rect(Rect2(x * 4.0, y * 4.0, w * 4.0, h * 4.0), c)
+
+	func _draw() -> void:
+		var o := Color(0.047, 0.055, 0.094)
+		match kind:
+			"sinkhole":
+				_px(-6, -2, 12, 4, Color(0.28, 0.13, 0.08, 0.55))
+				_px(-4, -1, 8, 2, Color(0.12, 0.06, 0.04, 0.85))
+				for c in [[-7, 0], [6, -1], [-2, 2], [3, 2], [-5, -2]]:
+					_px(c[0], c[1], 2, 1, Color(0.2, 0.1, 0.06, 0.7))
+			"geyser":
+				var cyc := fmod(_t, 7.0)
+				var warn := cyc > 4.2 and cyc <= 5.8
+				var jit := (randf() - 0.5) * 2.0 if warn else 0.0
+				_px(-5 + jit * 0.25, -1, 10, 3, o)
+				_px(-4 + jit * 0.25, -1, 8, 2, Color(0.45, 0.32, 0.28))
+				_px(-2, -1, 4, 1, Color(0.08, 0.05, 0.04))
+				if warn:
+					for i in 3:
+						_px(-3 + i * 2 + jit, -2 - fmod(_t * 6.0 + i, 2.0), 1, 1, Color(0.9, 0.9, 0.95, 0.6))
+				if cyc > 5.8:
+					var k := (cyc - 5.8) / 1.2
+					for i in 14:
+						var y := -2.0 - float(i) * 3.0 * (0.6 + 0.4 * sin(k * PI))
+						var w := 2.0 + float(i) * 0.45
+						_px(-w * 0.5 + sin(_t * 20.0 + i) * 0.6, y, w, 3, Color(0.92, 0.94, 1.0, 0.75 - float(i) * 0.04))
+					draw_circle(Vector2.ZERO, 90.0, Color(1, 1, 1, 0.05))
+
 # ================================================================ the dust devil
 class Devil extends Node2D:
-	const HEIGHT := 680.0
-	const REACH := 900.0       ## starts pulling here
-	const CORE := 130.0        ## shreds + steals here
+	const HEIGHT := 520.0
+	const REACH := 700.0       ## starts pulling here
+	const CORE := 120.0        ## hurts + steals here
 	var home := Vector2.ZERO
 	var vel := Vector2.ZERO
 	var _t := 0.0
-	var _steal_cd := 5.0
+	var _hurt_cd := 0.0
+	var _steal_cd := 4.0
 	var _seen := false
 	var _debris: Array = []
+	var _lunge := 0.0
 
 	func _ready() -> void:
 		z_index = 60
 		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		vel = Vector2.from_angle(randf() * TAU) * 60.0
-		for i in 26:
-			_debris.append({"a": randf() * TAU, "h": randf() * HEIGHT * 0.9, "s": randf_range(1.5, 3.5), "big": randi() % 4 == 0})
+		vel = Vector2.from_angle(randf() * TAU) * 120.0
+		for i in 34:
+			_debris.append({"a": randf() * TAU, "h": randf() * HEIGHT * 0.95, "s": randf_range(2.0, 5.0), "big": randi() % 4 == 0})
+
+	## Only out there from day 4 (after day 3) in the campaign; always in endless.
+	func active() -> bool:
+		return GameManager.endless or GameManager.current_sol > 3
 
 	func _storm() -> bool:
 		return Hazards._state == Hazards.S.STORM
 
 	func _process(d: float) -> void:
+		visible = active()
+		if not visible:
+			return
 		_t += d
+		_hurt_cd = maxf(0.0, _hurt_cd - d)
 		var p := get_tree().get_first_node_in_group("player") as Node2D
 		var outside: bool = p != null and "is_outside" in p and p.is_outside
-		# wander: a slow orbit around the base area, drifting toward the player when they're out
 		var to_home := home - global_position
-		var steer := Vector2.ZERO
-		if to_home.length() > 2600.0:
-			steer += to_home.normalized() * 40.0
-		elif to_home.length() < 700.0:
-			steer -= to_home.normalized() * 40.0
-		if outside and p.global_position.distance_to(global_position) < 2000.0:
-			steer += (p.global_position - global_position).normalized() * 16.0
-		vel = (vel + (steer + Vector2.from_angle(_t * 0.4) * 20.0) * d).limit_length(95.0 if _storm() else 70.0)
-		global_position += vel * d
+		var steer := Vector2.from_angle(_t * 0.7) * 60.0
+		if to_home.length() > 2200.0:
+			steer += to_home.normalized() * 90.0
+		var max_v := 150.0
 		if outside:
+			var to_p := p.global_position - global_position
+			if to_p.length() < 1600.0:
+				# it hunts you: drifts in, then every few seconds LUNGES
+				steer += to_p.normalized() * 110.0
+				_lunge -= d
+				if _lunge <= 0.0 and to_p.length() < 900.0:
+					_lunge = randf_range(4.0, 6.0)
+					vel = to_p.normalized() * 380.0
+					GameAudio.sfx("ui_slide", -6.0, 0.3, 0.0)
+				max_v = 240.0
+		if _storm():
+			max_v *= 1.35
+		vel = (vel + steer * d * 2.0).limit_length(maxf(max_v, vel.length() - 200.0 * d))
+		global_position += vel * d
+		if outside and GameManager.current_phase == GameManager.Phase.SURVIVE:
 			var dist := p.global_position.distance_to(global_position)
 			if dist < REACH and not _seen:
 				_seen = true
 				Journal.trigger("event:devil")
-				Field._say("THE DUST DEVIL", "It's pulling at me. Stay out of its reach, or anchor with a Grapple Line.", "warn")
-			if dist < CORE and GameManager.current_phase == GameManager.Phase.SURVIVE:
+				Field._say("DUST DEVIL!", "Get away from it!", "danger")
+			if dist < CORE:
+				if _hurt_cd <= 0.0:
+					_hurt_cd = 0.5
+					Hazards._damage(6.0 if not _storm() else 9.0, "SHREDDED BY THE DUST DEVIL")
+					Hazards.shake(6.0)
 				if Field.k_of("ANCHOR") <= 0.0:
 					_steal_cd -= d
 					if _steal_cd <= 0.0:
-						_steal_cd = 5.0
+						_steal_cd = 4.0
 						var took: String = Field.steal()
 						if took != "":
 							_fling(took)
 			else:
-				_steal_cd = minf(5.0, _steal_cd + d)
-		if global_position.distance_to(get_viewport().get_camera_2d().get_screen_center_position() if get_viewport().get_camera_2d() != null else global_position) < 1600.0:
+				_steal_cd = minf(4.0, _steal_cd + d)
+		var cam := get_viewport().get_camera_2d()
+		if cam == null or global_position.distance_to(cam.get_screen_center_position()) < 1500.0:
 			queue_redraw()
 
 	## Stolen things land somewhere out on the plain.
 	func _fling(id: String) -> void:
-		Field.spawn_pickup(id, global_position + Vector2.from_angle(randf() * TAU) * randf_range(600.0, 1100.0), get_parent())
-		Field._say("THE DEVIL TOOK MY " + id.to_upper(), "It'll drop it somewhere out there.", "danger")
+		Field.spawn_pickup(id, global_position + Vector2.from_angle(randf() * TAU) * randf_range(500.0, 900.0), get_parent())
+		Field._say("IT TOOK MY " + id.to_upper(), "", "danger")
 
+	## Strong near the core, but a straight run (300) always gets you out.
 	func pull_at(pos: Vector2) -> Vector2:
-		if Field.k_of("ANCHOR") > 0.0:
+		if not active() or Field.k_of("ANCHOR") > 0.0:
 			return Vector2.ZERO
 		var to := global_position - pos
 		var dist := to.length()
 		if dist >= REACH or dist < 1.0:
 			return Vector2.ZERO
-		# always weaker than walking speed (300): it slows you down, it never traps you
 		var k := 1.0 - dist / REACH
-		var strength := 80.0 * k * k + 15.0 * k
+		var strength := 230.0 * k * k + 30.0 * k
 		if _storm():
-			strength *= 1.3
-		var tangent := to.orthogonal().normalized() * strength * 0.2
-		return (to.normalized() * strength + tangent).limit_length(100.0)
+			strength *= 1.2
+		var tangent := to.orthogonal().normalized() * strength * 0.45   # it spins you around it
+		return (to.normalized() * strength + tangent).limit_length(240.0)
 
 	func _draw() -> void:
-		draw_rect(Rect2(-150, -20, 300, 40), Color(0, 0, 0, 0.22))
-		draw_rect(Rect2(-110, -12, 220, 24), Color(0, 0, 0, 0.18))
-		var cols := [Color(0.55, 0.28, 0.15, 0.85), Color(0.7, 0.4, 0.22, 0.8), Color(0.84, 0.54, 0.32, 0.72), Color(0.62, 0.34, 0.19, 0.8)]
-		var bands := 34
-		for i in bands:
-			var u := float(i) / bands
+		if not visible:
+			return
+		var o := Color(0.047, 0.055, 0.094)
+		# ground: dark scoured ring + a churning dust skirt
+		draw_circle(Vector2.ZERO, 150.0, Color(0, 0, 0, 0.18))
+		for i in 18:
+			var a := TAU * i / 18.0 + _t * 3.0
+			var r := 90.0 + sin(_t * 5.0 + i) * 20.0
+			var p := Vector2(cos(a) * r, sin(a) * r * 0.25)
+			var s := 16.0 + fmod(float(i) * 7.0, 12.0)
+			draw_rect(Rect2((p - Vector2(s, s * 0.5) * 0.5).snapped(Vector2(4, 4)), Vector2(s, s * 0.5).snapped(Vector2(4, 4))), Color(0.78, 0.48, 0.28, 0.55))
+		# the funnel: rows of rotating bands, lit on the left, shadowed on the right
+		var rows := 40
+		for i in rows:
+			var u := float(i) / rows
 			var y := -u * HEIGHT
-			var w := 56.0 + pow(u, 1.4) * 340.0
-			var off := roundf(sin(_t * 3.0 + i * 0.45) * (8.0 + u * 60.0) / 4.0) * 4.0
-			var c: Color = cols[(i + int(_t * 6.0)) % 4]
-			var h := 24.0
-			draw_rect(Rect2(Vector2(off - w * 0.5, y - h).snapped(Vector2(4, 4)), Vector2(w, h).snapped(Vector2(4, 4))), c)
-			# darker inner swirl
-			var sx := roundf(cos(_t * 5.0 + i * 0.8) * w * 0.3 / 4.0) * 4.0
-			draw_rect(Rect2(Vector2(off + sx - w * 0.15, y - h + 4).snapped(Vector2(4, 4)), Vector2(w * 0.3, 12).snapped(Vector2(4, 4))), Color(0.4, 0.18, 0.1, 0.45))
-			# bright streaks on the rim
-			if i % 2 == 0:
-				var rx := roundf(sin(_t * 7.0 + i) * w * 0.5 / 4.0) * 4.0
-				draw_rect(Rect2(Vector2(off + rx - 8, y - h).snapped(Vector2(4, 4)), Vector2(16, 4)), Color(0.98, 0.78, 0.52, 0.8))
-		# debris orbiting the column
+			var w := 36.0 + pow(u, 1.6) * 300.0
+			var sway := sin(_t * 2.2 + u * 5.0) * (10.0 + u * 70.0) + sin(_t * 0.9) * u * 40.0
+			var x0 := sway - w * 0.5
+			var h := 16.0
+			var segs := maxi(4, int(w / 16.0))
+			for sgi in segs:
+				var sx := x0 + float(sgi) * w / segs
+				var side := float(sgi) / segs
+				var band := fposmod(side * 3.0 - _t * 2.6 + u * 4.0, 1.0)
+				var c := Color(0.8, 0.52, 0.32) if side < 0.3 else (Color(0.66, 0.38, 0.22) if side < 0.72 else Color(0.46, 0.24, 0.14))
+				if band < 0.18:
+					c = c.lightened(0.18)
+				elif band > 0.82:
+					c = c.darkened(0.2)
+				var a := 0.55 + 0.35 * (1.0 - u)
+				draw_rect(Rect2(Vector2(sx, y - h).snapped(Vector2(4, 4)), Vector2(w / segs + 4.0, h).snapped(Vector2(4, 4))), Color(c, a))
+			# hard outline pixels on the edges so it reads against the ground
+			draw_rect(Rect2(Vector2(x0 - 4.0, y - h).snapped(Vector2(4, 4)), Vector2(4, h)), Color(o, 0.5))
+			draw_rect(Rect2(Vector2(x0 + w, y - h).snapped(Vector2(4, 4)), Vector2(4, h)), Color(o, 0.5))
+		# debris whipping around it (behind = dim, in front = solid)
 		for db in _debris:
 			var a: float = db["a"] + _t * db["s"]
 			var u: float = db["h"] / HEIGHT
-			var rad := 40.0 + pow(u, 1.4) * 190.0
-			var x := cos(a) * rad + sin(_t * 3.0 + u * 15.0) * (8.0 + u * 60.0)
-			var y: float = -db["h"] + sin(a) * 10.0
+			var rad := 26.0 + pow(u, 1.6) * 160.0
+			var sway := sin(_t * 2.2 + u * 5.0) * (10.0 + u * 70.0) + sin(_t * 0.9) * u * 40.0
+			var p := Vector2(cos(a) * rad + sway, -db["h"] + sin(a) * 8.0)
 			var front := sin(a) > 0.0
 			var s := 8.0 if db["big"] else 4.0
-			draw_rect(Rect2(Vector2(x, y).snapped(Vector2(4, 4)), Vector2(s, s)), Color(0.3, 0.27, 0.3) if front else Color(0.25, 0.12, 0.08, 0.7))
+			draw_rect(Rect2(p.snapped(Vector2(4, 4)), Vector2(s, s)), Color(0.32, 0.28, 0.3) if front else Color(0.3, 0.15, 0.09, 0.6))
 			if db["big"] and front:
-				draw_rect(Rect2(Vector2(x, y).snapped(Vector2(4, 4)), Vector2(4, 4)), Color(0.55, 0.55, 0.6))
-		# dust skirt at the base
-		for i in 12:
-			var a := TAU * i / 12.0 + _t * 1.5
-			var p := Vector2(cos(a) * 120.0, sin(a) * 18.0)
-			draw_rect(Rect2(p.snapped(Vector2(4, 4)) - Vector2(10, 8), Vector2(20, 12)), Color(0.75, 0.45, 0.26, 0.5))
+				draw_rect(Rect2(p.snapped(Vector2(4, 4)), Vector2(4, 4)), Color(0.6, 0.6, 0.66))
+		# static sparks inside the funnel
+		if fmod(_t, 0.9) < 0.08:
+			var sy := -randf_range(0.2, 0.8) * HEIGHT
+			var px := Vector2(randf_range(-30, 30), sy)
+			for j in 4:
+				var q := px + Vector2(randf_range(-20, 20), randf_range(10, 26))
+				draw_line(px.snapped(Vector2(4, 4)), q.snapped(Vector2(4, 4)), Color(0.85, 0.9, 1.0, 0.9), 2.0)
+				px = q

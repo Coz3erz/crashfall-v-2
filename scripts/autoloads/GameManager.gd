@@ -105,7 +105,36 @@ func _weighted(pool: Array, n: int, r: RandomNumberGenerator) -> Array[String]:
 				break
 	return out
 
+## Campaign: day 1 is just the 4 base items. Each later day adds a couple more to the SAME list
+## (no rotating / brewing / special slots, no reroll). Endless keeps the rotating sheet.
+const CAMPAIGN_UNLOCKS := {
+	2: ["Sticks", "Iron Nodule"],
+	3: ["Comms", "Water Flask"],
+	4: ["Magnetic Cables", "Heat Pack"],
+	5: ["Patch Kit", "O2 Canister"],
+	6: ["Hazard Scanner", "Solar Splitter"],
+	7: ["Overclock Chip"],
+}
+
+func is_new(id: String) -> bool:
+	return not endless and current_sol > 1 and (CAMPAIGN_UNLOCKS.get(current_sol, []) as Array).has(id)
+
 func roll_offer() -> void:
+	if not endless:
+		sec_core.clear()
+		sec_rot.clear()
+		sec_brew.clear()
+		special_id = ""
+		for it in ShopCatalog.items():
+			if it.in_shop and it.core:
+				sec_core.append(it.id)
+		for d in CAMPAIGN_UNLOCKS:
+			if int(d) <= current_sol:
+				for id in CAMPAIGN_UNLOCKS[d]:
+					if ShopCatalog.by_id(id) != null and not sec_core.has(id):
+						sec_core.append(id)
+		_rebuild_offer()
+		return
 	var r := _rng(rerolls)
 	sec_core.clear()
 	var rot_pool: Array = []
@@ -148,6 +177,8 @@ func natural(id: String) -> bool:
 
 ## SPECIAL ORDER: any rover item, one unit, cycled on the sheet.
 func cycle_special(dir: int) -> void:
+	if not endless:
+		return
 	var pool: Array[String] = []
 	for it in ShopCatalog.items():
 		if it.in_shop and not it.core and not natural(it.id):
@@ -166,7 +197,7 @@ func prefill_order() -> void:
 		if refundable(k) > 0:
 			return   # an order is already on the sheet (resumed save)
 	for k in last_order.keys():
-		if not offer.has(k):
+		if endless and not offer.has(k):
 			var it := ShopCatalog.by_id(k)
 			if it != null and it.in_shop and not it.core:
 				special_id = k

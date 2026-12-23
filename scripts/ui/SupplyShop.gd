@@ -87,6 +87,8 @@ func _section(id: String) -> String:
 func _draw_header(sec: String, r: Rect2, fs: int) -> void:
 	var hfs := maxi(fs - 4, 11)
 	var t: String = SECTION_TITLES.get(sec, sec)
+	if not GameManager.endless:
+		t = "ROVER SUPPLIES"
 	var y := r.position.y + r.size.y * 0.72
 	draw_string(font, Vector2(r.position.x, y), t, HORIZONTAL_ALIGNMENT_LEFT, -1, hfs, STAMP)
 	var tw := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, hfs).x
@@ -293,6 +295,8 @@ func _draw_row(i: int, r: Rect2, fs: int) -> void:
 		Diagram.marker(self, Rect2(name_x - 6.0, cy - nfs * 0.75, tw + 12.0, nfs * 1.4), MARKER, i, _out(_hl))
 	draw_string(font, Vector2(name_x, text_y), label, HORIZONTAL_ALIGNMENT_LEFT, name_w, nfs, INK if (can or qty > 0) else INK_SOFT)
 	draw_string(font, Vector2(kg_x, text_y), kg, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs, INK_SOFT)
+	if GameManager.is_new(it.id):
+		draw_string(font, Vector2(ibox.position.x - 4.0, ibox.position.y + 2.0), "NEW", HORIZONTAL_ALIGNMENT_LEFT, -1, maxi(sfs - 2, 10), STAMP)
 	_circle_button(minus_c, b * 0.62, false, qty > 0 and GameManager.refundable(it.id) > 0, i)
 	_circle_button(plus_c, b * 0.62, true, can, i + 7)
 	_minus_hits.append(Rect2(minus_c - Vector2.ONE * b, Vector2.ONE * b * 2.0))
@@ -367,6 +371,8 @@ func _draw_footer(r: Rect2, fs: int) -> void:
 		Diagram.marker(self, Rect2(cpos + Vector2(-6, -fs - 2), Vector2(cw + 12, fs + 10)), MARKER, 12)
 	draw_string(font, cpos, clear, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, INK if clear_sel else INK_SOFT)
 	_bottom_hits.append(Rect2(cpos + Vector2(-10, -fs - 8), Vector2(cw + 20, fs + 20)))
+	if not GameManager.endless:
+		return
 	var rr := "REROLL -%dKG" % int(GameManager.reroll_cost())
 	var rw := font.get_string_size(rr, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var rpos := Vector2(cpos.x + cw + 40.0, by)
@@ -478,19 +484,19 @@ func _input(event: InputEvent) -> void:
 				_select_row(items.size() - 1 if focus_on_bottom else posmod(selected_index - 1, items.size()))
 			KEY_DOWN, KEY_S:
 				if focus_on_bottom:
-					_select_bottom(posmod(selected_bottom_index + 1, 3))
+					_select_bottom(posmod(selected_bottom_index + 1, _nb()))
 				elif selected_index < items.size() - 1:
 					_select_row(selected_index + 1)
 				else:
 					_select_bottom(0)
 			KEY_LEFT, KEY_A, KEY_MINUS:
 				if focus_on_bottom:
-					_select_bottom(posmod(selected_bottom_index - 1, 3))
+					_select_bottom(posmod(selected_bottom_index - 1, _nb()))
 				else:
 					_adjust(selected_index, -1)
 			KEY_RIGHT, KEY_D, KEY_EQUAL, KEY_PLUS:
 				if focus_on_bottom:
-					_select_bottom(posmod(selected_bottom_index + 1, 3))
+					_select_bottom(posmod(selected_bottom_index + 1, _nb()))
 				else:
 					_adjust(selected_index, 1)
 			KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
@@ -512,6 +518,9 @@ func _select_row(i: int) -> void:
 		selected_index = i
 		_hl = 0.0
 		_beep(1.05 + 0.03 * i)
+
+func _nb() -> int:
+	return 3 if GameManager.endless else 2
 
 func _select_bottom(i: int) -> void:
 	if not focus_on_bottom or selected_bottom_index != i:
@@ -540,6 +549,8 @@ func _rotating_refund() -> float:
 
 func _execute_bottom(i: int) -> void:
 	if i == 2:
+		if not GameManager.endless:
+			return
 		if GameManager.try_reroll():
 			_refresh_items()
 			for k in items.size():
