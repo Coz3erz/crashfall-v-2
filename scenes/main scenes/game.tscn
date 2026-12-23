@@ -1,6 +1,7 @@
 [gd_scene format=4 uid="uid://65xbkmaftctv"]
 
 [ext_resource type="Script" uid="uid://qtt8yjcwxlls" path="res://scripts/main scenes/game.gd" id="1_nhvkb"]
+[ext_resource type="AudioStream" uid="uid://r070lsvl8iub" path="res://sounds/music/crashfall_ambience_1.mp3" id="2_rg686"]
 [ext_resource type="AudioStream" uid="uid://druwnf3l0duu7" path="res://sounds/cutscene/cutscene.wav" id="3_243y7"]
 [ext_resource type="PackedScene" uid="uid://bq52wni01fcr2" path="res://scenes/entities/player.tscn" id="4_vqc5o"]
 [ext_resource type="AudioStream" uid="uid://08n8kgkq3efk" path="res://sounds/cutscene/key_type.mp3" id="5_kcxwd"]
@@ -31,6 +32,7 @@ fill_from = Vector2(1, 1)
 
 [node name="Game" type="Node2D" unique_id=1192000315]
 script = ExtResource("1_nhvkb")
+background_music = ExtResource("2_rg686")
 wind_sfx = ExtResource("3_243y7")
 card_type_sfx = ExtResource("5_kcxwd")
 win_scene = "uid://43bvj7y0jh8b"
