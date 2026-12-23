@@ -55,7 +55,8 @@ func _player() -> Node2D:
 func _process(delta: float) -> void:
 	_t += delta
 	var p := _player()
-	_near = p != null and p.is_outside and p.global_position.distance_to(global_position + Vector2(0, 30)) <= REACH
+	var dd: float = p.global_position.distance_to(global_position + Vector2(0, 30)) if p != null and p.is_outside else INF
+	_near = dd <= REACH and (not BaseManager.outage or Field.claim(self, dd))
 	var fault := BaseManager.outage
 	_light.color = Color(1.0, 0.2, 0.15) if fault else Color(0.4, 1.0, 0.5)
 	_light.energy = (1.3 if fmod(_t, 0.6) < 0.3 else 0.25) if fault else 0.45

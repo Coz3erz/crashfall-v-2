@@ -79,30 +79,17 @@ func _make(k: Vector2i) -> void:
 	add_child(ch)
 	ch.position = Vector2(k) * CHUNK
 	_chunks[k] = ch
+	# no gatherable spots any more: just the odd hazard to watch out for
 	var r := _rng(k, 1)
-	var n := r.randi_range(3, 6)
-	for i in n:
+	for i in r.randi_range(0, 2):
 		var at := ch.position + Vector2(r.randf_range(60, CHUNK - 60), r.randf_range(60, CHUNK - 60))
-		if at.distance_to(origin) < SAFE:
+		if at.distance_to(origin) < SAFE + 300.0:
 			continue
-		var id := "%d,%d,%d" % [k.x, k.y, i]
-		if Field.gathered.has(id):
-			continue
-		var dist := at.distance_to(origin)
-		var node := ResNode.new()
-		node.id = id
-		node.kind = _pick_kind(r, dist)
-		if node.kind == "sinkhole" or node.kind == "geyser":
-			node.queue_free()
-			var hz := Hazard.new()
-			hz.kind = node.kind
-			hz.phase = r.randf() * 6.0
-			ch.add_child(hz)
-			hz.global_position = at.snapped(Vector2(4, 4))
-			continue
-		node.rich = 1 + int(dist > 2600.0) + int(dist > 5200.0)
-		ch.add_child(node)
-		node.global_position = at.snapped(Vector2(4, 4))
+		var hz := Hazard.new()
+		hz.kind = "sinkhole" if r.randf() < 0.5 else "geyser"
+		hz.phase = r.randf() * 6.0
+		ch.add_child(hz)
+		hz.global_position = at.snapped(Vector2(4, 4))
 
 func _pick_kind(r: RandomNumberGenerator, dist: float) -> String:
 	var pool := ["iron", "iron", "scrap", "puddle", "puddle", "seed", "seed", "crater", "sinkhole", "geyser"]

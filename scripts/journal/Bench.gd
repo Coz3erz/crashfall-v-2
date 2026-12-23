@@ -33,7 +33,8 @@ func _player() -> Node2D:
 func _process(delta: float) -> void:
 	_t += delta
 	var p := _player()
-	_near = p != null and not p.is_outside and not p.is_build_mode and p.global_position.distance_to(global_position + Vector2(SIZE.x * 0.5, SIZE.y + 30.0)) <= REACH
+	var dd: float = p.global_position.distance_to(global_position + Vector2(SIZE.x * 0.5, SIZE.y + 30.0)) if p != null and not p.is_outside and not p.is_build_mode else INF
+	_near = dd <= REACH and Field.claim(self, dd)
 	queue_redraw()
 
 func _unhandled_input(event: InputEvent) -> void:

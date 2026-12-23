@@ -32,8 +32,7 @@ const DUR := {"SWIFT": 8.0, "WARM": 20.0, "BREATH": 20.0, "MEND": 15.0, "STEADY"
 	"ANCHOR": 60.0, "FILTER": 90.0, "SLOW": 60.0}
 const CANCEL := [["WARM", "CHILL"], ["SWIFT", "DROWSY"], ["MEND", "BITTER"]]
 const KIT_SLOTS := 6            ## hotbar slots (Baldi-style: few, so every slot matters)
-const PLOTS := 6
-const COLS := 3
+const MAX_PLOTS := 12           ## dirt piles you can have at once
 const GROW_SECONDS := 60.0      ## fallback only; real timing comes from _need() (scales with day length)
 const REACH := 110.0
 
@@ -82,9 +81,7 @@ func _ready() -> void:
 
 # ================================================================ persistence
 func reset() -> void:
-	plots.clear()
-	for i in PLOTS:
-		plots.append({"genes": [], "stage": 0, "grow": 0.0, "soil": 0, "wet": false, "cover": 0})
+	plots.clear()   # no plots at all: the Hoe makes them, anywhere outside
 	store = {"seeds": [], "pods": [], "brews": []}   # no seeds: they have to be found out on the plain
 	flare_today = false
 	owed = 0.0
@@ -105,10 +102,13 @@ func _apply(d: Variant) -> void:
 	for p in d["plots"]:
 		if p is Dictionary:
 			var gs := _genes(p.get("genes"))
+			var pos: Variant = p.get("pos")
+			var has_pos: bool = pos is Array and (pos as Array).size() >= 2
+			if not has_pos and gs.is_empty():
+				continue   # old fixed plots that were never used: gone
 			plots.append({"genes": gs, "stage": clampi(int(p.get("stage", 0)), 0, 3), "grow": float(p.get("grow", 0.0)), "mut": bool(p.get("mut", false)),
-				"soil": clampi(int(p.get("soil", 1 if not gs.is_empty() else 0)), 0, 1), "wet": bool(p.get("wet", false)), "cover": clampi(int(p.get("cover", 0)), 0, 2)})
-	while plots.size() < PLOTS:
-		plots.append({"genes": [], "stage": 0, "grow": 0.0, "soil": 0, "wet": false, "cover": 0})
+				"soil": 1, "wet": bool(p.get("wet", false)), "cover": clampi(int(p.get("cover", 0)), 0, 2),
+				"pos": [float(pos[0]), float(pos[1])] if has_pos else null})
 	var s: Variant = d.get("store", {})
 	store = {"seeds": [], "pods": [], "brews": []}
 	if s is Dictionary:
@@ -293,6 +293,8 @@ func _process(delta: float) -> void:
 	var live := ph == GameManager.Phase.SURVIVE or ph == GameManager.Phase.ROVER
 	var want := ph == GameManager.Phase.SURVIVE and get_tree().get_first_node_in_group("player") != null and get_tree().current_scene != null and get_tree().current_scene.has_method("checkpoint_phase") and not Transition.transitioning
 	_hud_a = move_toward(_hud_a, 1.0 if want else 0.0, delta * (2.0 if want else 6.0))   # fades in after the rover, never pops
+	if _garden_world != null and is_instance_valid(_garden_world) and _garden_nodes.size() != plots.size():
+		_sync_garden()
 	_layer.visible = _hud_a > 0.01
 	_hud.modulate.a = _hud_a
 	_hud.position.y = (1.0 - _hud_a) * 40.0
@@ -534,6 +536,23 @@ func _spend(id: String) -> void:
 	SaveManager.request_checkpoint("field")
 
 var _said := {}
+## Only ONE world prompt ("E READ JOURNAL", "E PLANT"...) at a time: the closest thing wins.
+var _cl_frame := -1
+var _cl_best: Object = null
+var _cl_d := INF
+var _cl_owner: Object = null
+
+func claim(n: Object, d: float) -> bool:
+	var f := Engine.get_process_frames()
+	if f != _cl_frame:
+		_cl_owner = _cl_best
+		_cl_best = null
+		_cl_d = INF
+		_cl_frame = f
+	if d < _cl_d:
+		_cl_d = d
+		_cl_best = n
+	return _cl_owner == n
 var last_msg := ""   ## last thing said (the bench menu shows it inline)
 
 func _say(t: String, b: String, kind := "info") -> void:
@@ -703,8 +722,11 @@ func _use_item(id: String, p: Node2D) -> void:
 				if int(pl.get("soil", 0)) >= 1:
 					pl["wet"] = true
 			_say("DRIP LINE LAID", "Every plot stays watered for the rest of the day.", "good")
-		"Hoe", "Sticks":
-			_say("USE IT AT A PLOT" if id == "Hoe" else "MATERIAL", "Stand at a dirt plot outside and press %s." % InputSupport.label("interact") if id == "Hoe" else "Sticks + Iron at the workshop = a Hoe.", "info")
+		"Hoe":
+			hoe_till(p)
+			return
+		"Sticks":
+			_say("MATERIAL", "Sticks + Iron at the workshop = a Hoe.", "info")
 			return
 		"Grapple Line":
 			apply("ANCHOR", 1.0)
@@ -1042,7 +1064,7 @@ func plant(i: int, genes: Array) -> void:
 		_say("THE GROUND IS TOO HARD", "Till it first.", "warn")
 		return
 	var keep: Dictionary = plots[i]
-	plots[i] = {"genes": genes.duplicate(), "stage": 0, "grow": 0.0, "mut": false, "soil": 1, "wet": bool(keep.get("wet", false)), "cover": int(keep.get("cover", 0))}
+	plots[i] = {"genes": genes.duplicate(), "stage": 0, "grow": 0.0, "mut": false, "soil": 1, "wet": bool(keep.get("wet", false)), "cover": int(keep.get("cover", 0)), "pos": keep.get("pos")}
 	GameAudio.sfx("ui_move", -6.0, 0.05, 0.1)
 	var when := "ripe by tomorrow" if is_strong(genes) else "ripe before sunset if I keep it watered"
 	_say("PLANTED " + plant_name(genes).to_upper(), "Water it! " + when.capitalize() + ".", "good")
@@ -1053,8 +1075,8 @@ func harvest(i: int) -> void:
 	var genes: Array = pl["genes"]
 	var seed := genes.duplicate()
 	var mate := -1
-	for j in [i - 1, i + 1, i - COLS, i + COLS]:
-		if j >= 0 and j < PLOTS and (j / COLS == i / COLS or absi(j - i) == COLS) and not plots[j]["genes"].is_empty() and int(plots[j]["stage"]) >= 2:
+	for j in plots.size():
+		if j != i and not plots[j]["genes"].is_empty() and int(plots[j]["stage"]) >= 2 and plot_pos(j).distance_to(plot_pos(i)) < 160.0:
 			mate = j
 			break
 	var strong := is_strong(genes)
@@ -1073,7 +1095,7 @@ func harvest(i: int) -> void:
 	var sorted_g := genes.duplicate()
 	sorted_g.sort()
 	learn("strain", plant_name(sorted_g) + " (" + ", ".join(sorted_g) + ")")
-	plots[i] = {"genes": [], "stage": 0, "grow": 0.0, "soil": 1, "wet": false, "cover": int(pl.get("cover", 0))}
+	plots[i] = {"genes": [], "stage": 0, "grow": 0.0, "soil": 1, "wet": false, "cover": int(pl.get("cover", 0)), "pos": pl.get("pos")}
 	GameAudio.sfx("repair_done", -6.0)
 	_say("HARVESTED " + plant_name(genes).to_upper(), note, "good")
 	SaveManager.request_checkpoint("harvest")
@@ -1126,14 +1148,7 @@ func plot_water(p: Node2D, only := -1) -> bool:
 
 func plot_interact(i: int, p: Node2D) -> bool:
 	var pl: Dictionary = plots[i]
-	if int(pl.get("soil", 0)) < 1:
-		if not can_till():
-			_say("I NEED A HOE", "Sticks + Iron at the workshop.", "warn")
-			return true
-		pl["soil"] = 1
-		GameAudio.sfx("ui_move", -4.0, 0.2, 0.0)
-		_say("TILLED", "", "good")
-		return true
+	pl["soil"] = 1
 	if pl["genes"].is_empty():
 		if store["seeds"].is_empty():
 			if not bool(pl.get("wet", false)) and plot_water(p, i):
@@ -1173,7 +1188,7 @@ func _on_hazard(hname: String) -> void:
 				hit += 1
 		get_tree().create_timer(Hazards.STORM_SECONDS + 3.0, false).timeout.connect(func() -> void:
 			if GameManager.current_phase == GameManager.Phase.SURVIVE:
-				scatter(["Scrap Metal", "Regolith", "Regolith", "Scrap Metal", "Ice Shard"], randi_range(3, 5), 0.2))
+				scatter(["Scrap Metal", "Regolith", "Regolith", "Scrap Metal", "Ice Shard"], randi_range(3, 5), 0.4))
 		if hit > 0:
 			_say("STORM DAMAGED THE GARDEN", "%d crop(s) set back a stage. STEADY strains hold firm." % hit, "warn")
 	elif hname == "Solar Flare":
@@ -1246,12 +1261,63 @@ func loosen(sec: float) -> void:
 	if was:
 		pass
 
+var _garden_world: Node = null
+var _garden_nodes: Array = []
+var garden_origin := Vector2.ZERO
+
 func spawn_garden(world: Node, origin: Vector2) -> void:
-	for i in PLOTS:
-		var g := GardenPlot.new()
-		g.index = i
-		world.add_child(g)
-		g.global_position = origin + Vector2(430.0 + (i % COLS) * 124.0, -40.0 + (i / COLS) * 108.0)   # right of the breaker, clear of the wreck
+	_garden_world = world
+	garden_origin = origin
+	_garden_nodes.clear()
+	_sync_garden()
+
+func plot_pos(i: int) -> Vector2:
+	var pos: Variant = plots[i].get("pos")
+	if pos is Array and (pos as Array).size() >= 2:
+		return Vector2(float(pos[0]), float(pos[1]))
+	return garden_origin + Vector2(478.0 + (i % 3) * 124.0, -4.0 + (i / 3) * 108.0)   # old saves
+
+## One GardenPlot node per dirt pile, created/removed to match `plots`.
+func _sync_garden() -> void:
+	if _garden_world == null or not is_instance_valid(_garden_world):
+		return
+	while _garden_nodes.size() > plots.size():
+		var n: Variant = _garden_nodes.pop_back()
+		if is_instance_valid(n):
+			n.queue_free()
+	for i in plots.size():
+		if i >= _garden_nodes.size() or not is_instance_valid(_garden_nodes[i]):
+			var g := GardenPlot.new()
+			g.index = i
+			_garden_world.add_child(g)
+			if i >= _garden_nodes.size():
+				_garden_nodes.append(g)
+			else:
+				_garden_nodes[i] = g
+		(_garden_nodes[i] as Node2D).global_position = plot_pos(i) - GardenPlot.SIZE * 0.5
+
+## Minecraft-style: the Hoe digs a dirt pile on the spot you're facing, anywhere outside.
+func hoe_till(p: Node2D) -> void:
+	if not ("is_outside" in p and p.is_outside):
+		_say("NOT ON METAL", "Till the ground outside.", "warn")
+		return
+	var fv: Vector2 = p.facing_vec if "facing_vec" in p else Vector2.DOWN
+	var at := (p.global_position + fv * 70.0).snapped(Vector2(16, 16))
+	if at.distance_to(garden_origin) < 110.0:
+		_say("NOT IN THE DOORWAY", "Dig a bit further out.", "warn")
+		return
+	for i in plots.size():
+		if plot_pos(i).distance_to(at) < 84.0:
+			return   # there's a pile right there already
+	if plots.size() >= MAX_PLOTS:
+		_say("THAT'S ENOUGH PILES", "%d is all I can look after." % MAX_PLOTS, "warn")
+		return
+	plots.append({"genes": [], "stage": 0, "grow": 0.0, "mut": false, "soil": 1, "wet": false, "cover": 0, "pos": [at.x, at.y]})
+	_sync_garden()
+	GameAudio.sfx("ui_move", -4.0, 0.2, 0.0)
+	Hazards.shake(2.0)
+	Journal.trigger("event:garden")
+	SaveManager.request_checkpoint("till")
 
 # ================================================================ pixel icons (8x8, shared by hotbar, pickups, books)
 ## Palette keys: o outline, w white, g grey, d dark, r red, y yellow, b blue, c cyan, n green, p pink, m mauve, k brown, s sand, a amber.
@@ -1431,7 +1497,7 @@ class Station extends Node2D:
 	var bump := 0.0
 	var _t := 0.0
 	var _near := false
-	var size := Vector2(192, 96)
+	var size := Vector2(192, 120)
 
 	func cap() -> int:
 		return 2 if kind == "workshop" else 4
@@ -1456,7 +1522,8 @@ class Station extends Node2D:
 		bump = move_toward(bump, 0.0, d * 4.0)
 		var p := get_tree().get_first_node_in_group("player") as Node2D
 		var foot := global_position + Vector2(size.x * 0.5, size.y + 24.0)
-		_near = p != null and not p.is_outside and not p.is_build_mode and absf(p.global_position.x - foot.x) <= size.x * 0.5 + 20.0 and absf(p.global_position.y - foot.y) <= 60.0
+		var ok: bool = p != null and not p.is_outside and not p.is_build_mode and absf(p.global_position.x - foot.x) <= size.x * 0.5 + 20.0 and absf(p.global_position.y - foot.y) <= 60.0
+		_near = ok and Field.claim(self, p.global_position.distance_to(foot))
 		queue_redraw()
 
 	func _unhandled_input(event: InputEvent) -> void:
@@ -1478,100 +1545,10 @@ class Station extends Node2D:
 		var o := Color(0.047, 0.055, 0.094)
 		var W := size.x / 4.0
 		draw_rect(Rect2(Vector2(4, size.y - 6), Vector2(size.x, 8)), Color(0, 0, 0, 0.3))   # contact shadow
+		var tex := PixelKit.tex(kind) if kind != "catalogue" else null
+		if tex != null:   # hand-made sprites (tools/art/tables.py), same palette as the journal bench
+			draw_texture_rect(tex, Rect2(Vector2.ZERO, size), false)
 		match kind:
-			"workshop":
-				var wood := Color(0.6, 0.38, 0.22)
-				var wood_hi := Color(0.76, 0.52, 0.32)
-				var wood_lo := Color(0.4, 0.24, 0.14)
-				# pegboard with tools
-				_px(4, 0, W - 8, 9, o)
-				_px(5, 1, W - 10, 7, Color(0.5, 0.34, 0.22))
-				for i in int((W - 10) / 3.0):
-					for j in 2:
-						_px(6 + i * 3, 2 + j * 3, 1, 1, Color(0.32, 0.2, 0.12))
-				_px(8, 2, 1, 5, Color(0.6, 0.62, 0.7))    # saw blade
-				_px(7, 2, 3, 1, wood_lo)
-				_px(9, 3, 4, 3, Color(0.7, 0.72, 0.8))
-				_px(17, 2, 1, 5, wood_lo)                  # hammer
-				_px(16, 2, 3, 1, Color(0.45, 0.48, 0.6))
-				_px(24, 2, 1, 4, Color(0.95, 0.75, 0.2))   # chisel
-				_px(24, 6, 1, 1, Color(0.7, 0.72, 0.8))
-				_px(30, 3, 6, 1, Color(0.85, 0.3, 0.25))   # clamp
-				_px(30, 3, 1, 4, Color(0.85, 0.3, 0.25))
-				# thick plank top
-				_px(0, 10, W, 4, o)
-				_px(1, 10, W - 2, 3, wood)
-				_px(1, 10, W - 2, 1, wood_hi)
-				for i in 5:
-					_px(3 + i * 9, 11, 5, 1, wood_lo)      # grain
-				# vise on the right
-				_px(W - 9, 7, 6, 3, o)
-				_px(W - 8, 7, 4, 2, Color(0.45, 0.48, 0.6))
-				_px(W - 10, 8, 2, 1, Color(0.7, 0.72, 0.8))
-				# legs + stretcher + plank pile underneath
-				for lx in [2, W - 5]:
-					_px(lx, 14, 3, 10, o)
-					_px(lx + 0.5, 14, 2, 10, wood_lo)
-				_px(4, 20, W - 8, 1, o)
-				_px(8, 17, 16, 3, o)
-				_px(9, 17, 14, 1, wood_hi)
-				_px(9, 18, 14, 1, wood)
-				# sawdust
-				for i in 6:
-					_px(6 + i * 6, 23, 1, 1, Color(0.85, 0.7, 0.45, 0.7))
-			"lab":
-				var steel := Color(0.4, 0.43, 0.52)
-				var steel_hi := Color(0.6, 0.63, 0.72)
-				var steel_lo := Color(0.22, 0.24, 0.31)
-				var liquid := Color(0.45, 1.0, 0.55)
-				if not slots.is_empty():
-					var gs: Array = slots[0].get("genes", [])
-					if not gs.is_empty():
-						liquid = Field.COL.get(gs[0], liquid)
-				var pulse := 0.75 + 0.25 * sin(_t * 3.0)
-				# fume hood back panel
-				_px(3, 0, W - 6, 10, o)
-				_px(4, 1, W - 8, 8, Color(0.16, 0.2, 0.26))
-				_px(4, 1, W - 8, 1, steel_hi)
-				# shelf of bottles
-				_px(5, 4, W - 10, 1, steel)
-				var bc := [Color(0.85, 0.35, 0.3), Color(0.45, 0.9, 1.0), Color(1.0, 0.86, 0.3), Color(0.7, 0.5, 1.0), Color(0.45, 1.0, 0.55)]
-				for i in 8:
-					var bx := 6.0 + i * 4.5
-					_px(bx, 2, 2, 2, o)
-					_px(bx + 0.5, 2.5, 1, 1.5, bc[i % 5])
-				# counter top
-				_px(0, 10, W, 4, o)
-				_px(1, 10, W - 2, 3, steel)
-				_px(1, 10, W - 2, 1, steel_hi)
-				# big round flask over a burner (centre)
-				var fx := W * 0.5 - 3.0
-				_px(fx + 2, 2, 2, 3, o)
-				_px(fx, 5, 6, 5, o)
-				_px(fx + 1, 6, 4, 3, Color(liquid.r * pulse * 1.4, liquid.g * pulse * 1.4, liquid.b * pulse * 1.4))
-				_px(fx + 1, 6, 1, 1, Color(1, 1, 1, 0.7))
-				draw_circle(Vector2((fx + 3) * 4.0, 30), 30.0, Color(liquid.r, liquid.g, liquid.b, 0.10 * pulse))
-				for i in 3:
-					var by := 4.5 - fmod(_t * 2.5 + i * 1.1, 4.0)
-					_px(fx + 2 + (i % 2), by, 1, 1, Color(liquid, 0.8))
-				_px(fx + 1, 9.5, 4, 0.5, Color(1.0, 0.5, 0.2, 0.6 + 0.4 * sin(_t * 9.0)))
-				# test tube rack (left) + beaker (right) + coil
-				_px(5, 7, 10, 3, o)
-				for i in 4:
-					_px(6 + i * 2.2, 5, 1, 4, o)
-					_px(6.2 + i * 2.2, 7, 0.6, 2, bc[(i + 1) % 5])
-				_px(W - 14, 6, 5, 4, o)
-				_px(W - 13, 7, 3, 2.5, Color(0.45, 0.9, 1.0, 0.8))
-				_px(W - 7, 6, 3, 4, o)
-				for i in 3:
-					_px(W - 6.5, 6.5 + i, 2, 0.5, Color(0.95, 0.6, 0.25))
-				# cabinet base with drawers
-				_px(2, 14, W - 4, 10, o)
-				_px(3, 14, W - 6, 9, steel_lo)
-				for i in 3:
-					var dx := 4.0 + i * (W - 8) / 3.0
-					_px(dx, 15, (W - 8) / 3.0 - 1, 7, steel)
-					_px(dx + (W - 8) / 6.0 - 1.5, 18, 3, 1, steel_hi)
 			"catalogue":
 				# lectern with an open catalogue
 				_px(4, 6, 4, 12, o)
@@ -1593,7 +1570,7 @@ class Station extends Node2D:
 				var gs: Array = e.get("genes", [])
 				var c1: Color = Field.COL.get(gs[0], Color.WHITE) if gs.size() > 0 else Color.WHITE
 				var c2: Color = Field.COL.get(gs[1], c1) if gs.size() > 1 else c1
-				Field.draw_icon(self, Field.icon_key(e), Rect2(20.0 + i * 28.0, 20.0 - bump * 6.0, 24, 24), c1, c2, 0.6 if e["kind"] == "brews" else 0.0)
+				Field.draw_icon(self, Field.icon_key(e), Rect2(56.0 + i * 32.0, 26.0 - bump * 6.0, 28, 28), c1, c2, 0.6 if e["kind"] == "brews" else 0.0)
 		if _near:
 			var txt := ""
 			match kind:
@@ -1680,7 +1657,7 @@ func book_pages(which: int) -> Array:
 			out.append(_page("Seeds On The Bench", "SEED + SEED = a spliced seed: one gene from each parent, sometimes a third. 50 KG.\n\nPOD + REGOLITH = a seed of that exact plant, so a strain I love never has to die out. 20 KG."))
 			out.append(_page("The Cauldron", "Two to four ingredients, at least one pod or brew. {field_brew} to boil.\n\nEach gene's count decides its strength: once x1, twice x1.5, three times x2, four times x2.5.\nWARM eats CHILL, SWIFT eats DROWSY, MEND eats BITTER.\n\nADDITIVES\nWater Flask: lasts 50% longer.\nMeteor Shard: +0.5 to everything. Sometimes it goes VOLATILE.\nIce Shard: calms a VOLATILE mix.\nRegolith: filters out the bad genes, but weakens the rest.\n\nPutting a brew back in the pot counts double for its strong genes. Brews in brews."))
 		1:
-			out.append(_page("The Plots", "Six dirt piles outside, right of the airlock. The ground is hard: I need a HOE to till it (Sticks + Iron at the workshop).\n\nTill, plant, water. Seeds aren't handed out: I find them out on the plain.\n\nA normal crop is ripe by the end of the day if I water it. 3-gene crops take until tomorrow."))
+			out.append(_page("The Plots", "With the HOE selected (Sticks + Iron at the workshop), {interact} digs a dirt pile wherever I'm facing outside. Plant a seed in it, water it, and it's ripe by sunset.\n\nSeeds sometimes turn up in salvage after storms and quakes. The rover sells packs."))
 			var g := ""
 			for k in GOOD + BAD + ["VOLATILE"]:
 				g += "%s: %s\n" % [k, INFO[k]]
@@ -1721,7 +1698,8 @@ class Pickup extends Node2D:
 	func _process(d: float) -> void:
 		_t += d
 		var p := get_tree().get_first_node_in_group("player") as Node2D
-		_near = p != null and p.is_outside and p.global_position.distance_to(global_position) <= 70.0
+		var dd: float = p.global_position.distance_to(global_position) if p != null and p.is_outside else INF
+		_near = dd <= 70.0 and Field.claim(self, dd)
 		queue_redraw()
 
 	func _unhandled_input(event: InputEvent) -> void:
@@ -1786,9 +1764,8 @@ class GardenPlot extends Node2D:
 	func _process(d: float) -> void:
 		_t += d
 		var p := get_tree().get_first_node_in_group("player") as Node2D
-		_near = p != null and "is_outside" in p and p.is_outside and center().distance_to(p.global_position) <= Field.REACH
-		if _near:
-			Journal.trigger("event:garden")
+		var dd: float = center().distance_to(p.global_position) if p != null and "is_outside" in p and p.is_outside else INF
+		_near = dd <= Field.REACH and Field.claim(self, dd)
 		queue_redraw()
 
 	func _unhandled_input(event: InputEvent) -> void:
