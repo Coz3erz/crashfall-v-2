@@ -126,7 +126,7 @@ func calculate_power() -> void:
 			var solar_count: int = mod.get_connected_solar_count()
 			if not mod.is_broken and not mod.is_constructing and solar_count > 0 and reactor_energy > 0.0:
 				mod.is_powered = true
-				total_power += BASE_REACTOR_POWER * pow(2.0, float(solar_count - 1)) * solar_efficiency
+				total_power += BASE_REACTOR_POWER * float(solar_count) * solar_efficiency   # 1x / 2x / 3x
 				var field := get_node_or_null("/root/Field")
 				if field != null and field.overclock_left > 0.0:
 					total_power *= 1.5
@@ -297,7 +297,7 @@ func apply_day(day: int) -> void:
 	failure_chance = clampf(0.09 + 0.035 * k, 0.0, 0.9)     # d1 9% ... d7 30%
 	max_breaks_per_roll = 1 + int(k / 3.0)                  # d1-3: 1, d4-6: 2, d7: 3
 	hazard_interval = maxf(35.0, 100.0 * pow(0.76, k))
-	o2_drain = 6.25 * (1.0 + 0.20 * k)
+	o2_drain = 1.6 * (1.0 + 0.15 * k)   # much slower; air is now stolen by hazards/items instead
 	temp_drain = 2.5 * (1.0 + 0.20 * k)
 	reactor_drain_mult = 0.4 + 0.15 * k
 	health_drain = 4.0 + 1.5 * k

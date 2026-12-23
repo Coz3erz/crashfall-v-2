@@ -796,7 +796,7 @@ func _setup_hud() -> void:
 	_hud_lamp.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_hud_lamp.color = C_GREEN
 	head_row.add_child(_hud_lamp)
-	var head := _px_label("BASE STATUS", 16, HUD_AMBER)
+	var head := _px_label("HOW I'M DOING", 16, HUD_AMBER)
 	head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head_row.add_child(head)
 	var tog := Button.new()
@@ -823,10 +823,10 @@ func _setup_hud() -> void:
 	rule.custom_minimum_size = Vector2(0, 2)
 	rule.color = HUD_EDGE
 	body.add_child(rule)
-	_add_bar(body, "AIR", "o2", Color(0.35, 0.8, 1.0))
-	_add_bar(body, "HEAT", "temp", Color(1.0, 0.55, 0.22))
-	_add_bar(body, "HEALTH", "hp", Color(0.95, 0.3, 0.32))
-	_add_bar(body, "CORE", "energy", Color(0.55, 1.0, 0.45))
+	_add_bar(body, "Air", "o2", Color(0.35, 0.8, 1.0))
+	_add_bar(body, "Warmth", "temp", Color(1.0, 0.55, 0.22))
+	_add_bar(body, "Health", "hp", Color(0.95, 0.3, 0.32))
+	_add_bar(body, "Reactor", "energy", Color(0.55, 1.0, 0.45))
 	_power_label = _px_label("", 12, HUD_MUTED)
 	body.add_child(_power_label)
 	tog.pressed.connect(func() -> void:
@@ -1007,6 +1007,16 @@ class PixelBar extends Control:
 			else:
 				draw_rect(Rect2(x, 4, CW, 8), Color(on.darkened(0.7), 0.55))
 
+## A plain word for how a stat feels, so the panel reads like a person, not a readout.
+func _mood(key: String, v: float) -> String:
+	var words: Array = []
+	match key:
+		"o2": words = ["Gasping", "Thin", "Okay", "Fine", "Fresh"]
+		"temp": words = ["Freezing", "Chilly", "Okay", "Warm", "Cozy"]
+		"hp": words = ["Dying", "Hurting", "Sore", "Fine", "Great"]
+		_: words = ["Empty", "Low", "Half", "Good", "Full"]
+	return words[clampi(int(v / 20.0), 0, 4)]
+
 func _add_bar(parent: Node, text: String, key: String, col: Color) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
@@ -1024,7 +1034,7 @@ func _add_bar(parent: Node, text: String, key: String, col: Color) -> void:
 	pb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(pb)
 	var v := _px_label("", 14, HUD_CREAM)
-	v.custom_minimum_size = Vector2(48, 0)
+	v.custom_minimum_size = Vector2(104, 0)
 	v.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	row.add_child(v)
 	_bars[key] = {"bar": pb, "val": v, "col": col, "shown": -1}
@@ -1054,16 +1064,17 @@ func _update_hud(delta: float) -> void:
 		pb.queue_redraw()
 		if int(v) != int(d["shown"]):
 			d["shown"] = int(v)
-			(d["val"] as Label).text = "%3d%%" % int(v)
+			(d["val"] as Label).text = "%s %d" % [_mood(k, v), int(v)]
 		(d["val"] as Label).add_theme_color_override("font_color", C_RED if low else HUD_CREAM)
 		worst = minf(worst, v)
 	if BaseManager.total_power <= 0.0 and BaseManager.current_power_draw <= 0.0:
-		_power_label.text = "NO POWER CONNECTED"   # clearer than a bare 0/0 KW
+		_power_label.text = "Nothing's wired up yet."
 	elif BaseManager.total_power <= 0.0:
-		_power_label.text = "NO POWER  -  WIRE A PANEL"
+		_power_label.text = "No power - I need to wire a panel."
+	elif BaseManager.current_power_draw >= BaseManager.total_power:
+		_power_label.text = "Using %d of %d kW - too much!" % [int(BaseManager.current_power_draw), int(BaseManager.total_power)]
 	else:
-		_power_label.text = "PWR %d/%d KW   %s" % [int(BaseManager.current_power_draw), int(BaseManager.total_power),
-			"OVERLOAD" if BaseManager.current_power_draw >= BaseManager.total_power else "STABLE"]
+		_power_label.text = "Using %d of %d kW - all good." % [int(BaseManager.current_power_draw), int(BaseManager.total_power)]
 	if worst < 25.0:
 		_hud_lamp.color = C_RED if int(_t * 4.0) % 2 == 0 else Color(0.25, 0.05, 0.05)
 	elif worst < 50.0:

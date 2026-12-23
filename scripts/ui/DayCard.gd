@@ -284,9 +284,8 @@ func _draw_panorama() -> void:
 	var ndx := -OX + floorf(near_dx)
 	if mode == "dawn":
 		var k := clampf((t - _t_tally()) / 0.4, 0.0, 1.0) if t >= _t_tally() else 0.0
-		_tally(ndx, day - 1, k)
+		pass   # (tally board removed: it did not scale past a week)
 	else:
-		_tally(ndx, total, 0.0)
 		_draw_lander(ndx, lt)
 
 func _mark_pts(k: int) -> Array[Vector2i]:
@@ -484,7 +483,7 @@ func _draw_banner() -> void:
 		var pw := font.get_string_size(part, HORIZONTAL_ALIGNMENT_LEFT, -1, int(8.0 * sf * s)).x / s
 		_text(part, cx - full * 0.5 + pw * 0.5, cap + 5.0 * tf + 5.0, sf, AMBER, OUT)
 	# day pips along the bottom of the plate
-	if total > 1 and total <= 12:
+	if false:
 		var pw := 5.0
 		var gap := 2.0
 		var tw := total * pw + (total - 1) * gap

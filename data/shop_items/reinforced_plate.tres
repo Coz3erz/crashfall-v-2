@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="ShopItem" format=3]
+
+[ext_resource type="Script" path="res://scripts/inheritance/ShopItem.gd" id="1_si"]
+
+[resource]
+script = ExtResource("1_si")
+id = "Reinforced Plate"
+name = "Reinforced Plate"
+description = "Bolt onto a machine: surges and quakes can't break it today. It draws 25% more power."
+cost = 300.0
+max_limit = 2
+effect_type = "carry"
+effect_value = 0.0
+category = "TOOL"
+rarity = 1
+in_shop = true
+unlock_day = 2
+sort_order = 55
+icon = [{"shape": "circle", "pos": [0.5, 0.5], "r": 0.25}]
+diagram = [{"shape": "circle", "pos": [0.5, 0.5], "r": 0.25}, {"shape": "label", "pos": [0.5, 0.92], "text": "REINFORCED PLATE"}]

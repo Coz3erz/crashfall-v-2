@@ -10,6 +10,8 @@ config_version=5
 
 [application]
 
+config/quit_on_go_back=false
+
 config/name="Crashfall V2"
 config/description="You are stranded in hell , survive."
 run/main_scene="res://scenes/main scenes/main_menu.tscn"

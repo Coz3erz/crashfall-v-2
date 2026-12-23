@@ -11,3 +11,10 @@ You're stranded. Survive.
 1-6 / scroll / Q select a slot, F use, G twice drop, E place on a station or pick up, B craft or brew at a station. The belt has 6 slots.
 Back wall of the base: bookshelf (Crafting Manual / Garden Log / Item Catalogue), workbench, cauldron.
 Disasters: Marsquake, Dust Devil, Frost Front, Power Surge, Perchlorate Haze (from day 3).
+
+## Round 10 systems (summary)
+- **Disasters**: primary (Dust Storm, Solar Flare, Meteorites, Power Outage) + secondary (Marsquake, Power Surge, Frost Front, Perchlorate Haze, Hull Breach, Ion Static). From day 3 a secondary can stack on a primary.
+- **Outside world**: infinite seeded plain (`scripts/world/Outside.gd`) with hold-E resource nodes and a permanent dust devil (pull, steal; Grapple Line anchors).
+- **Farming**: till (only after storm/quake/meteors or with a Hand Tiller), plant, water. Normal crops ripen about 1 minute before sunset; strong crops ripen the next day. Crop Covers absorb hits.
+- **Benches**: woodworking workshop + chemistry lab with menus (`scripts/ui/StationMenu.gd`); item catalogue lectern beside the journal.
+- **Shop**: scrolling sheet with 4 core, 4 rotating, 2 brewing and 1 special order (TAB cycles it). After a death, the last order is prefilled.

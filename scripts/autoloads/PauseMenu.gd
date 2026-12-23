@@ -246,6 +246,17 @@ func _input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 	pause_game()
 
+## Android/mouse BACK: never quits. In a run it pauses; elsewhere it acts like ESC.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		if GameManager.current_phase == GameManager.Phase.SURVIVE and not opened:
+			pause_game()
+		else:
+			var ev := InputEventAction.new()
+			ev.action = &"ui_cancel"
+			ev.pressed = true
+			Input.parse_input_event(ev)
+
 func pause_game() -> void:
 	if opened or _pause_blocked():
 		return

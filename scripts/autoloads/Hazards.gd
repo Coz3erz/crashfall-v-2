@@ -215,22 +215,53 @@ func demo(kind: String) -> void:
 		demo_finished.emit()
 
 # ---------------------------------------------------------------- scheduling
-## The five newer disasters (scripts/hazards/Disasters.gd). From day 3, 30% of rolls (45% in endless).
+## PRIMARY hazards: Dust Storm, Solar Flare, Meteorites, Power Outage.
+## SECONDARY disasters (scripts/hazards/Disasters.gd) roll on their own from day 2, and from day 3 they
+## can also stack on top of a primary one.
+func _secondary_pool() -> Array:
+	var pool: Array = Disasters.KINDS.duplicate()
+	if not BaseManager.has_module("Reactor"):
+		pool.erase("Power Surge")
+	if get_tree().get_nodes_in_group("wires").is_empty():
+		pool.erase("Ion Static")
+	return pool
+
 func _start_disaster(kind: String = "") -> void:
 	if kind == "":
-		var pool: Array = Disasters.KINDS.duplicate()
-		if not BaseManager.has_module("Reactor"):
-			pool.erase("Power Surge")
+		var pool := _secondary_pool()
 		kind = pool[randi() % pool.size()]
 	_state = S.BUSY
 	EventBus.hazard_started.emit(kind)
-	disasters.start(kind)
+	disasters.start(kind, true)
+
+## Maybe pile a secondary disaster on top of the primary that just started.
+func _stack_secondary() -> void:
+	if GameManager.current_sol < 3 or disasters.active():
+		return
+	var chance := 0.22 + 0.03 * minf(float(GameManager.depth()) if GameManager.endless else 0.0, 6.0)
+	if GameManager.endless:
+		chance += 0.1
+	if randf() >= chance:
+		return
+	var gen := _gen
+	await SceneDelay.timer(self, randf_range(4.0, 8.0), false).timeout
+	if gen != _gen or disasters.active() or GameManager.current_phase != GameManager.Phase.SURVIVE:
+		return
+	var pool := _secondary_pool()
+	pool.erase("Power Surge")   # surges on top of a storm/outage would be unfair
+	var kind: String = pool[randi() % pool.size()]
+	EventBus.hazard_started.emit(kind)
+	disasters.start(kind, false)
 
 func _launch() -> void:
 	_hazard_count += 1
-	if GameManager.current_sol >= 3 and randf() < (0.45 if GameManager.endless else 0.3):
+	if GameManager.current_sol >= 2 and randf() < (0.35 if GameManager.endless else 0.25):
 		_start_disaster()
 		return
+	_launch_primary()
+	_stack_secondary()
+
+func _launch_primary() -> void:
 	# From day 5, meteors and outages are as likely as a solar flare, with no per-day limit:
 	# storm 40%, flare 20%, meteors 20%, outage 20%.
 	if special_allowed():
@@ -290,7 +321,7 @@ func debug_hazard(kind: String) -> void:
 		"Solar Flare": _start_flare()
 		"Dust Storm": _start_storm()
 		"Meteorites": _start_meteors()
-		"Marsquake", "Dust Devil", "Frost Front", "Power Surge", "Perchlorate Haze": _start_disaster(kind)
+		"Marsquake", "Frost Front", "Power Surge", "Perchlorate Haze", "Hull Breach", "Ion Static": _start_disaster(kind)
 		"Power Outage": _start_outage()
 
 # ---------------------------------------------------------------- power outage
@@ -449,7 +480,7 @@ func _end_storm() -> void:
 func _magnetic(cable: Node) -> bool:
 	for k in ["target_module", "source_module"]:
 		var m: Variant = cable.get(k)
-		if m is BaseModule and is_instance_valid(m) and (m as BaseModule).has_meta("magnetic"):
+		if m is BaseModule and is_instance_valid(m) and ((m as BaseModule).has_meta("magnetic") or (m as BaseModule).has_meta("clamped")):
 			return true
 	return false
 

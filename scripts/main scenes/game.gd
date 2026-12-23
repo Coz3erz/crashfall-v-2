@@ -4,6 +4,12 @@ extends Node2D
 
 @export_group("Music & Audio")
 @export var background_music: AudioStream
+## In-game ambience: these alternate, one after the other (overrides background_music when set).
+@export var ambient_tracks: Array[AudioStream] = [
+	preload("res://sounds/music/cozy-music-complete-lite/ogg/late-night-study-calm.ogg"),
+	preload("res://sounds/music/cozy-music-complete-lite/ogg/tea-house-calm.ogg"),
+]
+var _ambient_i: int = 0
 @export var music_volume_db: float = -8.0
 @export var wind_sfx: AudioStream
 @export var wind_volume_db: float = -6.0
@@ -490,6 +496,9 @@ class MarsWindRenderer extends Node2D:
 			pos.x += p["speed"] * gust * delta
 			pos.y += (p["drift"] + sin(time * 2.2 + p["phase"]) * 18.0) * delta
 
+			var pl := get_tree().get_first_node_in_group("player") as Node2D
+			if pl != null and "is_outside" in pl and pl.is_outside and not bounds.has_point(pl.global_position):
+				bounds.position = pl.global_position - bounds.size * 0.5   # the wind follows you across the plain
 			if pos.x > bounds.end.x + 50.0:
 				pos.x = bounds.position.x - 50.0
 				pos.y = randf_range(bounds.position.y, bounds.end.y)
@@ -546,8 +555,13 @@ func _ready() -> void:
 	_spawn_breaker()
 	_spawn_benches()
 	if outside_mars_area != null:
+		var plain := OutsideWorld.new()
+		plain.name = "OutsideWorld"
+		plain.origin = _outside_spawn() + Vector2(0.0, 200.0)
+		add_child(plain)
+		Field.outside = plain
 		Field.spawn_garden(self, _outside_spawn())
-	Field.spawn_stations(self, Vector2(220.0, -100.0))   # back wall of the base: books, workbench, cauldron
+	Field.spawn_stations(self, Vector2(220.0, -100.0))   # back wall of the base: woodworking workshop + chemistry lab
 	var snap: RunSnapshot = SaveManager.pending_resume
 	SaveManager.pending_resume = null
 	SaveManager.attach_world(self)
@@ -667,6 +681,7 @@ func _spawn_benches() -> void:
 			var bench := JournalBench.new()
 			add_child(bench)
 			bench.global_position = tm.to_global(tm.map_to_local(c)) - Vector2(32.0, 32.0)
+			Field.spawn_catalogue(self, bench.global_position + Vector2(80.0, -8.0))   # item catalogue beside the journal
 			return
 
 func _setup_background_music() -> void:
@@ -677,6 +692,18 @@ func _setup_background_music() -> void:
 	if AudioServer.get_bus_index("Music") != -1:
 		music_player.bus = &"Music"
 
+	if not ambient_tracks.is_empty():
+		_ambient_i = randi() % ambient_tracks.size()
+		music_player.stream = _no_loop(ambient_tracks[_ambient_i])
+		music_player.finished.connect(func():
+			if is_instance_valid(music_player):
+				_ambient_i = (_ambient_i + 1) % ambient_tracks.size()
+				music_player.stream = _no_loop(ambient_tracks[_ambient_i])
+				music_player.play()
+		)
+		add_child(music_player)
+		music_player.play()
+		return
 	if background_music != null:
 		var st := background_music.duplicate()
 		if "loop" in st:
@@ -696,6 +723,12 @@ func _setup_background_music() -> void:
 	)
 	add_child(music_player)
 	music_player.play()
+
+func _no_loop(s: AudioStream) -> AudioStream:
+	var st: AudioStream = s.duplicate()
+	if "loop" in st:
+		st.loop = false
+	return st
 
 func _generate_space_music_loop_wav() -> AudioStreamWAV:
 	var mix_rate: int = 22050
@@ -757,7 +790,7 @@ func _setup_mars_zones_and_walls() -> void:
 		outside_mars_area.body_entered.connect(_on_outside_mars_entered)
 		outside_mars_area.body_exited.connect(_on_outside_mars_exited)
 		mars_bounds_rect = _calculate_mars_bounds(outside_mars_area, 1000.0)
-		_create_invisible_walls(mars_bounds_rect)
+		# no invisible walls: the plain outside is infinite (scripts/world/Outside.gd)
 
 func _get_area_global_rect(area: Area2D) -> Rect2:
 	var col_shape: CollisionShape2D = area.get_node_or_null("CollisionShape2D") as CollisionShape2D

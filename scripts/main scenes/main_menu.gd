@@ -126,10 +126,14 @@ func _build_items() -> void:
 	_items.clear()
 	_snap = SaveManager.last_valid_snapshot
 	if _snap != null:
-		_items.append({"label": "Continue", "act": "continue", "note": ("Endless day %d" if _snap.extensions.get("run", {}).get("endless", false) else "Day %d") % _snap.day})
+		_items.append({"label": "Continue", "act": "continue", "note": ("Endless day %d" % maxi(1, _snap.day - GameManager.total_days)) if _snap.extensions.get("run", {}).get("endless", false) else "Day %d" % _snap.day})
 	_items.append({"label": "New Game", "act": "new"})
-	var best := GameManager.best_endless()
-	_items.append({"label": "Endless Mode", "act": "endless", "note": ("Best: day %d" % best) if best > 0 else "Skip the campaign"})
+	if GameManager.endless_unlocked():
+		var best := GameManager.best_endless() - GameManager.total_days
+		if best > 0:
+			_items.append({"label": "Endless Mode", "act": "endless", "note": "Best: day %d" % best})
+		else:
+			_items.append({"label": "Endless Mode", "act": "endless"})
 	_items.append({"label": "How to Play", "act": "how"})
 	_items.append({"label": "Journal", "act": "book"})
 	_items.append({"label": "Options", "act": "options"})
@@ -194,7 +198,7 @@ func _draw() -> void:
 
 	# title
 	var tfs := clampi(int(minf(vs.x * 0.11, vs.y * 0.17)), 54, 150)
-	var ty := vs.y * 0.36
+	var ty := vs.y * 0.24
 	draw_string(_logo_font, Vector2(lx + 3, ty + 4), game_title, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs, Color(0, 0, 0, 0.6 * intro))
 	draw_string(_logo_font, Vector2(lx, ty), game_title, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs, Color(INK, intro))
 

@@ -11,13 +11,13 @@ extends CanvasLayer
 ## banner in Hazards.gd, not cards. Pauses with the game, so nothing expires behind a menu.
 
 const W := 320.0
-const MAX := 4
+const MAX := 2
 const PAD := 12.0
 const GAP := 8.0
 const KINDS := {
 	"info": Color(0.45, 0.9, 1.0), "good": Color(0.45, 1.0, 0.6), "warn": Color(1.0, 0.78, 0.3),
 	"danger": Color(1.0, 0.4, 0.32), "journal": Color(0.62, 0.24, 0.12)}
-const LIFE := {"info": 4.5, "good": 4.0, "warn": 5.5, "danger": 6.5, "journal": 7.0}
+const LIFE := {"info": 2.6, "good": 2.4, "warn": 4.0, "danger": 5.0, "journal": 4.0}
 
 var _items: Array = []
 var _ui: Control
@@ -45,6 +45,10 @@ func push(title: String, body: String = "", kind: String = "info", key: String =
 			it["age"] = minf(float(it["age"]), 0.3)
 			it["bump"] = 1.0
 			return
+	if kind == "info" or kind == "good":   # minor news replaces minor news instead of stacking
+		for i in range(_items.size() - 1, -1, -1):
+			if _items[i]["kind"] == "info" or _items[i]["kind"] == "good":
+				_items.remove_at(i)
 	_items.push_front({"title": title, "body": body, "kind": kind, "key": key, "count": 1, "age": 0.0,
 		"life": float(LIFE[kind]), "y": -1.0, "bump": 0.0, "lines": []})
 	if kind == "danger":
