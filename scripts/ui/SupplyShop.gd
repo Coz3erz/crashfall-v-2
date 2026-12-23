@@ -118,7 +118,10 @@ func _process(delta: float) -> void:
 		elif _sel_span.x + _sel_span.y > _scroll_target + _view.size.y:
 			_scroll_target = _sel_span.x + _sel_span.y - _view.size.y
 	_scroll_target = clampf(_scroll_target, 0.0, maxf(0.0, _content_h - _view.size.y))
-	_scroll = lerpf(_scroll, _scroll_target, 1.0 - exp(-14.0 * delta))
+	if _open < 1.0:
+		_scroll = _scroll_target   # settle instantly while the sheet slides in: no visible "loading" scroll
+	else:
+		_scroll = lerpf(_scroll, _scroll_target, 1.0 - exp(-14.0 * delta))
 	if is_closing:
 		_close_k = move_toward(_close_k, 1.0, delta * 2.4)
 	_open = move_toward(_open, 1.0, delta * 2.2)
@@ -183,31 +186,22 @@ func _paper(r: Rect2, col: Color, angle := 0.0) -> void:
 
 func _draw_sheet(r: Rect2) -> void:
 	_paper(r, PAPER)
-	var cw := minf(160.0, r.size.x * 0.3)   # clipboard clip
-	var clip := Rect2(r.get_center().x - cw * 0.5, r.position.y - 14.0, cw, 30.0)
-	draw_rect(clip, Color(0.32, 0.32, 0.34))
-	draw_rect(Rect2(clip.position + Vector2(8, 6), clip.size - Vector2(16, 18)), Color(0.22, 0.22, 0.24))
 	var pad := clampf(r.size.x * 0.06, 18.0, 36.0)
 	var x0 := r.position.x + pad + 26.0
 	var x1 := r.end.x - pad
-	draw_line(Vector2(x0 - 12.0, r.position.y + 22.0), Vector2(x0 - 12.0, r.end.y - 6.0), MARGIN_RED, 1.5)
 	var hfs := clampi(int(r.size.y * 0.05), 18, 30)
 	var hy := r.position.y + pad + 14.0 + hfs
-	draw_string(font, Vector2(x0, hy), "SUPPLY REQUEST", HORIZONTAL_ALIGNMENT_LEFT, -1, hfs, INK)
-	var day := "DAY %d" % GameManager.shown_day()
-	var dw := font.get_string_size(day, HORIZONTAL_ALIGNMENT_LEFT, -1, hfs).x
-	draw_string(font, Vector2(x1 - dw, hy), day, HORIZONTAL_ALIGNMENT_LEFT, -1, hfs, STAMP)
-	Diagram.stroke(self, Vector2(x0, hy + 8.0), font.get_string_size("SUPPLY REQUEST", HORIZONTAL_ALIGNMENT_LEFT, -1, hfs).x, Color(INK, 0.7), 1)
 	var nfs := clampi(int(hfs * 0.5), 11, 14)
 	var note := MarsWeather.status_text
 	if GameManager.endless and not GameManager.forecast.is_empty():
 		note = "FORECAST - " + GameManager.forecast_text()
-	var note_h := Diagram.text_box(self, font, note, Rect2(x0, hy + 16.0, x1 - x0, nfs * 2.6), INK_SOFT, nfs, 10)
+	var note_h := ceilf(nfs * 2.6)
 	var ffs := clampi(int(r.size.y * 0.034), 14, 20)
 	var footer_h := ffs * 5.2
 	var rows_top := hy + 22.0 + note_h + 10.0
 	var rows_bot := r.end.y - pad - footer_h
-	# Scrolling, sectioned list: fixed-height rows, headers between sections.
+	# Scrolling, sectioned list: fixed-height rows, headers between sections. Rows are drawn whenever they
+	# overlap the view; the paper strips drawn afterwards hide the overflow, so nothing ever pops in.
 	var rh := clampf((rows_bot - rows_top) / 7.5, 36.0, 54.0)
 	var fs := clampi(int(rh * 0.36), 13, 21)
 	var hh := rh * 0.72
@@ -223,20 +217,41 @@ func _draw_sheet(r: Rect2) -> void:
 		var has_head := sec != last
 		if has_head:
 			last = sec
-			if y >= rows_top - 2.0 and y + hh <= rows_bot + 2.0:
+			if y + hh > rows_top and y < rows_bot:
 				_draw_header(sec, Rect2(x0, y, x1 - x0, hh), fs)
 			y += hh
 		if i == selected_index:
 			_sel_span = Vector2(y + _scroll - rows_top - (hh if has_head else 0.0), rh + (hh if has_head else 0.0))
-		if y >= rows_top - 2.0 and y + rh <= rows_bot + 2.0:
+		if y + rh > rows_top and y < rows_bot:
 			_draw_row(i, Rect2(x0, y, x1 - x0, rh), fs)
 			draw_line(Vector2(r.position.x + 6.0, y + rh), Vector2(r.end.x - 6.0, y + rh), RULE, 1.0)
+			if y < rows_top or y + rh > rows_bot:   # half-hidden rows can't be clicked
+				_row_hits[_row_hits.size() - 1] = Rect2()
+				_minus_hits[_minus_hits.size() - 1] = Rect2()
+				_plus_hits[_plus_hits.size() - 1] = Rect2()
 		else:
 			_row_hits.append(Rect2())
 			_minus_hits.append(Rect2())
 			_plus_hits.append(Rect2())
 		y += rh
 	_content_h = y + _scroll - rows_top
+	# paper masks over the overflow, then the fixed parts of the sheet on top
+	draw_rect(Rect2(r.position, Vector2(r.size.x, rows_top - r.position.y)), PAPER)
+	draw_rect(Rect2(Vector2(r.position.x, rows_bot), Vector2(r.size.x, r.end.y - rows_bot - 6.0)), PAPER)
+	var _hits_backup := _head_hits.filter(func(h): return (h[0] as Rect2).position.y >= rows_top - 4.0 and (h[0] as Rect2).end.y <= rows_bot + 4.0)
+	_head_hits = _hits_backup
+	draw_line(Vector2(x0 - 12.0, r.position.y + 22.0), Vector2(x0 - 12.0, r.end.y - 6.0), MARGIN_RED, 1.5)
+	var cw := minf(160.0, r.size.x * 0.3)   # clipboard clip
+	var clip := Rect2(r.get_center().x - cw * 0.5, r.position.y - 14.0, cw, 30.0)
+	draw_rect(clip, Color(0.32, 0.32, 0.34))
+	draw_rect(Rect2(clip.position + Vector2(8, 6), clip.size - Vector2(16, 18)), Color(0.22, 0.22, 0.24))
+	draw_string(font, Vector2(x0, hy), "SUPPLY REQUEST", HORIZONTAL_ALIGNMENT_LEFT, -1, hfs, INK)
+	var day := "DAY %d" % GameManager.shown_day()
+	var dw := font.get_string_size(day, HORIZONTAL_ALIGNMENT_LEFT, -1, hfs).x
+	draw_string(font, Vector2(x1 - dw, hy), day, HORIZONTAL_ALIGNMENT_LEFT, -1, hfs, STAMP)
+	Diagram.stroke(self, Vector2(x0, hy + 8.0), font.get_string_size("SUPPLY REQUEST", HORIZONTAL_ALIGNMENT_LEFT, -1, hfs).x, Color(INK, 0.7), 1)
+	Diagram.text_box(self, font, note, Rect2(x0, hy + 16.0, x1 - x0, nfs * 2.6), INK_SOFT, nfs, 10)
+	draw_line(Vector2(r.position.x + 6.0, rows_top), Vector2(r.end.x - 6.0, rows_top), RULE, 1.0)
 	if _content_h > _view.size.y:   # pencil scrollbar in the margin
 		var track := Rect2(r.end.x - 14.0, rows_top, 3.0, _view.size.y)
 		draw_rect(track, Color(INK_SOFT, 0.18))
@@ -244,7 +259,7 @@ func _draw_sheet(r: Rect2) -> void:
 		var off := _scroll / maxf(1.0, _content_h - _view.size.y) * (track.size.y * (1.0 - k))
 		draw_rect(Rect2(track.position + Vector2(-1, off), Vector2(5, track.size.y * k)), Color(INK, 0.55))
 		if _scroll < _content_h - _view.size.y - 2.0:
-			draw_string(font, Vector2(x1 - 60.0, rows_bot + 2.0), "MORE v", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(INK_SOFT, 0.7))
+			draw_string(font, Vector2(x1 - 60.0, rows_bot + 12.0), "MORE v", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(INK_SOFT, 0.7))
 	_draw_footer(Rect2(x0, rows_bot + 8.0, x1 - x0, footer_h), ffs)
 
 func _draw_row(i: int, r: Rect2, fs: int) -> void:

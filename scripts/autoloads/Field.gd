@@ -534,12 +534,19 @@ func _spend(id: String) -> void:
 		GameManager.equipped_loadout[id] = GameManager.get_item_count(id)
 	SaveManager.request_checkpoint("field")
 
+var _said := {}
 var last_msg := ""   ## last thing said (the bench menu shows it inline)
 
 func _say(t: String, b: String, kind := "info") -> void:
 	last_msg = t if b == "" else "%s - %s" % [t, b]
 	if is_instance_valid(_menu):
 		return   # the bench menu shows it itself: no popup spam
+	if kind == "info" or kind == "good":
+		return   # confirmations are obvious from the belt/world; only problems get a popup
+	var now := Time.get_ticks_msec()
+	if now - int(_said.get(t, -100000)) < 8000:
+		return
+	_said[t] = now
 	Notify.push(t, b, kind)
 
 func _use(e: Dictionary, p: Node2D) -> void:

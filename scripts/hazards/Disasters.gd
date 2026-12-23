@@ -138,7 +138,7 @@ func _process(delta: float) -> void:
 		"Hull Breach":
 			if is_instance_valid(_breach) and not _breach.sealed:
 				BaseManager.oxygen_level = maxf(0.0, BaseManager.oxygen_level - 2.4 * delta)
-				_tint.color = Color(1.0, 0.15, 0.1, 0.05 + 0.04 * sin(left * 5.0))
+				_tint.color = Color(1.0, 0.15, 0.1, 0.03 + 0.02 * sin(left * 5.0))
 			else:
 				left = minf(left, 0.0)
 		"Ion Static":
@@ -399,13 +399,6 @@ class Overlay extends Control:
 					var x := fmod(_h(i, 15) * sz.x + t * 30.0, sz.x)
 					var y := fmod(_h(i, 16) * sz.y + sin(t + i) * 10.0, sz.y)
 					_px(x, y, 4.0, Color(0.95, 0.88, 0.3, 0.5))
-			"Hull Breach":
-				# red warning bars pulsing on the edges
-				var a := 0.18 + 0.12 * sin(t * 6.0)
-				for i in int(sz.x / 32.0) + 1:
-					var c := Color(1.0, 0.25, 0.15, a) if i % 2 == 0 else Color(0.05, 0.05, 0.06, a)
-					draw_rect(Rect2(i * 32.0, 0, 32, 12), c)
-					draw_rect(Rect2(i * 32.0, sz.y - 12, 32, 12), c)
 			"Ion Static":
 				for i in 24:
 					var seed_i := i + int(t * 10.0) * 24

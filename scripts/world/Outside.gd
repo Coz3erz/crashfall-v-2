@@ -50,7 +50,29 @@ func _rng(k: Vector2i, salt: int) -> RandomNumberGenerator:
 	r.seed = hash([_seed, k.x, k.y, salt])
 	return r
 
+## The plain uses the SAME ground tiles as the original outdoor area (tileset source 3), painted into the
+## station TileMapLayer around the player. Existing cells (the hand-made area) are never touched.
+const GROUND_SRC := 3
+const GROUND_TILES := [Vector2i(0, 0), Vector2i(1, 0), Vector2i(3, 0)]
+var _tm: TileMapLayer
+
+func _paint(k: Vector2i) -> void:
+	if _tm == null:
+		_tm = get_tree().current_scene.get_node_or_null("spacestation") as TileMapLayer if get_tree().current_scene != null else null
+	if _tm == null:
+		return
+	var a := _tm.local_to_map(_tm.to_local(Vector2(k) * CHUNK))
+	var b := _tm.local_to_map(_tm.to_local(Vector2(k + Vector2i.ONE) * CHUNK))
+	for y in range(a.y, b.y):
+		for x in range(a.x, b.x):
+			var c := Vector2i(x, y)
+			if _tm.get_cell_source_id(c) != -1:
+				continue
+			var h: int = abs(hash([_seed, x, y]))
+			_tm.set_cell(c, GROUND_SRC, GROUND_TILES[h % GROUND_TILES.size()])
+
 func _make(k: Vector2i) -> void:
+	_paint(k)
 	var ch := Chunk.new()
 	ch.key = k
 	ch.r_seed = hash([_seed, k.x, k.y, 7])
@@ -97,26 +119,6 @@ class Chunk extends Node2D:
 		z_index = -20
 		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
-	func _draw() -> void:
-		var r := RandomNumberGenerator.new()
-		r.seed = r_seed
-		var S := OutsideWorld.CHUNK
-		draw_rect(Rect2(0, 0, S, S), Color(0.5, 0.24, 0.14))
-		# big soft patches of lighter / darker dust
-		for i in 10:
-			var p := Vector2(r.randf_range(0, S), r.randf_range(0, S)).snapped(Vector2(16, 16))
-			var sz := Vector2(r.randf_range(80, 260), r.randf_range(40, 140)).snapped(Vector2(16, 16))
-			draw_rect(Rect2(p - sz * 0.5, sz), Color(0.58, 0.29, 0.17, 0.5) if i % 2 else Color(0.43, 0.2, 0.12, 0.5))
-		# pebbles + speckles on a 4 px grid
-		for i in 220:
-			var p := Vector2(r.randf_range(0, S), r.randf_range(0, S)).snapped(Vector2(4, 4))
-			var c := Color(0.36, 0.17, 0.1) if i % 3 == 0 else Color(0.66, 0.36, 0.22)
-			draw_rect(Rect2(p, Vector2(4, 4)), c)
-		for i in 14:
-			var p := Vector2(r.randf_range(0, S), r.randf_range(0, S)).snapped(Vector2(4, 4))
-			draw_rect(Rect2(p + Vector2(0, 4), Vector2(12, 4)), Color(0, 0, 0, 0.2))
-			draw_rect(Rect2(p, Vector2(12, 8)), Color(0.32, 0.15, 0.1))
-			draw_rect(Rect2(p, Vector2(8, 4)), Color(0.6, 0.33, 0.21))
 
 # ================================================================ resource node
 class ResNode extends Node2D:
@@ -249,8 +251,7 @@ class Devil extends Node2D:
 	var home := Vector2.ZERO
 	var vel := Vector2.ZERO
 	var _t := 0.0
-	var _hurt_cd := 0.0
-	var _steal_cd := 2.5
+	var _steal_cd := 5.0
 	var _seen := false
 	var _debris: Array = []
 
@@ -266,7 +267,6 @@ class Devil extends Node2D:
 
 	func _process(d: float) -> void:
 		_t += d
-		_hurt_cd = maxf(0.0, _hurt_cd - d)
 		var p := get_tree().get_first_node_in_group("player") as Node2D
 		var outside: bool = p != null and "is_outside" in p and p.is_outside
 		# wander: a slow orbit around the base area, drifting toward the player when they're out
@@ -287,18 +287,15 @@ class Devil extends Node2D:
 				Journal.trigger("event:devil")
 				Field._say("THE DUST DEVIL", "It's pulling at me. Stay out of its reach, or anchor with a Grapple Line.", "warn")
 			if dist < CORE and GameManager.current_phase == GameManager.Phase.SURVIVE:
-				if _hurt_cd <= 0.0:
-					_hurt_cd = 0.6
-					Hazards._damage(4.0 if not _storm() else 6.0, "SWALLOWED BY THE DUST DEVIL")
 				if Field.k_of("ANCHOR") <= 0.0:
 					_steal_cd -= d
 					if _steal_cd <= 0.0:
-						_steal_cd = 2.5
+						_steal_cd = 5.0
 						var took: String = Field.steal()
 						if took != "":
 							_fling(took)
 			else:
-				_steal_cd = minf(2.5, _steal_cd + d)
+				_steal_cd = minf(5.0, _steal_cd + d)
 		if global_position.distance_to(get_viewport().get_camera_2d().get_screen_center_position() if get_viewport().get_camera_2d() != null else global_position) < 1600.0:
 			queue_redraw()
 
@@ -314,12 +311,13 @@ class Devil extends Node2D:
 		var dist := to.length()
 		if dist >= REACH or dist < 1.0:
 			return Vector2.ZERO
+		# always weaker than walking speed (300): it slows you down, it never traps you
 		var k := 1.0 - dist / REACH
-		var strength := 260.0 * k * k + 40.0 * k
+		var strength := 80.0 * k * k + 15.0 * k
 		if _storm():
-			strength *= 1.6
-		var tangent := to.orthogonal().normalized() * strength * 0.35   # it spins you, too
-		return to.normalized() * strength + tangent
+			strength *= 1.3
+		var tangent := to.orthogonal().normalized() * strength * 0.2
+		return (to.normalized() * strength + tangent).limit_length(100.0)
 
 	func _draw() -> void:
 		draw_rect(Rect2(-150, -20, 300, 40), Color(0, 0, 0, 0.22))
