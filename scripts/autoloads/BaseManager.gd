@@ -231,8 +231,8 @@ func _tick_power_and_systems(delta: float) -> void:
 		elif mod.module_name == "Thermal Control":
 			thermal_active = true
 
-	# Once the machine has been built, losing it (unpowered, broken, removed) empties the tank in ~10 s.
-	const LOST_MODULE_EMPTY_SECONDS := 10.0
+	# Once the machine has been built, losing it (unpowered, broken, removed) empties the tank in ~20 s.
+	const LOST_MODULE_EMPTY_SECONDS := 20.0
 	if life_support_active:
 		oxygen_level = minf(100.0, oxygen_level + 2.5 * delta)
 	else:
