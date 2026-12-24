@@ -17,10 +17,10 @@ extends Node
 signal demo_finished
 
 const FLARE_WARNING_SECONDS := 8.0
-const FLARE_DAMAGE := 15.0
-const STORM_DAMAGE := 20.0
+const FLARE_DAMAGE := 20.0
+const STORM_DAMAGE := 26.0
 const STORM_SOLAR_FACTOR := 0.5
-const STORM_SECONDS := 20.0
+const STORM_SECONDS := 24.0
 const FLARE_RISE_SECONDS := 1.75
 const FLARE_FX_SECONDS := 5.25
 const STORM_FROM_DAY := 1
@@ -29,7 +29,7 @@ const COMMS := "Comms"
 const SPECIAL_FROM_DAY := 5                    ## meteorites / outages only after day 4
 const SPECIAL_CHANCE := [0.4, 0.6, 0.8, 1.0]   ## per hazard roll of the day, until one happens
 const METEOR_LEAD_IN := 2.6
-const METEOR_DAMAGE := 15.0
+const METEOR_DAMAGE := 20.0
 const SLOW_SECONDS := 2.5
 const BURN_DAMAGE := 10.0
 const BURN_SECONDS := 4.0

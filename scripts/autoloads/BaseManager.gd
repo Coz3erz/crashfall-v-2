@@ -296,9 +296,9 @@ func apply_day(day: int) -> void:
 	# Prompt 7: breakage halved so time spent outside (garden) is affordable.
 	failure_chance = clampf(0.07 + 0.03 * k, 0.0, 0.9)      # d1 7% ... d7 25%
 	max_breaks_per_roll = 1 + int(k / 4.0)                  # d1-4: 1, d5-7: 2
-	hazard_interval = maxf(40.0, 115.0 * pow(0.8, k))      # d1 115s ... d7 40s
-	o2_drain = 1.6 * (1.0 + 0.15 * k)   # much slower; air is now stolen by hazards/items instead
-	temp_drain = 2.2 * (1.0 + 0.18 * k)
+	hazard_interval = maxf(30.0, 100.0 * pow(0.78, k))      # d1 100s ... d7 30s
+	o2_drain = 2.6 * (1.0 + 0.16 * k)   # air is a real threat now: 2.6/s on day 1 up to ~5/s on day 7
+	temp_drain = 3.4 * (1.0 + 0.18 * k)
 	reactor_drain_mult = 0.35 + 0.12 * k
 	health_drain = 3.5 + 1.2 * k
 	# Endless: keep climbing past the campaign, each knob with a hard ceiling so it stays playable.
