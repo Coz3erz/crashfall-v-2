@@ -273,7 +273,7 @@ func k_of(g: String) -> float:
 	return float(effects[g]["k"]) if effects.has(g) else 0.0
 
 func speed_mult() -> float:
-	return clampf(1.0 + 0.2 * k_of("SWIFT") - 0.3 * k_of("DROWSY") - 0.15 * k_of("SLOW") - (0.1 if effects.has("ANCHOR") else 0.0), 0.45, 1.9)
+	return clampf(1.0 + 0.2 * k_of("SWIFT") - 0.3 * k_of("DROWSY") - 0.15 * k_of("SLOW") - (0.1 if effects.has("ANCHOR") else 0.0), 0.45, 1.9) * TestMode.walk_speed
 
 func damage_mult() -> float:
 	return 1.0 - 0.4 * minf(k_of("STEADY"), 1.5)
@@ -442,13 +442,28 @@ func entries() -> Array:
 	return out
 
 func has_free_slot() -> bool:
-	return entries().size() < KIT_SLOTS
+	return TestMode.infinite_on() or entries().size() < KIT_SLOTS
 
 func _take(e: Dictionary) -> void:
 	if e["kind"] == "item":
 		_spend(e["id"])
 	else:
-		store[e["kind"]].erase(e["data"])
+		_unstock(e["kind"], e["data"])
+
+func _unstock(kind: String, data: Variant) -> void:
+	if not TestMode.infinite_on():
+		store[kind].erase(data)
+
+## First belt entry of the row being shown. Normal play never has more than one row; test runs do.
+func belt_start() -> int:
+	return (sel / KIT_SLOTS) * KIT_SLOTS
+
+func belt_rows() -> int:
+	return maxi(1, ceili(float(entries().size()) / KIT_SLOTS))
+
+func turn_belt(dir: int) -> void:
+	if belt_rows() > 1:
+		_select(posmod(sel / KIT_SLOTS + dir, belt_rows()) * KIT_SLOTS)
 
 func _put(e: Dictionary) -> void:
 	if e["kind"] == "item":
@@ -463,7 +478,7 @@ func _commit(takes: Array, adds: Array) -> bool:
 		_take(e)
 	for e in adds:
 		_put(e)
-	if entries().size() > KIT_SLOTS:
+	if entries().size() > KIT_SLOTS and not TestMode.infinite_on():
 		for e in adds:
 			_take(e)
 		if pack.size() + adds.size() <= PACK_SLOTS:
@@ -501,16 +516,20 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode >= KEY_1 and event.physical_keycode <= KEY_6:
-		_select(int(event.physical_keycode - KEY_1))
+		_select(belt_start() + int(event.physical_keycode - KEY_1))
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventMouseButton and event.pressed and not ("is_build_mode" in p and p.is_build_mode):
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP or event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			_select(posmod(sel + (1 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1), KIT_SLOTS))
+			var dir := 1 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1
+			if event.shift_pressed and belt_rows() > 1:
+				turn_belt(dir)
+			else:
+				_select(posmod(sel + dir, belt_rows() * KIT_SLOTS))
 			get_viewport().set_input_as_handled()
 			return
 	if event.is_action_pressed("field_next") and not event.is_echo():
-		_select(posmod(sel + 1, KIT_SLOTS))
+		_select(posmod(sel + 1, belt_rows() * KIT_SLOTS))
 	elif event.is_action_pressed("field_use") and not event.is_echo():
 		if sel < list.size():
 			_use(list[sel], p)
@@ -591,7 +610,7 @@ func _use(e: Dictionary, p: Node2D) -> void:
 		"pods":
 			if not surviving:
 				return
-			store["pods"].erase(e["data"])
+			_unstock("pods", e["data"])
 			var s := {}
 			for g in e["data"]:
 				s[g] = 1.0
@@ -600,7 +619,7 @@ func _use(e: Dictionary, p: Node2D) -> void:
 		"brews":
 			if not surviving:
 				return
-			store["brews"].erase(e["data"])
+			_unstock("brews", e["data"])
 			consume(e["data"], false)
 			GameAudio.sfx("repair_done", -10.0)
 			_say("DRANK " + str(e["name"]).to_upper(), ", ".join(e["genes"]), "good")
@@ -932,7 +951,8 @@ func station_work(st) -> void:
 			_say("NO RECIPE", "Those two don't go together. Check the Crafting Manual.", "warn")
 			return
 		if _commit(st.slots, pv[0]):
-			owed += float(pv[1])
+			if not TestMode.infinite_on():
+				owed += float(pv[1])
 			learn("recipe", str(pv[3]))
 			GameAudio.sfx("repair_done", -6.0)
 			_say("CRAFTED " + str(pv[2]).to_upper(), "Tomorrow's rover carries %d KG less." % int(pv[1]), "good")
@@ -1043,6 +1063,8 @@ func learn(kind: String, what: String) -> void:
 		return
 	arr.append(what)
 	_codex[kind] = arr
+	if TestMode.active:
+		return
 	var cf := ConfigFile.new()
 	for k in _codex:
 		cf.set_value("codex", k, _codex[k])
@@ -1051,7 +1073,12 @@ func learn(kind: String, what: String) -> void:
 func known(kind: String) -> Array:
 	if _codex.is_empty():
 		_load_codex()
+	if TestMode.active and kind == "recipe":
+		return RECIPES.keys()
 	return _codex.get(kind, [])
+
+func forget_codex() -> void:
+	_codex = {}
 
 func _load_codex() -> void:
 	_codex = {"_": []}
@@ -1071,7 +1098,7 @@ func nearest_plot(p: Node2D, want_empty: bool) -> int:
 	return -1
 
 func plant(i: int, genes: Array) -> void:
-	store["seeds"].erase(genes)
+	_unstock("seeds", genes)
 	if int(plots[i].get("soil", 0)) < 1:
 		_say("THE GROUND IS TOO HARD", "Till it first.", "warn")
 		return
@@ -1423,6 +1450,9 @@ func _draw_hud() -> void:
 	var x0 := floorf(vs.x * 0.5 - w * 0.5)
 	var y0 := floorf(vs.y - slot - 30.0)
 	c.draw_string(font, Vector2(x0 + w + 12.0, y0 + slot * 0.62), "I  BAG %d" % pack.size(), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.75, 0.78, 0.9, 0.75))
+	var first := belt_start()
+	if belt_rows() > 1:
+		c.draw_string(font, Vector2(x0 + w + 12.0, y0 + slot * 0.62 + 18.0), "ROW %d/%d  SHIFT+SCROLL" % [sel / KIT_SLOTS + 1, belt_rows()], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.45, 1.0, 0.55, 0.9))
 	var out := Color(0.047, 0.055, 0.094)
 	# effect chips above the bar
 	var chips: Array = []
@@ -1453,7 +1483,7 @@ func _draw_hud() -> void:
 	c.draw_rect(Rect2(x0 - 4, y0 - 4, w + 8, slot + 8), Color(0.106, 0.114, 0.169, 0.96))
 	for i in KIT_SLOTS:
 		var r := Rect2(x0 + i * (slot + gap), y0, slot, slot)
-		var on := i == sel
+		var on := first + i == sel
 		if on:
 			r = r.grow(2.0 + _pop * 3.0)
 		c.draw_rect(r, out)
@@ -1466,9 +1496,9 @@ func _draw_hud() -> void:
 				c.draw_rect(Rect2(p, Vector2(8, 8)), a)
 			c.draw_rect(r.grow(-3.0), Color(1, 1, 1, 0.04))
 		c.draw_string(font, r.position + Vector2(5, 14), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.65, 0.72, 0.82, 0.6))
-		if i >= list.size():
+		if first + i >= list.size():
 			continue
-		var e: Dictionary = list[i]
+		var e: Dictionary = list[first + i]
 		var genes: Array = e.get("genes", [])
 		var c1: Color = COL.get(genes[0], Color.WHITE) if genes.size() > 0 else Color.WHITE
 		var c2: Color = COL.get(genes[1], c1) if genes.size() > 1 else c1

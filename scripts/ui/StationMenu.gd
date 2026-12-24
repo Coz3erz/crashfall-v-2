@@ -20,6 +20,7 @@ var _flash := 0.0
 var _msg := ""
 var _t := 0.0
 var _in := 0.0
+var _note_at := 0              ## first notebook line shown (scroll over the notebook)
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -46,7 +47,7 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		var k := (event as InputEventKey).physical_keycode
 		if k >= KEY_1 and k <= KEY_6:
-			_add(k - KEY_1)
+			_add(Field.belt_start() + k - KEY_1)
 		elif k == KEY_ENTER or k == KEY_KP_ENTER or k == KEY_SPACE or event.is_action("field_brew"):
 			_work()
 		elif k == KEY_J:
@@ -61,6 +62,13 @@ func _input(event: InputEvent) -> void:
 			_close()
 		elif event.is_action("ui_accept"):
 			_work()
+		get_viewport().set_input_as_handled()
+	elif event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		var dir := 1 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1
+		if event.position.x > size.x * 0.5 + 180.0:
+			_note_at = clampi(_note_at + dir, 0, maxi(0, _notes().size() - 14))
+		else:
+			Field.turn_belt(dir)
 		get_viewport().set_input_as_handled()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var p: Vector2 = event.position
@@ -158,17 +166,18 @@ func _draw() -> void:
 
 	# ---- belt
 	var list: Array = Field.entries()
-	_text(o + Vector2(24, 76), "MY BELT", 16, INK)
+	_text(o + Vector2(24, 76), "MY BELT" if Field.belt_rows() == 1 else "MY BELT  %d/%d" % [Field.belt_start() / Field.KIT_SLOTS + 1, Field.belt_rows()], 16, INK)
 	for i in Field.KIT_SLOTS:
 		var r := Rect2(o + Vector2(24 + (i % 3) * (SLOT + 10), 88 + (i / 3) * (SLOT + 26)), Vector2(SLOT, SLOT))
-		var e: Variant = list[i] if i < list.size() else {}
+		var at := Field.belt_start() + i
+		var e: Variant = list[at] if at < list.size() else {}
 		var left := 0
 		if e is Dictionary and not (e as Dictionary).is_empty():
 			left = int(e["count"]) - _used(e)
 		_slot(r, e, left, r.has_point(get_local_mouse_position()))
 		_text(r.position + Vector2(2, SLOT + 16), str(i + 1), 12, INK.lightened(0.35))
-		_hits.append([r, "belt", i])
-	_text(o + Vector2(24, 296), "Click to add / remove", 12, INK.lightened(0.3), 210.0)
+		_hits.append([r, "belt", at])
+	_text(o + Vector2(24, 296), "Click to add / remove" if Field.belt_rows() == 1 else "Click to add, scroll for more", 12, INK.lightened(0.3), 210.0)
 
 	# ---- table
 	var tx := o.x + 260.0
@@ -211,7 +220,7 @@ func _draw() -> void:
 	draw_rect(Rect2(nb.position + Vector2(22, 0), Vector2(1, nb.size.y)), Color(0.85, 0.35, 0.3, 0.5))
 	_text(nb.position + Vector2(28, 20), "WORKSHOP NOTES" if not lab else "LAB NOTES", 14, INK)
 	var y := nb.position.y + 42.0
-	for line in _notes():
+	for line in _notes().slice(_note_at):
 		if y > nb.end.y - 50:
 			break
 		_text(Vector2(nb.position.x + 28, y), line, 12, INK.lightened(0.15), nb.size.x - 34)

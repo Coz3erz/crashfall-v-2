@@ -228,6 +228,8 @@ func begin_continue() -> RunSnapshot:
 	return snap
 
 func end_run() -> void:
+	if suspended:
+		return   # a test run finishing must not delete the real save
 	clear_slot()
 	armed = false
 

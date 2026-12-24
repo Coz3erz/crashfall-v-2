@@ -22,6 +22,7 @@ config/icon="uid://dubogkhh42qsv"
 [autoload]
 
 GameFont="*res://scripts/autoloads/GameFont.gd"
+TestMode="*res://scripts/autoloads/TestMode.gd"
 InputSupport="*res://scripts/autoloads/InputSupport.gd"
 Transition="*res://scripts/autoloads/TransitionManager.gd"
 EventBus="*res://scripts/autoloads/EventBus.gd"

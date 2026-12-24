@@ -38,7 +38,7 @@ func _input(event: InputEvent) -> void:
 		if k == KEY_I or k == KEY_TAB or k == KEY_ESCAPE or event.is_action("ui_cancel"):
 			_close()
 		elif k >= KEY_1 and k <= KEY_6:
-			Field.stow(k - KEY_1)
+			Field.stow(Field.belt_start() + k - KEY_1)
 			GameAudio.sfx("ui_move", -8.0)
 		get_viewport().set_input_as_handled()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
@@ -50,6 +50,9 @@ func _input(event: InputEvent) -> void:
 					"close": _close()
 				GameAudio.sfx("ui_move", -8.0)
 				break
+		get_viewport().set_input_as_handled()
+	elif event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		Field.turn_belt(1 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1)
 		get_viewport().set_input_as_handled()
 	elif event is InputEventMouseMotion:
 		_hover = ""
@@ -88,12 +91,13 @@ func _draw() -> void:
 	_hits.append([close_r, "close", 0])
 	# belt
 	var list: Array = Field.entries()
-	draw_string(_font, o + Vector2(28, 70), "BELT", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, INK.lightened(0.25))
+	draw_string(_font, o + Vector2(28, 70), "BELT" if Field.belt_rows() == 1 else "BELT  %d/%d  (scroll)" % [Field.belt_start() / Field.KIT_SLOTS + 1, Field.belt_rows()], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, INK.lightened(0.25))
 	for i in Field.KIT_SLOTS:
 		var r := Rect2(o + Vector2(28 + i * (SLOT + 10), 80), Vector2(SLOT, SLOT))
-		var e: Variant = list[i] if i < list.size() else {}
+		var at := Field.belt_start() + i
+		var e: Variant = list[at] if at < list.size() else {}
 		_slot(r, e, int(e.get("count", 0)) if e is Dictionary else 0)
-		_hits.append([r, "belt", i, str(e.get("name", "")) if e is Dictionary else ""])
+		_hits.append([r, "belt", at, str(e.get("name", "")) if e is Dictionary else ""])
 	# backpack
 	draw_string(_font, o + Vector2(28, 166), "BACKPACK  (kept overnight)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, INK.lightened(0.25))
 	for j in Field.PACK_SLOTS:

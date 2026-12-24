@@ -559,6 +559,10 @@ func _ready() -> void:
 	SaveManager.pending_resume = null
 	SaveManager.attach_world(self)
 	Journal.on_day_start()
+	TestMode.apply_view()
+	if TestMode.active and TestMode.skip_morning:
+		TestMode.quick_start(self)
+		return
 	if snap != null and snap.phase != "BUILD":
 		await _resume_run(snap)
 		return

@@ -174,7 +174,7 @@ func _build_panel() -> void:
 	day_row.add_theme_constant_override("separation", 10)
 	day_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dev_lbl = _lbl(12, Color(0.45, 1.0, 0.55))
-	dev_lbl.text = "DEV CONSOLE ENABLED"
+	dev_lbl.text = "TEST RUN, NOT SAVED  [F2]" if TestMode.active else "DEV CONSOLE  [F2]"
 	dev_lbl.visible = PauseMenu.dev_unlocked
 	day_row.add_child(dev_lbl)
 	save_icon = SaveIcon.new()
@@ -316,6 +316,11 @@ func play_intro() -> void:
 		if _leaving:
 			return
 
+## Test runs: no day card, straight into the day.
+func skip_intro() -> void:
+	_cover.queue_free()
+	cutscene = false
+
 func reveal() -> void:
 	await _reveal_inner()
 	cutscene = false
@@ -448,7 +453,8 @@ func _end_day() -> void:
 	var trans := get_node_or_null("/root/Transition")
 	if day >= GameManager.total_days and not GameManager.endless:
 		SaveManager.end_run()   # run complete: nothing left to continue (even if quit mid-card)
-		GameManager.unlock_endless()
+		if not TestMode.active:
+			GameManager.unlock_endless()
 		# ...except Endless: leave a day-8 endless checkpoint so "Continue" keeps this survivor going.
 		var f0 := get_node_or_null("/root/Field")
 		if f0 != null:

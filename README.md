@@ -18,3 +18,8 @@ Disasters: Marsquake, Dust Devil, Frost Front, Power Surge, Perchlorate Haze (fr
 - **Farming**: till (only after storm/quake/meteors or with a Hand Tiller), plant, water. Normal crops ripen about 1 minute before sunset; strong crops ripen the next day. Crop Covers absorb hits.
 - **Benches**: woodworking workshop + chemistry lab with menus (`scripts/ui/StationMenu.gd`); item catalogue lectern beside the journal.
 - **Shop**: scrolling sheet with 4 core, 4 rotating, 2 brewing and 1 special order (TAB cycles it). After a death, the last order is prefilled.
+
+## Dev console and test runs
+- Debug builds (editor or debug export): **F2** or **`** in game and on the main menu. Release builds: unlock it on the pause menu first (up up down down left right left right, or tap the title 7 times).
+- **Start test run**: every machine placed and plugged in, infinite items, all journal pages and recipes. Nothing is written to the real save, journal, codex or endless record.
+- Buttons and commands are in `scripts/ui/DevMenu.gd`, the logic is in `scripts/autoloads/TestMode.gd`.

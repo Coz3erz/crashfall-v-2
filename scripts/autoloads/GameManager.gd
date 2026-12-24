@@ -133,6 +133,10 @@ func roll_offer() -> void:
 				for id in CAMPAIGN_UNLOCKS[d]:
 					if ShopCatalog.by_id(id) != null and not sec_core.has(id):
 						sec_core.append(id)
+		if TestMode.all_shop:
+			for it in ShopCatalog.items():
+				if it.in_shop and not sec_core.has(it.id):
+					sec_core.append(it.id)
 		_rebuild_offer()
 		return
 	var r := _rng(rerolls)
@@ -264,7 +268,7 @@ static func best_endless() -> int:
 	return int(cf.get_value("endless", "best", 0)) if cf.load(BEST_PATH) == OK else 0
 
 func record_endless(day: int) -> void:
-	if day <= best_endless():
+	if TestMode.active or day <= best_endless():
 		return
 	var cf := ConfigFile.new()
 	cf.load(BEST_PATH)
@@ -313,12 +317,16 @@ func add_to_inventory(item_id: String) -> void:
 	inventory[item_id] = inventory.get(item_id, 0) + 1
 
 func remove_from_inventory(item_id: String) -> bool:
+	if TestMode.infinite_on() and ShopCatalog.by_id(item_id) != null:
+		return true
 	if inventory.get(item_id, 0) > 0:
 		inventory[item_id] -= 1
 		return true
 	return false
 
 func get_item_count(item_id: String) -> int:
+	if TestMode.infinite_on() and ShopCatalog.by_id(item_id) != null:
+		return TestMode.PLENTY
 	return inventory.get(item_id, 0)
 
 ## Per-request purchase limit for an item (999 = effectively unlimited).

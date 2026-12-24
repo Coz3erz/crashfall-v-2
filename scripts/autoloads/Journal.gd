@@ -62,7 +62,7 @@ func _on_built(m: BaseModule) -> void:
 ## True while a real run is being played (not the tutorial, not a menu).
 func recording() -> bool:
 	var sm := get_node_or_null("/root/SaveManager")
-	return sm != null and bool(sm.armed) and is_instance_valid(sm.get("_world"))
+	return sm != null and (bool(sm.armed) or TestMode.active) and is_instance_valid(sm.get("_world"))
 
 func on_day_start() -> void:
 	for d in range(1, GameManager.current_sol + 1):
@@ -286,7 +286,20 @@ func debug_slip() -> void:
 		_queue.append({"title": "Test page", "note": false})
 	present()
 
+## Drops everything in memory and goes back to what is on disk (end of a test run).
+func reload() -> void:
+	_pages.clear()
+	_order.clear()
+	_fired.clear()
+	_queue.clear()
+	_lessons.clear()
+	_stats.clear()
+	_load()
+	trigger("start", true)
+
 func _save() -> void:
+	if TestMode.active:
+		return
 	var cfg := ConfigFile.new()
 	cfg.set_value("journal", "version", VERSION)
 	cfg.set_value("journal", "pages", _pages)

@@ -86,6 +86,7 @@ var _planet_base := Vector2.ZERO
 var _endless := false        ## the pending new run is an Endless Mode run
 
 func _ready() -> void:
+	TestMode.leave()
 	GameAudio.set_menu_music(true)
 	set_meta("no_polish", true)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

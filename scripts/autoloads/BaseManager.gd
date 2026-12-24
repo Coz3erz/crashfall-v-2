@@ -283,6 +283,8 @@ func _tick_power_and_systems(delta: float) -> void:
 
 
 func _tick_random_failures(delta: float) -> void:
+	if TestMode.no_breakdowns:
+		return
 	_failure_timer += delta
 	if _failure_timer < failure_roll_interval:
 		return

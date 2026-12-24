@@ -1,3 +1,5 @@
+# CHANGELOG (2026-12-24): Debug builds (editor / debug export) have the dev console unlocked from the start; F2 or ` opens it,
+# also on the main menu. Release builds still need the code below.
 # CHANGELOG (2026-12-12): Encyclopedia moved to the bench in the base (Journal). Dev console unlocked with the
 # code on the pause menu: up up down down left right left right (arrows, WASD or d-pad). Mobile: tap the
 # "SIGNAL PAUSED" title 7 times quickly. Then F2 or the DEV CONSOLE button.
@@ -27,6 +29,7 @@ var _dev_panel: Control
 var _book: Control
 var _menu_tw: Tween
 var _center: Control
+var _backdrop: ColorRect
 
 ## Fade + slide the pause panel instead of popping it. show=false hides it once the tween ends.
 func _animate_menu(show: bool, then: Callable = Callable()) -> void:
@@ -57,6 +60,7 @@ func _ready() -> void:
 	backdrop.color = Color(0.005, 0.01, 0.025, 0.86)
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	menu.add_child(backdrop)
+	_backdrop = backdrop
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	menu.add_child(center)
@@ -94,7 +98,7 @@ func _ready() -> void:
 	_dev_button.pressed.connect(_open_dev)
 	_dev_button.visible = false
 	box.add_child(_dev_button)
-	dev_unlocked = false   # never persisted: re-enter the code every launch
+	dev_unlocked = OS.is_debug_build()   # release builds: re-enter the code every launch
 	menu.hide()
 
 ## Cutscenes (day intro card, reveal, death) run on unpausable timers: never pause over them.
@@ -110,8 +114,14 @@ func _can_debug() -> bool:
 	if not dev_unlocked or _pause_blocked():
 		return false
 	var world := get_tree().current_scene
+	if _on_menu():
+		return true
 	return world != null and world.scene_file_path == "res://scenes/main scenes/game.tscn" and world.day_loop != null \
 		and not world.day_loop.ended
+
+func _on_menu() -> bool:
+	var s := get_tree().current_scene
+	return s != null and s.scene_file_path.get_file() == "main_menu.tscn" and not s._busy and not s._in_options and not is_instance_valid(s._book)
 
 ## Konami code, only while the plain pause panel is showing.
 func _track_code(event: InputEvent) -> void:
@@ -170,10 +180,15 @@ func _open_dev() -> void:
 	if not _can_debug() or is_instance_valid(_dev_panel):
 		return
 	panel.hide()
+	_backdrop.color.a = 0.5
 	_dev_panel = load("res://scripts/ui/DevMenu.gd").new()
 	menu.add_child(_dev_panel)
 
 func _close_dev() -> void:
+	if _on_menu():
+		resume()   # nothing is paused behind it
+		return
+	_backdrop.color.a = 0.86
 	_dev_panel.hide()
 	_dev_panel.queue_free()
 	_dev_panel = null
@@ -184,10 +199,10 @@ func _close_dev() -> void:
 
 func _input(event: InputEvent) -> void:
 	_track_code(event)
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F2 and _can_debug():
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_F2, KEY_QUOTELEFT] and _can_debug():
 		if is_instance_valid(_dev_panel):
 			resume()
-		elif not is_instance_valid(options):
+		elif not is_instance_valid(options) and (opened or not get_tree().paused):
 			if not opened:
 				pause_game()
 			_open_dev()
@@ -197,6 +212,8 @@ func _input(event: InputEvent) -> void:
 		_close_dev()
 		get_viewport().set_input_as_handled()
 		return
+	if is_instance_valid(_dev_panel):
+		return   # the console has a text box: P and friends must stay letters
 	if opened and _menu_tw != null and _menu_tw.is_running() and event is InputEventKey:
 		get_viewport().set_input_as_handled()   # mid-transition: swallow keys
 		return
@@ -285,6 +302,7 @@ func resume() -> void:
 			if is_instance_valid(dp):
 				dp.queue_free()
 			panel.show()
+			_backdrop.color.a = 0.86
 		if menu.visible and not _quitting:
 			opened = false
 			GameAudio.sfx("ui_back", -10.0)

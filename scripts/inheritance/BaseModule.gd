@@ -130,6 +130,9 @@ func _process(delta: float) -> void:
 
 	var player: Node2D = get_tree().get_first_node_in_group("player") as Node2D
 	if is_constructing:
+		if TestMode.instant_build:
+			_finish_build()
+			return
 		if player != null and get_center().distance_to(player.global_position) <= interact_radius():
 			build_progress = minf(100.0, build_progress + (100.0 / maxf(build_time, 0.1)) * delta)
 			GameAudio.sfx("weld", -16.0, 0.12, 0.32)
