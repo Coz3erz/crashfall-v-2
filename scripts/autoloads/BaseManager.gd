@@ -231,16 +231,24 @@ func _tick_power_and_systems(delta: float) -> void:
 		elif mod.module_name == "Thermal Control":
 			thermal_active = true
 
+	# Once the machine has been built, losing it (unpowered, broken, removed) empties the tank in ~10 s.
+	const LOST_MODULE_EMPTY_SECONDS := 10.0
 	if life_support_active:
 		oxygen_level = minf(100.0, oxygen_level + 2.5 * delta)
 	else:
 		var breath := 0.9 if Journal.lesson("deep_breath") else 1.0
-		oxygen_level = maxf(0.0, oxygen_level - o2_drain * breath * (1.0 if _life_support_commissioned else 1.0 / 3.0) * delta)
+		if _life_support_commissioned:
+			oxygen_level = maxf(0.0, oxygen_level - (100.0 / LOST_MODULE_EMPTY_SECONDS) * breath * delta)
+		else:
+			oxygen_level = maxf(0.0, oxygen_level - o2_drain * (1.0 / 3.0) * delta)
 
 	if thermal_active:
 		temp_level = minf(100.0, temp_level + 2.0 * delta)
 	else:
-		temp_level = maxf(0.0, temp_level - temp_drain * (1.0 if _thermal_commissioned else 1.0 / 3.0) * delta)
+		if _thermal_commissioned:
+			temp_level = maxf(0.0, temp_level - (100.0 / LOST_MODULE_EMPTY_SECONDS) * delta)
+		else:
+			temp_level = maxf(0.0, temp_level - temp_drain * (1.0 / 3.0) * delta)
 
 	var reason := ""
 	if oxygen_level <= 0.0:
