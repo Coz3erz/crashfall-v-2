@@ -28,6 +28,7 @@ var health_drain: float = 4.0
 var o2_drain: float = 5.25
 var temp_drain: float = 2.5
 var reactor_drain_mult: float = 0.4
+var reactor_charge_mult: float = 0.6   ## how much spare solar output refills the reactor battery
 var hazard_interval: float = 75.0
 var outage := false
 var special_used := false
@@ -211,12 +212,29 @@ func _power_sfx(was: Dictionary) -> void:
 	elif off:
 		GameAudio.sfx("power_off", -10.0, 0.05, 0.25)
 
+func _solar_count() -> int:
+	for mod in active_modules:
+		if is_instance_valid(mod) and mod.module_name == "Reactor" and not mod.is_broken and not mod.is_constructing:
+			return mod.get_connected_solar_count()
+	return 0
+
 func _tick_power_and_systems(delta: float) -> void:
-	if current_power_draw > 0.0 and total_power > 0.0 and reactor_energy > 0.0:
+	# The reactor battery always drains while it runs, but SPARE solar output (total - draw)
+	# flows back into it. More panels than the base needs keeps the charge topped up.
+	if not outage and reactor_energy > 0.0:
 		var drain_rate: float = (current_power_draw / 100.0) * reactor_drain_mult
-		reactor_energy = maxf(0.0, reactor_energy - drain_rate * delta)
+		var spare := maxf(0.0, total_power - current_power_draw)
+		var charge_rate: float = (spare / 100.0) * reactor_charge_mult
+		reactor_energy = clampf(reactor_energy + (charge_rate - drain_rate) * delta, 0.0, 100.0)
 		if reactor_energy <= 0.0:
 			calculate_power()
+	elif not outage and reactor_energy <= 0.0:
+		# Dead battery: the panels still trickle-charge it back up so a flat reactor isn't a dead end.
+		var sc := _solar_count()
+		if sc > 0:
+			reactor_energy = minf(100.0, reactor_energy + (BASE_REACTOR_POWER * float(sc) * solar_efficiency / 100.0) * reactor_charge_mult * delta)
+			if reactor_energy > 0.0:
+				calculate_power()
 
 	_life_support_commissioned = _life_support_commissioned or has_module("Life Support")
 	_thermal_commissioned = _thermal_commissioned or has_module("Thermal Control")
@@ -307,7 +325,7 @@ func apply_day(day: int) -> void:
 	hazard_interval = maxf(30.0, 100.0 * pow(0.78, k))      # d1 100s ... d7 30s
 	o2_drain = 2.6 * (1.0 + 0.16 * k)   # air is a real threat now: 2.6/s on day 1 up to ~5/s on day 7
 	temp_drain = 3.4 * (1.0 + 0.18 * k)
-	reactor_drain_mult = 0.35 + 0.12 * k
+	reactor_drain_mult = 0.32 + 0.10 * k
 	health_drain = 3.5 + 1.2 * k
 	# Endless: keep climbing past the campaign, each knob with a hard ceiling so it stays playable.
 	var e := float(GameManager.depth())
