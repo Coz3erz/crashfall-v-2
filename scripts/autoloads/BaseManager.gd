@@ -292,15 +292,15 @@ func _tick_random_failures(delta: float) -> void:
 
 func apply_day(day: int) -> void:
 	var k := float(clampi(day, 1, 7) - 1)
-	failure_roll_interval = maxf(5.0, 18.0 - 2.5 * k)       # d1 18s ... d7 5s
+	failure_roll_interval = maxf(8.0, 20.0 - 2.0 * k)       # d1 20s ... d7 8s
 	# Prompt 7: breakage halved so time spent outside (garden) is affordable.
-	failure_chance = clampf(0.09 + 0.035 * k, 0.0, 0.9)     # d1 9% ... d7 30%
-	max_breaks_per_roll = 1 + int(k / 3.0)                  # d1-3: 1, d4-6: 2, d7: 3
-	hazard_interval = maxf(35.0, 100.0 * pow(0.76, k))
+	failure_chance = clampf(0.07 + 0.03 * k, 0.0, 0.9)      # d1 7% ... d7 25%
+	max_breaks_per_roll = 1 + int(k / 4.0)                  # d1-4: 1, d5-7: 2
+	hazard_interval = maxf(40.0, 115.0 * pow(0.8, k))      # d1 115s ... d7 40s
 	o2_drain = 1.6 * (1.0 + 0.15 * k)   # much slower; air is now stolen by hazards/items instead
-	temp_drain = 2.5 * (1.0 + 0.20 * k)
-	reactor_drain_mult = 0.4 + 0.15 * k
-	health_drain = 4.0 + 1.5 * k
+	temp_drain = 2.2 * (1.0 + 0.18 * k)
+	reactor_drain_mult = 0.35 + 0.12 * k
+	health_drain = 3.5 + 1.2 * k
 	# Endless: keep climbing past the campaign, each knob with a hard ceiling so it stays playable.
 	var e := float(GameManager.depth())
 	if e > 0.0:

@@ -18,7 +18,7 @@ signal demo_finished
 
 const FLARE_WARNING_SECONDS := 8.0
 const FLARE_DAMAGE := 15.0
-const STORM_DAMAGE := 25.0
+const STORM_DAMAGE := 20.0
 const STORM_SOLAR_FACTOR := 0.5
 const STORM_SECONDS := 20.0
 const FLARE_RISE_SECONDS := 1.75
