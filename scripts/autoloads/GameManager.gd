@@ -108,9 +108,9 @@ func _weighted(pool: Array, n: int, r: RandomNumberGenerator) -> Array[String]:
 ## Campaign: day 1 is just the 4 base items. Each later day adds a couple more to the SAME list
 ## (no rotating / brewing / special slots, no reroll). Endless keeps the rotating sheet.
 const CAMPAIGN_UNLOCKS := {
-	2: ["Sticks", "Iron Nodule"],
+	2: ["Workshop", "Sticks", "Iron Nodule", "Seed Pack"],
 	3: ["Comms", "Water Flask"],
-	4: ["Magnetic Cables", "Heat Pack"],
+	4: ["Lab", "Heat Pack", "Magnetic Cables"],
 	5: ["Patch Kit", "O2 Canister"],
 	6: ["Hazard Scanner", "Solar Splitter"],
 	7: ["Overclock Chip"],

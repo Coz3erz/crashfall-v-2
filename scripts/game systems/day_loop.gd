@@ -478,7 +478,6 @@ func _end_day() -> void:
 	if GameManager.endless:
 		GameManager.record_endless(day + 1)
 	SaveManager.save_day_start({}, day + 1)   # single authoritative next-day checkpoint, written before the card
-	Journal.present()
 	await _card("DAY %d CLEAR" % GameManager.shown_day(day), "Nice work! Tomorrow is harder." if not GameManager.endless else "Still alone. Still alive.", CYAN, 2.4, false, false, "clear")
 	if _leaving:
 		return
@@ -633,6 +632,7 @@ class GlassCracks extends Control:
 
 func _death_sequence(reason: String) -> void:
 	cutscene = true
+	Journal.died = true
 	if PauseMenu.opened:
 		PauseMenu.resume()
 	var layer_fx := CanvasLayer.new()

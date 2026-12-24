@@ -13,7 +13,7 @@ const PAPER := Color(0.93, 0.88, 0.76)
 const PAPER_D := Color(0.8, 0.74, 0.6)
 const SLOT := 60.0
 
-var st: Node = null            ## Field.Station
+var st = null                  ## Field.Bench
 var _font: Font
 var _hits: Array = []          ## [Rect2, action, arg]
 var _flash := 0.0

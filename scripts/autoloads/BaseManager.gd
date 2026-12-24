@@ -268,7 +268,7 @@ func _tick_random_failures(delta: float) -> void:
 			continue
 		if mod.is_broken or mod.is_constructing or not mod.is_powered:
 			continue
-		if mod.has_failure_immunity():
+		if mod.has_failure_immunity() or mod.module_name == "Workshop" or mod.module_name == "Lab":
 			continue
 		candidates.append(mod)
 

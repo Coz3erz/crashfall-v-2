@@ -387,8 +387,8 @@ class Devil extends Node2D:
 				Field._say("DUST DEVIL!", "Get away from it!", "danger")
 			if dist < CORE:
 				if _hurt_cd <= 0.0:
-					_hurt_cd = 0.5
-					Hazards._damage(6.0 if not _storm() else 9.0, "SHREDDED BY THE DUST DEVIL")
+					_hurt_cd = 0.7
+					Hazards._damage(4.0 if not _storm() else 6.0, "SHREDDED BY THE DUST DEVIL")
 					Hazards.shake(6.0)
 				if Field.k_of("ANCHOR") <= 0.0:
 					_steal_cd -= d

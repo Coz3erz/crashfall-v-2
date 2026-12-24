@@ -32,7 +32,7 @@ const DUR := {"SWIFT": 8.0, "WARM": 20.0, "BREATH": 20.0, "MEND": 15.0, "STEADY"
 	"ANCHOR": 60.0, "FILTER": 90.0, "SLOW": 60.0}
 const CANCEL := [["WARM", "CHILL"], ["SWIFT", "DROWSY"], ["MEND", "BITTER"]]
 const KIT_SLOTS := 6            ## hotbar slots (Baldi-style: few, so every slot matters)
-const MAX_PLOTS := 12           ## dirt piles you can have at once
+const MAX_PLOTS := 3            ## dirt piles you can have at once
 const GROW_SECONDS := 60.0      ## fallback only; real timing comes from _need() (scales with day length)
 const REACH := 110.0
 
@@ -82,6 +82,7 @@ func _ready() -> void:
 # ================================================================ persistence
 func reset() -> void:
 	plots.clear()   # no plots at all: the Hoe makes them, anywhere outside
+	pack = []
 	store = {"seeds": [], "pods": [], "brews": []}   # no seeds: they have to be found out on the plain
 	flare_today = false
 	owed = 0.0
@@ -93,7 +94,7 @@ func reset() -> void:
 
 func _now() -> Dictionary:
 	return {"plots": plots.duplicate(true), "store": store.duplicate(true), "flare": flare_today,
-		"owed": owed, "owed_today": owed_today, "kit": kit.duplicate(), "lit": flare_lit, "gathered": gathered.keys()}
+		"owed": owed, "owed_today": owed_today, "kit": kit.duplicate(), "lit": flare_lit, "gathered": gathered.keys(), "pack": pack.duplicate(true)}
 
 func _apply(d: Variant) -> void:
 	if not (d is Dictionary) or not (d.get("plots") is Array):
@@ -122,6 +123,10 @@ func _apply(d: Variant) -> void:
 	owed = float(d.get("owed", 0.0))
 	owed_today = float(d.get("owed_today", 0.0))
 	flare_lit = bool(d.get("lit", false))
+	pack = []
+	for q in (d.get("pack", []) if d.get("pack") is Array else []):
+		if q is Dictionary and q.has("kind") and int(q.get("n", 0)) > 0:
+			pack.append(q)
 	gathered = {}
 	for g in (d.get("gathered", []) if d.get("gathered") is Array else []):
 		gathered[str(g)] = true
@@ -461,6 +466,12 @@ func _commit(takes: Array, adds: Array) -> bool:
 	if entries().size() > KIT_SLOTS:
 		for e in adds:
 			_take(e)
+		if pack.size() + adds.size() <= PACK_SLOTS:
+			for e in adds:
+				_pack_add(e, 1)
+			_say("BELT FULL", "", "info")
+			SaveManager.request_checkpoint("kit")
+			return true
 		for e in takes:
 			_put(e)
 		_say("KIT FULL", "Only %d slots. Use, combine or drop something (G)." % KIT_SLOTS, "warn")
@@ -485,6 +496,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if p == null or ("input_locked" in p and p.input_locked) or get_tree().paused:
 		return
 	var list := entries()
+	if event is InputEventKey and event.pressed and not event.echo and (event.physical_keycode == KEY_I or event.physical_keycode == KEY_TAB):
+		open_inventory()
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode >= KEY_1 and event.physical_keycode <= KEY_6:
 		_select(int(event.physical_keycode - KEY_1))
 		get_viewport().set_input_as_handled()
@@ -501,10 +516,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_use(list[sel], p)
 	elif event.is_action_pressed("field_brew") and not event.is_echo():
 		var st := _station_near(p)
-		if st == null or st.kind == "catalogue":
-			_say("NO STATION HERE", "Brew in the chemistry lab, craft at the workshop (back wall of the base).", "warn")
-		else:
-			station_work(st)
+		_say("NOTHING TO USE HERE", "", "info")
 	elif event.is_action_pressed("field_drop") and not event.is_echo():
 		if sel < list.size():
 			if _drop_armed > 0.0:
@@ -852,7 +864,7 @@ func _same(a: Dictionary, b: Dictionary) -> bool:
 	return a["kind"] == b["kind"] and str(a.get("id", "")) == str(b.get("id", "")) and JSON.stringify(a.get("data")) == JSON.stringify(b.get("data"))
 
 ## Put one of a belt entry on a bench (StationMenu).
-func station_put(st: Station, e: Dictionary) -> void:
+func station_put(st, e: Dictionary) -> void:
 	if st.slots.size() >= st.cap():
 		_say("TABLE FULL", "Take something back or work the bench.", "warn")
 		return
@@ -906,7 +918,7 @@ func craft_preview(slots: Array) -> Array:
 			return [[{"kind": "seeds", "data": pair[0]["data"].duplicate()}], 20.0, "SEED OF " + plant_name(pair[0]["data"]).to_upper(), "Pod+Regolith"]
 	return []
 
-func station_work(st: Station) -> void:
+func station_work(st) -> void:
 	if st.slots.is_empty():
 		_say("IT'S EMPTY", "Select a slot and press %s to put it on." % InputSupport.label("interact"), "warn")
 		return
@@ -1310,7 +1322,7 @@ func hoe_till(p: Node2D) -> void:
 		if plot_pos(i).distance_to(at) < 84.0:
 			return   # there's a pile right there already
 	if plots.size() >= MAX_PLOTS:
-		_say("THAT'S ENOUGH PILES", "%d is all I can look after." % MAX_PLOTS, "warn")
+		_say("ONLY 3 DIRT PILES", "Harvest one first.", "warn")
 		return
 	plots.append({"genes": [], "stage": 0, "grow": 0.0, "mut": false, "soil": 1, "wet": false, "cover": 0, "pos": [at.x, at.y]})
 	_sync_garden()
@@ -1410,6 +1422,7 @@ func _draw_hud() -> void:
 	var w := KIT_SLOTS * slot + (KIT_SLOTS - 1) * gap
 	var x0 := floorf(vs.x * 0.5 - w * 0.5)
 	var y0 := floorf(vs.y - slot - 30.0)
+	c.draw_string(font, Vector2(x0 + w + 12.0, y0 + slot * 0.62), "I  BAG %d" % pack.size(), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.75, 0.78, 0.9, 0.75))
 	var out := Color(0.047, 0.055, 0.094)
 	# effect chips above the bar
 	var chips: Array = []
@@ -1596,7 +1609,92 @@ func spawn_catalogue(world: Node, at: Vector2) -> void:
 
 var _menu: Control = null
 
-func open_menu(st: Station) -> void:
+## Workshop / Lab are base machines now. Each built one gets a Bench (its table slots) for the day.
+class Bench extends RefCounted:
+	var kind := "workshop"
+	var slots: Array = []
+	var bump := 0.0
+	func cap() -> int:
+		return 2 if kind == "workshop" else 4
+
+var _benches := {}
+
+func open_bench(m: BaseModule) -> void:
+	if m.is_constructing or not m.is_powered:
+		return
+	var id := m.get_instance_id()
+	if not _benches.has(id):
+		var b := Bench.new()
+		b.kind = "workshop" if m.module_name == "Workshop" else "lab"
+		_benches[id] = b
+	open_menu(_benches[id])
+
+# ================================================================ backpack (kept overnight)
+const PACK_SLOTS := 12
+var pack: Array = []   ## [{kind, id, data, genes, name, n}]
+
+func _pack_add(e: Dictionary, n: int) -> void:
+	for q in pack:
+		if _same(q, e):
+			q["n"] = int(q["n"]) + n
+			return
+	var data: Variant = e.get("data")
+	var genes: Array = brew_genes(data) if data is Dictionary else (data if data is Array else [])
+	var nm := str(e.get("name", ""))
+	if nm == "":
+		var it := ShopCatalog.by_id(str(e.get("id", "")))
+		nm = it.name if it != null else plant_name(genes)
+	pack.append({"kind": e["kind"], "id": str(e.get("id", "")), "data": data, "genes": genes, "name": nm, "n": n})
+
+func stow(i: int) -> void:
+	var list := entries()
+	if i < 0 or i >= list.size():
+		return
+	var e: Dictionary = list[i]
+	var room := pack.size() < PACK_SLOTS or pack.any(func(q): return _same(q, e))
+	if not room:
+		_say("BACKPACK FULL", "", "warn")
+		return
+	var n := int(e["count"])
+	for k in n:
+		_take(e)
+	_pack_add(e, n)
+	SaveManager.request_checkpoint("kit")
+
+func unstow(j: int) -> void:
+	if j < 0 or j >= pack.size():
+		return
+	var q: Dictionary = pack[j]
+	var on_belt := entries().any(func(e): return _same(e, q))
+	if not on_belt and not has_free_slot():
+		_say("BELT FULL", "", "warn")
+		return
+	for k in int(q["n"]):
+		_put(q)
+	pack.remove_at(j)
+	SaveManager.request_checkpoint("kit")
+
+var _inv: Control = null
+
+func open_inventory() -> void:
+	if is_instance_valid(_inv) or is_instance_valid(_menu):
+		return
+	var layer := CanvasLayer.new()
+	layer.layer = 150
+	layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	get_tree().current_scene.add_child(layer)
+	var m := InventoryMenu.new()
+	layer.add_child(m)
+	_inv = m
+	get_tree().paused = true
+	m.closed.connect(func() -> void:
+		_inv = null
+		if is_instance_valid(layer):
+			layer.queue_free()
+		if not PauseMenu.opened:
+			get_tree().paused = false)
+
+func open_menu(st) -> void:
 	if is_instance_valid(_menu):
 		return
 	var layer := CanvasLayer.new()

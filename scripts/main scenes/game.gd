@@ -555,7 +555,6 @@ func _ready() -> void:
 		add_child(plain)
 		Field.outside = plain
 		Field.spawn_garden(self, _outside_spawn())
-	Field.spawn_stations(self, Vector2(220.0, -100.0))   # back wall of the base: woodworking workshop + chemistry lab
 	var snap: RunSnapshot = SaveManager.pending_resume
 	SaveManager.pending_resume = null
 	SaveManager.attach_world(self)
@@ -571,7 +570,9 @@ func _ready() -> void:
 	await day_loop.reveal()
 	if day_loop._leaving:
 		return
-	Journal.present()   # morning is a quiet moment: tell the player what got written
+	if Journal.died:   # the journal only reports after a death
+		Journal.died = false
+		Journal.present()
 
 func _exit_tree() -> void:
 	SaveManager.detach_world(self)
@@ -635,7 +636,6 @@ func _resume_run(snap: RunSnapshot) -> void:
 	await day_loop.reveal()
 	if day_loop._leaving:
 		return
-	Journal.present()
 	if snap.phase == "SURVIVE":
 		var secs := int(ceil(day_loop.time_left))
 		await day_loop.banner("WELCOME BACK", "%d:%02d left until sunrise. Pick up where you left off." % [secs / 60, secs % 60], Color(0.4, 0.92, 1.0), 2.0)
@@ -675,7 +675,6 @@ func _spawn_benches() -> void:
 			var bench := JournalBench.new()
 			add_child(bench)
 			bench.global_position = tm.to_global(tm.map_to_local(c)) - Vector2(32.0, 32.0)
-			Field.spawn_catalogue(self, bench.global_position + Vector2(80.0, -8.0))   # item catalogue beside the journal
 			return
 
 func _setup_background_music() -> void:

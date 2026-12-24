@@ -40,8 +40,10 @@ func _ready() -> void:
 	EventBus.module_built.connect(_on_built)
 	EventBus.module_broken.connect(func(_n: String) -> void: trigger("event:first_break"))
 
+var died := false   ## set by the death sequence: new pages are only announced after a death
+
 func _process(delta: float) -> void:
-	# New pages are announced on their own, a moment after they were written (several at once merge).
+	return   # no live "journal updated" popups any more (see game.gd: after death only)
 	if _queue.is_empty() or not recording():
 		_notice_t = 0.0
 		return
@@ -251,8 +253,7 @@ func present() -> bool:
 	_save()
 	var n := get_node_or_null("/root/Notify")
 	if n != null:
-		var body := ", ".join(titles.slice(0, 3)) + (" +%d more" % (titles.size() - 3) if titles.size() > 3 else "")
-		n.push("JOURNAL UPDATED", body + "\nRead it at the bench.", "journal", "journal")
+		n.push("JOURNAL  +%d" % titles.size(), "", "journal", "journal")
 	return true
 
 func has_news() -> bool:

@@ -957,6 +957,22 @@ func _nearest_broken_module() -> BaseModule:
 				best = m
 	return best
 
+## A built Workshop / Lab you're standing at (but not right on its cable socket).
+func _bench_in_reach() -> BaseModule:
+	if is_outside:
+		return null
+	for m in BaseManager.active_modules:
+		if not is_instance_valid(m) or m.is_constructing or m.is_broken:
+			continue
+		if m.module_name != "Workshop" and m.module_name != "Lab":
+			continue
+		if m.get_footprint().grow(44.0).has_point(global_position):
+			var r := m.get_node_or_null("WireReciever") as Node2D
+			if r != null and r.global_position.distance_to(global_position) < 60.0:
+				continue
+			return m
+	return null
+
 func _broken_module_in_reach() -> bool:
 	return _nearest_broken_module() != null
 
@@ -996,6 +1012,10 @@ func _try_interact() -> void:
 				current_wire.drop(global_position)
 			current_wire = null
 			_pop(0.08)
+		return
+	var bench := _bench_in_reach()
+	if bench != null and bench.is_powered:
+		Field.open_bench(bench)
 		return
 	var dropped_wire: Node2D = _find_closest_dropped_wire()
 	if dropped_wire != null:
@@ -1247,6 +1267,12 @@ func _update_hints() -> void:
 			if broken != null:
 				_hint_kind = "fix"
 				pass   # the machine's own repair bar already shows the HOLD E  FIX plate
+			elif _bench_in_reach() != null:
+				var bm := _bench_in_reach()
+				_hint_kind = "bench"
+				var nm := "workshop" if bm.module_name == "Workshop" else "lab"
+				_hint_marks.append({"pos": bm.get_center() + Vector2(0, -30), "col": C_GREEN if bm.is_powered else C_RED,
+					"text": (InputSupport.label("interact") + "  use " + nm) if bm.is_powered else "plug me into the reactor"})
 			else:
 				var dw := _find_closest_dropped_wire()
 				if dw != null:

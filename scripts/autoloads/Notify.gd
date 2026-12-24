@@ -33,6 +33,8 @@ func _ready() -> void:
 	get_tree().scene_changed.connect(clear)
 
 func push(title: String, body: String = "", kind: String = "info", key: String = "") -> void:
+	if kind == "info" or kind == "good":
+		return   # confirmations show in the world / on the belt; only problems pop up
 	if not KINDS.has(kind):
 		kind = "info"
 	if key == "":

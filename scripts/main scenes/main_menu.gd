@@ -86,7 +86,7 @@ var _planet_base := Vector2.ZERO
 var _endless := false        ## the pending new run is an Endless Mode run
 
 func _ready() -> void:
-	GameAudio.set_menu_music(false)   # no main menu music
+	GameAudio.set_menu_music(true)
 	set_meta("no_polish", true)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -198,7 +198,7 @@ func _draw() -> void:
 
 	# title
 	var tfs := clampi(int(minf(vs.x * 0.11, vs.y * 0.17)), 54, 150)
-	var ty := vs.y * 0.24
+	var ty := vs.y * 0.3
 	draw_string(_logo_font, Vector2(lx + 3, ty + 4), game_title, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs, Color(0, 0, 0, 0.6 * intro))
 	draw_string(_logo_font, Vector2(lx, ty), game_title, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs, Color(INK, intro))
 
