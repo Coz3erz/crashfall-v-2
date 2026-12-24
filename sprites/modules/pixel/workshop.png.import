@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dwhtyjy0r0xyn"
-path="res://.godot/imported/workshop.png-cd806f30252ba502130eda67aac0d6db.ctex"
+uid="uid://cnjcr7i47ptw5"
+path="res://.godot/imported/workshop.png-42791fac53efa7dbfd2b7058f99d171b.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://sprites/hazards/workshop.png"
-dest_files=["res://.godot/imported/workshop.png-cd806f30252ba502130eda67aac0d6db.ctex"]
+source_file="res://sprites/modules/pixel/workshop.png"
+dest_files=["res://.godot/imported/workshop.png-42791fac53efa7dbfd2b7058f99d171b.ctex"]
 
 [params]
 

@@ -34,6 +34,9 @@ const SHEETS := {
 	"Life Support": ["life", 12.0],
 	"Thermal Control": ["thermal", 6.0],
 	"Comms": ["comms", 4.0],
+	"Workshop": ["workshop", 6.0],
+	"Lab": ["lab", 5.0],
+	"Solar Splitter": ["splitter", 4.0],
 }
 ## Light colour per machine, also used by Polish for the coloured floor light.
 const LIGHT := {
@@ -42,6 +45,9 @@ const LIGHT := {
 	"Life Support": Color(0.4, 1.0, 0.85),
 	"Thermal Control": Color(1.0, 0.55, 0.22),
 	"Comms": Color(1.0, 0.45, 0.75),
+	"Workshop": Color(1.0, 0.62, 0.3),
+	"Lab": Color(0.4, 1.0, 0.8),
+	"Solar Splitter": Color(1.0, 0.85, 0.4),
 }
 const CYAN := Color(0.37, 0.92, 1.0)
 const HOT := Color(1.0, 0.42, 0.16)

@@ -1559,7 +1559,7 @@ class Station extends Node2D:
 		var W := size.x / 4.0
 		draw_rect(Rect2(Vector2(4, size.y - 6), Vector2(size.x, 8)), Color(0, 0, 0, 0.3))   # contact shadow
 		var tex := PixelKit.tex(kind) if kind != "catalogue" else null
-		if tex != null:   # hand-made sprites (tools/art/tables.py), same palette as the journal bench
+		if tex != null:   # legacy station (unused): benches are now Workshop/Lab modules drawn by ModuleArt
 			draw_texture_rect(tex, Rect2(Vector2.ZERO, size), false)
 		match kind:
 			"catalogue":

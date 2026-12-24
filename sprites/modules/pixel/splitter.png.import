@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dbqxjpfuoibq2"
-path="res://.godot/imported/lab.png-284367130cc9cf9fcc6a662c4f6b2488.ctex"
+uid="uid://bobgd7h76b0m4"
+path="res://.godot/imported/splitter.png-3447995a00d177b4f1e5ce61a2ceb1c6.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://sprites/hazards/lab.png"
-dest_files=["res://.godot/imported/lab.png-284367130cc9cf9fcc6a662c4f6b2488.ctex"]
+source_file="res://sprites/modules/pixel/splitter.png"
+dest_files=["res://.godot/imported/splitter.png-3447995a00d177b4f1e5ce61a2ceb1c6.ctex"]
 
 [params]
 

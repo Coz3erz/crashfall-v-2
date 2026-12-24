@@ -463,6 +463,149 @@ def comms(t):
     return cv
 
 
+
+# ------------------------------------------------------------------ WORKSHOP 48x30
+def workshop(t):
+    cv = Cv(48, 30)
+    slab(cv, 0, 0, 48, 30, 5, top=K4, top_hi=K5, face=K3, lip=K4, face_lo=K2, cut=2)
+    # pegboard with tools along the back wall
+    cv.r(2, 2, 22, 9, OUT)
+    cv.r(3, 3, 20, 7, K2)
+    for i in range(0, 20, 3):
+        for j in range(0, 7, 3):
+            cv.p(4 + i, 4 + j, K1)
+    cv.vl(5, 4, 5, K7); cv.r(4, 4, 3, 1, K8)            # hammer
+    cv.vl(9, 4, 5, K6); cv.p(9, 3, K8)                   # screwdriver
+    cv.r(9, 8, 1, 2, OR[2])
+    cv.line(12, 4, 15, 8, K7); cv.line(15, 4, 12, 8, K7)  # pliers
+    cv.r(18, 4, 4, 2, YE[2]); cv.hl(18, 4, 4, YE[3])     # tape
+    cv.vl(20, 6, 3, K6)
+    # long bench top
+    cv.r(2, 12, 30, 9, OUT)
+    cv.r(3, 13, 28, 5, C('#8a5a3a'))
+    cv.hl(3, 13, 28, C('#b07a4c'))
+    cv.hl(3, 17, 28, C('#5e3b28'))
+    for k in (7, 15, 24):
+        cv.p(k, 15, C('#6e4630'))
+    cv.r(3, 18, 28, 2, K2)
+    # vise on the bench
+    cv.r(5, 10, 6, 4, OUT); cv.r(6, 11, 4, 2, K6); cv.hl(6, 11, 4, K8)
+    cv.hl(4, 12, 1, K7)
+    # half-built gadget on the bench
+    cv.r(15, 14, 6, 3, OUT); cv.r(16, 14, 4, 2, K5); cv.p(17, 14, CY[3], glow=True, off=CY[1])
+    cv.line(20, 16, 23, 15, RD[2]); cv.line(20, 16, 23, 16, YE[2])
+    # bench grinder: spinning wheel + sparks when running
+    cv.r(34, 9, 12, 12, OUT)
+    cv.r(35, 10, 10, 10, K4); cv.hl(35, 10, 10, K6)
+    cv.disc(40, 14, 4, OUT)
+    cv.disc(40, 14, 3, K6)
+    import math
+    a = t / FRAMES * math.pi * 2
+    for k in range(3):
+        aa = a + k * 2.094
+        cv.p(40 + round(math.cos(aa) * 2), 14 + round(math.sin(aa) * 2), K9)
+    cv.p(40, 14, K2)
+    rng = random.Random(t * 7 + 3)
+    for k in range(3):
+        sx = 36 - rng.randint(0, 4)
+        sy = 16 + rng.randint(-2, 2)
+        cv.p(sx, sy, YE[4] if k == 0 else OR[3], glow=True, off=T)
+    # status lamp
+    led(cv, 44, 4, OR, size=2, lit=t % 4 != 3)
+    # front face
+    vents(cv, 4, 25, 14, 1, dark=K1)
+    hazard(cv, 28, 25, 16, 2, a=OR[2])
+    rivet(cv, 2, 25); rivet(cv, 45, 25)
+    scuffs(cv, 3, 13, 28, 4, 3, 17, col=C('#c08a58'))
+    dust(cv, 0, 22, 48, 8, 0.12, 9)
+    return cv
+
+
+# ------------------------------------------------------------------ CHEM LAB 48x30
+def lab(t):
+    import math
+    cv = Cv(48, 30)
+    slab(cv, 0, 0, 48, 30, 5, top=K4, top_hi=K5, face=K3, lip=K4, face_lo=K2, cut=2)
+    # fume hood on the left
+    cv.r(2, 2, 16, 19, OUT)
+    cv.r(3, 3, 14, 17, K2)
+    cv.r(4, 4, 12, 10, C('#24404a'))
+    cv.hl(4, 4, 12, C('#3c6a76'))
+    cv.line(5, 13, 9, 5, C('#4e8c98'))
+    cv.r(3, 15, 14, 1, K5)
+    vents(cv, 4, 17, 12, 2, dark=K1, lip=K4)
+    # flask inside the hood, bubbling
+    cv.r(9, 7, 2, 2, K7)
+    cv.disc(9.5, 11, 2.6, OUT)
+    cv.disc(9.5, 11, 2, TE[3], glow=True, off=TE[1])
+    b = (t * 2) % 6
+    cv.p(9, 9 - b // 2, TE[4], glow=True, off=T) if b < 4 else None
+    # counter with glassware
+    cv.r(20, 12, 25, 9, OUT)
+    cv.r(21, 13, 23, 5, K6); cv.hl(21, 13, 23, K8)
+    cv.r(21, 18, 23, 2, K2)
+    # tall cylinder (level pulses)
+    cv.r(22, 4, 4, 10, OUT); cv.r(23, 5, 2, 8, C('#3a5560'))
+    lv = 3 + [0, 1, 2, 3, 3, 2, 1, 0][t]
+    cv.r(23, 13 - lv, 2, lv, GR[3], glow=True, off=GR[1])
+    # round-bottom flask on a burner
+    cv.r(29, 5, 2, 3, K7)
+    cv.disc(30, 10, 3.4, OUT)
+    cv.disc(30, 10, 2.6, PK[3], glow=True, off=PK[1])
+    cv.p(29, 9, PK[4], glow=True, off=PK[2])
+    fl = t % 2
+    cv.p(30, 14, OR[3 + fl], glow=True, off=OR[1])
+    cv.p(29 + fl, 15, YE[3], glow=True, off=YE[1])
+    # coil condenser running to a beaker
+    for k in range(6):
+        cv.p(33 + k, 6 + (k % 2), C('#6fb6c4'))
+    cv.line(39, 7, 41, 11, C('#6fb6c4'))
+    cv.r(39, 11, 5, 4, OUT); cv.r(40, 12, 3, 2, YE[2], glow=False)
+    drip = t % 4
+    if drip < 3:
+        cv.p(41, 8 + drip, YE[4], glow=True, off=T)
+    # rack of test tubes
+    for k, r_ in enumerate((CY, GR, VI)):
+        cv.r(34 + k * 3, 14, 2, 4, OUT); cv.p(34 + k * 3, 16, r_[3], glow=True, off=r_[1]); cv.p(34 + k * 3, 17, r_[2])
+    cv.hl(33, 18, 9, K4)
+    led(cv, 44, 4, TE, size=2, lit=t % 4 != 2)
+    vents(cv, 4, 25, 12, 1, dark=K1)
+    hazard(cv, 26, 25, 18, 2, a=TE[2])
+    rivet(cv, 2, 25); rivet(cv, 45, 25)
+    dust(cv, 0, 22, 48, 8, 0.12, 11)
+    return cv
+
+
+# ------------------------------------------------------------------ SOLAR SPLITTER 32x32
+def splitter(t):
+    cv = Cv(32, 32)
+    slab(cv, 2, 2, 28, 28, 5, top=K4, top_hi=K6, face=K3, lip=K4, face_lo=K2, cut=2)
+    # input port (left, yellow) and two outputs (right, green)
+    cv.r(0, 13, 4, 5, OUT); cv.r(1, 14, 3, 3, K6); cv.p(1, 15, YE[3], glow=True, off=YE[1])
+    for y in (7, 19):
+        cv.r(28, y, 4, 5, OUT); cv.r(28, y + 1, 3, 3, K6); cv.p(30, y + 2, GR[3], glow=True, off=GR[1])
+    # copper bus bars on the lid
+    cv.hl(4, 15, 9, OR[2]); cv.hl(4, 16, 9, OR[1])
+    cv.line(19, 15, 27, 9, OR[2]); cv.line(19, 16, 27, 10, OR[1])
+    cv.line(19, 15, 27, 21, OR[2]); cv.line(19, 16, 27, 22, OR[1])
+    # central core with a sweeping light
+    cv.disc(16, 15.5, 5.5, OUT)
+    cv.disc(16, 15.5, 4.5, K2)
+    cv.disc(16, 15.5, 3, YE[2], glow=True, off=K3)
+    import math
+    a = t / FRAMES * math.pi * 2
+    cv.p(16 + round(math.cos(a) * 4), 15 + round(math.sin(a) * 4), YE[4], glow=True, off=K2)
+    cv.p(16, 15, YE[4], glow=True, off=K4)
+    # power travelling along the bus bars
+    k = t % 4
+    cv.p(5 + k * 2, 15, YE[4], glow=True, off=OR[2])
+    cv.p(20 + k * 2, 14 - k * 1.5 + 1, YE[4], glow=True, off=OR[2])
+    cv.p(20 + k * 2, 16 + k * 1.5, YE[4], glow=True, off=OR[2])
+    rivet(cv, 4, 4); rivet(cv, 26, 4); rivet(cv, 4, 22); rivet(cv, 26, 22)
+    vents(cv, 7, 26, 18, 1, dark=K1)
+    return cv
+
+
 # ------------------------------------------------------------------ overlays
 def damage(w, h, seed):
     """Scorch marks, cracks and a bent panel; drawn over the sprite while broken."""
@@ -530,7 +673,8 @@ if __name__ == '__main__':
     os.makedirs(OUTDIR, exist_ok=True)
     made = []
     for name, fn, seed in (('solar', solar, 1), ('reactor', reactor, 2), ('life', life, 3),
-                           ('thermal', thermal, 4), ('shield', shield, 5), ('comms', comms, 6)):
+                           ('thermal', thermal, 4), ('shield', shield, 5), ('comms', comms, 6),
+                           ('workshop', workshop, 7), ('lab', lab, 8), ('splitter', splitter, 9)):
         frames = [fn(t) for t in range(FRAMES)]
         base = sheet([frames], os.path.join(OUTDIR, name))
         dmg = damage(frames[0].w, frames[0].h, seed)
