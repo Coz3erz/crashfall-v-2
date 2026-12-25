@@ -394,7 +394,6 @@ class Overlay extends Control:
 # ---------------------------------------------------------------- haze clouds and ion sparks, out in the world
 ## Sprites at fixed world positions (one per grid cell, picked by hash), so walking moves you past them.
 class WorldFx extends Node2D:
-	const HAZE := preload("res://sprites/fx/haze.png")
 	var kind := ""
 	var t := 0.0
 	var fade := 0.0
@@ -403,7 +402,9 @@ class WorldFx extends Node2D:
 
 	func _ready() -> void:
 		z_index = 70
-		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		if kind == "Perchlorate Haze":
+			for i in 3:
+				add_child(HazeLayer.make(i))
 
 	func _process(d: float) -> void:
 		t += d
@@ -419,25 +420,75 @@ class WorldFx extends Node2D:
 				add_child(b)
 				b.position = (view.position + view.size * Vector2(randf(), randf()) - Bolt.GRID * 2.0).snapped(Vector2(4, 4))
 			return
+		modulate.a = fade
+
+## One sheet of haze. Three of them lie over each other: low fog on the ground (behind you), the main banks, and
+## thin fast scud on top, each with its own cloud shapes, height, colour and wind. The shapes are cut out of a noise
+## field at world coordinates, so they stay put when you walk and never line up in rows.
+class HazeLayer extends Node2D:
+	const NOISE := preload("res://sprites/fx/haze_noise.png")
+	const SHADER := """
+shader_type canvas_item;
+uniform sampler2D noise : filter_nearest, repeat_enable;
+uniform int layer = 0;
+uniform vec2 wind = vec2(20.0, 0.0);
+uniform vec3 dark : source_color;
+uniform vec3 mid : source_color;
+uniform vec3 light : source_color;
+uniform float cut = 0.5;
+uniform float alpha = 0.3;
+varying vec2 wp;
+void vertex(){ wp = VERTEX; }
+float at(vec2 q){
+	vec3 n = texture(noise, (q + 0.5) / 512.0).rgb;
+	return layer == 0 ? n.r : layer == 1 ? n.g : n.b;
+}
+void fragment(){
+	vec2 q = floor(wp / 4.0) - floor(wind * TIME / 4.0);
+	float d = at(q);
+	float up = at(q - vec2(1.0, 3.0));
+	float down = at(q + vec2(1.0, 4.0));
+	if (d < cut) discard;
+	vec3 c = mid;
+	float a = alpha;
+	if (up < cut) { c = light; a *= 1.35; }               // lit upper edge
+	else if (down < cut) { c = dark; a *= 0.8; }          // shaded underside, thinner
+	else if (d > cut + 0.2) { c = mix(mid, light, 0.45); a *= 1.2; }   // thick middle
+	COLOR = vec4(c, a) * COLOR;
+}"""
+	## [z, wind, coverage cut, alpha, dark, mid, light]
+	const SET := [
+		[1, Vector2(9, 2), 0.4, 0.2, Color("5e5a20"), Color("857c2c"), Color("a39a3e")],
+		[70, Vector2(24, -3), 0.56, 0.24, Color("847a28"), Color("b8ac42"), Color("dcd270")],
+		[72, Vector2(52, 5), 0.72, 0.2, Color("a89c3c"), Color("d2c65c"), Color("f2eb9a")]]
+	static var _shader: Shader
+
+	static func make(i: int) -> HazeLayer:
+		if _shader == null:
+			_shader = Shader.new()
+			_shader.code = SHADER
+		var h := HazeLayer.new()
+		var s: Array = SET[i]
+		var m := ShaderMaterial.new()
+		m.shader = _shader
+		m.set_shader_parameter("noise", NOISE)
+		m.set_shader_parameter("layer", i)
+		m.set_shader_parameter("wind", s[1])
+		m.set_shader_parameter("cut", s[2])
+		m.set_shader_parameter("alpha", s[3])
+		m.set_shader_parameter("dark", s[4])
+		m.set_shader_parameter("mid", s[5])
+		m.set_shader_parameter("light", s[6])
+		h.material = m
+		h.z_as_relative = false
+		h.z_index = s[0]
+		return h
+
+	func _process(_d: float) -> void:
 		queue_redraw()
 
-	func _h(c: Vector2i, salt: int) -> float:
-		return float(absi(hash([c.x, c.y, salt])) % 1000) / 1000.0
-
 	func _draw() -> void:
-		if kind != "Perchlorate Haze":
-			return
-		var view := get_canvas_transform().affine_inverse() * get_viewport_rect()
-		var cell := Vector2(560, 380)
-		var drift := Vector2(t * 22.0, 0.0)   # wind
-		view = view.grow(480.0)
-		var a := Vector2i(((view.position - drift) / cell).floor())
-		var b := Vector2i(((view.end - drift) / cell).floor())
-		for y in range(a.y, b.y + 1):
-			for x in range(a.x, b.x + 1):
-				var c := Vector2i(x, y)
-				var at := Vector2(c) * cell + drift + Vector2(_h(c, 1) * 200.0, _h(c, 2) * 160.0 + sin(t * 0.7 + _h(c, 3) * TAU) * 14.0)
-				draw_texture_rect_region(HAZE, Rect2(at.snapped(Vector2(4, 4)), Vector2(448, 224)), Rect2(int(_h(c, 4) * 3.0) * 112, 0, 112, 56), Color(1, 1, 1, (0.2 + 0.14 * _h(c, 5)) * fade))
+		draw_rect((get_canvas_transform().affine_inverse() * get_viewport_rect()).grow(16.0), Color.WHITE)
 
 ## One discharge, grown cell by cell on a coarse grid, never the same twice. Rules, a bit like Life:
 ##   a live tip charges one free neighbour, leaning along its own heading and shying away from crowded cells;

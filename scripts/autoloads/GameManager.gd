@@ -22,7 +22,7 @@ var pending_delivery: Dictionary = {}
 var equipped_loadout: Dictionary = {}
 
 # ---------------------------------------------------------------- endless / rotation
-## Endless Mode: the run continues past total_days with escalating difficulty (see BaseManager.apply_day).
+## Endless Mode: a separate run with its own save, no rescue and rising difficulty (see BaseManager.apply_day).
 var endless := false
 ## Per-run seed so a same-day retry sees the same morning offer (no reroll-by-dying).
 var run_seed: int = 0
@@ -39,7 +39,7 @@ const FORECASTS := {
 	"THIN AIR": "Oxygen drains 30% faster.",
 	"SOLAR MAX": "Flares likelier, panels +25%.",
 	"SUPPLY SHORTAGE": "The rover carries 20% less today.",
-	"CALM SOL": "Hazards come 40% less often.",
+	"CALM DAY": "Hazards come 40% less often.",
 	"GROWTH SURGE": "Crops grow two stages tonight.",
 }
 const BEST_PATH := "user://endless.cfg"
@@ -453,7 +453,7 @@ func restart_all() -> void:
 	run_seed = randi()
 	begin_day()
 
-## Menu "Endless Mode" (campaign skipped) or the post-rescue continuation.
+## Menu "Endless Mode". Its days are stored after the campaign's (day 1 = total_days + 1); shown_day() translates.
 func start_endless(day: int = -1) -> void:
 	endless = true
 	if run_seed == 0:

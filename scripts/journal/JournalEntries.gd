@@ -117,7 +117,7 @@ const ENTRIES: Array = [
 	{"id": "shop_rot", "title": "The Supply Sheet", "unlock": "day:2",
 		"text": "The supply sheet grows as the week goes on.\n\nThe basics are always there: Solar Panel, Oxygen Maker, Space Heater, Med Kit. Every morning one or two new things get added and stay: the Workshop and Sticks on day 2, Comms on day 3, the Lab on day 4, and so on.\n\nA NEW tag marks what showed up today. The weight limit goes up every day, so I can afford a bit more each morning."},
 	{"id": "endless", "title": "Still Here", "unlock": "day:8",
-		"text": "Nobody is coming. Or they came and I stayed. Either way, Endless.\n\nEvery morning the radio gives a FORECAST: dust season, cold snap, thin air, solar max, supply shortage, calm sol, growth surge. Plan around it.\n\nIt only gets harder. Machines fail more, hazards come faster, rare gear turns up less. The garden and the workbench are what keep me alive out here."},
+		"text": "Nobody is coming this time. I just have to see how long I last.\n\nEvery morning the radio gives a FORECAST: dust season, cold snap, thin air, solar max, supply shortage, calm day, growth surge. Plan around it.\n\nIt only gets harder. Machines fail more, hazards come faster, rare gear turns up less. The garden and the workbench are what keep me alive out here."},
 	{"id": "splitter", "title": "Splitting Power", "unlock": "item:Solar Splitter",
 		"text": "The splitter takes ONE reactor cable and feeds TWO machines with full power each. It only draws the bigger machine's share.\n\nThe catch: if it breaks, both machines go dark, and storms rip its cables out like any other. Magnetic Cables on the machines help."},
 ]

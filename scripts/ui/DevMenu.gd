@@ -236,6 +236,7 @@ func _still(action: Callable) -> Callable:
 # ------------------------------------------------------------------ pages
 func _page_test(g: GridContainer) -> void:
 	_btn(g, "START TEST RUN", _start.bind(TestMode.START_DAY, false, true), "Everything built, wired, unlocked and infinite. Your real save is left alone.")
+	_btn(g, "UNLOCK ENDLESS MODE", func() -> void: GameManager.unlock_endless(), "Opens it on the main menu without winning first.")
 	_btn(g, "START, ENDLESS RULES", _start.bind(1, true, true), "Same, with endless mode difficulty and forecasts.")
 	_btn(g, "START AT THE SHOP", _start.bind(TestMode.START_DAY, false, false), "Day card, shop and rover play normally.")
 	var s := _section(g, "what is switched on")
@@ -334,7 +335,7 @@ func _page_player(g: GridContainer) -> void:
 		_btn(t, place, _live(_go.bind(place)))
 	var e := _section(g, "effects (30 seconds or their normal time)")
 	for fx in Field.DUR:
-		_btn(e, "%s  %s" % [fx, Field.INFO.get(fx, "")], _still(func() -> void: Field.apply(fx, 1.0, maxf(1.0, 30.0 / Field.DUR[fx]))))
+		_btn(e, str(Field.TAGS.get(fx, fx)), _still(func() -> void: Field.apply(fx, 1.0, maxf(1.0, 30.0 / Field.DUR[fx]))))
 	_btn(e, "CLEAR EFFECTS", _still(func() -> void: Field.effects.clear()))
 
 func _page_day(g: GridContainer) -> void:

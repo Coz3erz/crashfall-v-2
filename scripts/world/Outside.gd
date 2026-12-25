@@ -254,6 +254,7 @@ class ResNode extends Node2D:
 ## sinkhole: a dark crack that's easy to miss. Step on it and the ground gives: damage + you're stuck a moment.
 ## geyser: a CO2 vent that rumbles, then erupts every ~7 s. Caught in the blast = damage + knocked back.
 class Hazard extends Node2D:
+	const SINKHOLE := preload("res://sprites/world/sinkhole.png")
 	var kind := "sinkhole"
 	var phase := 0.0
 	var _t := 0.0
@@ -261,7 +262,8 @@ class Hazard extends Node2D:
 	var _erupt := 0.0
 
 	func _ready() -> void:
-		z_index = 1
+		z_index = 1 if kind != "sinkhole" else 0
+		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		_t = phase
 
 	func _process(d: float) -> void:
@@ -274,7 +276,8 @@ class Hazard extends Node2D:
 			dist = p.global_position.distance_to(global_position)
 		match kind:
 			"sinkhole":
-				if dist < 40.0 and _cd <= 0.0 and live:
+				# the pit itself, not a circle around it
+				if dist < 80.0 and ((p.global_position - global_position) / Vector2(66, 36)).length() < 1.0 and _cd <= 0.0 and live:
 					_cd = 3.0
 					Hazards._damage(10.0, "SWALLOWED BY A SINKHOLE")
 					Hazards.slow_left = maxf(Hazards.slow_left, 1.5)
@@ -301,10 +304,7 @@ class Hazard extends Node2D:
 		var o := Color(0.047, 0.055, 0.094)
 		match kind:
 			"sinkhole":
-				_px(-6, -2, 12, 4, Color(0.28, 0.13, 0.08, 0.55))
-				_px(-4, -1, 8, 2, Color(0.12, 0.06, 0.04, 0.85))
-				for c in [[-7, 0], [6, -1], [-2, 2], [3, 2], [-5, -2]]:
-					_px(c[0], c[1], 2, 1, Color(0.2, 0.1, 0.06, 0.7))
+				draw_texture_rect_region(SINKHOLE, Rect2(-104, -60, 208, 120), Rect2(int(_t * 7.0) % 4 * 52, 0, 52, 30))
 			"geyser":
 				var cyc := fmod(_t, 7.0)
 				var warn := cyc > 4.2 and cyc <= 5.8

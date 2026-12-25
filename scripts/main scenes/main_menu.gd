@@ -76,6 +76,7 @@ var _blip: AudioStreamPlayer
 var _font: Font
 var _logo_font: Font
 var _snap: RunSnapshot
+var _endless_snap: RunSnapshot
 var _confirm := false
 var _confirm_sel := 0                       ## 0 = cancel (safe default)
 var _confirm_hits: Array[Rect2] = []
@@ -125,16 +126,21 @@ func _ready() -> void:
 
 func _build_items() -> void:
 	_items.clear()
-	_snap = SaveManager.last_valid_snapshot
+	_endless_snap = SaveManager.use_slot(true)
+	_snap = SaveManager.use_slot(false)
 	if _snap != null:
-		_items.append({"label": "Continue", "act": "continue", "note": ("Endless day %d" % maxi(1, _snap.day - GameManager.total_days)) if _snap.extensions.get("run", {}).get("endless", false) else "Day %d" % _snap.day})
+		_items.append({"label": "Continue", "act": "continue", "note": "Day %d" % _snap.day})
 	_items.append({"label": "New Game", "act": "new"})
-	if GameManager.endless_unlocked():
-		var best := GameManager.best_endless() - GameManager.total_days
-		if best > 0:
-			_items.append({"label": "Endless Mode", "act": "endless", "note": "Best: day %d" % best})
-		else:
-			_items.append({"label": "Endless Mode", "act": "endless"})
+	var e := {"label": "Endless Mode", "act": "endless"}
+	var best := GameManager.best_endless() - GameManager.total_days
+	if not GameManager.endless_unlocked() and _endless_snap == null:
+		e["locked"] = true
+		e["note"] = "Survive all %d days to unlock" % GameManager.total_days
+	elif _endless_snap != null:
+		e["note"] = "Day %d%s" % [maxi(1, _endless_snap.day - GameManager.total_days), "   Best: day %d" % best if best > 0 else ""]
+	elif best > 0:
+		e["note"] = "Best: day %d" % best
+	_items.append(e)
 	_items.append({"label": "How to Play", "act": "how"})
 	_items.append({"label": "Journal", "act": "book"})
 	_items.append({"label": "Options", "act": "options"})
@@ -217,7 +223,7 @@ func _draw() -> void:
 		var x := lx + h * 14.0 - (1.0 - e) * 24.0
 		var tw := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		_hits.append(Rect2(lx - 16.0, y - fs * 1.05, maxf(tw + 120.0, 260.0), step))
-		var col := DIM.lerp(INK, h)
+		var col := DIM.lerp(INK, h) if not _items[i].has("locked") else Color(DIM, 1.0).darkened(0.4)
 		draw_string(_font, Vector2(x, y), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(col, e))
 		if _items[i].has("note"):
 			var nfs := int(fs * 0.55)
@@ -249,15 +255,15 @@ func _draw_confirm(vs: Vector2, fs: int) -> void:
 	draw_rect(Rect2(Vector2.ZERO, vs), Color(0.0, 0.0, 0.01, 0.78 * a))
 	var cx := vs.x * 0.5
 	var y := vs.y * 0.42 + (1.0 - a) * 16.0
-	var line1 := "Start a new game?"
-	var line2 := "Your Day %d save will be replaced." % (_snap.day if _snap != null else 1)
+	var line1 := "Endless Mode" if _endless else "Start a new game?"
+	var line2 := ("You're on day %d. Starting over deletes it." % maxi(1, _endless_snap.day - GameManager.total_days)) if _endless and _endless_snap != null else "Your Day %d save will be replaced." % (_snap.day if _snap != null else 1)
 	var w1 := _font.get_string_size(line1, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	draw_string(_font, Vector2(cx - w1 * 0.5, y), line1, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(INK, a))
 	var sfs := int(fs * 0.62)
 	var w2 := _font.get_string_size(line2, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs).x
 	draw_string(_font, Vector2(cx - w2 * 0.5, y + fs * 1.1), line2, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs, Color(DIM, a))
 	_confirm_hits.clear()
-	var labels := ["Cancel", "Start over"]
+	var labels := ["Continue" if _endless else "Cancel", "Start over"]
 	var by := y + fs * 2.9
 	for i in 2:
 		var tw := _font.get_string_size(labels[i], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
@@ -317,14 +323,16 @@ func _confirm_input(event: InputEvent) -> void:
 			KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
 				_confirm_choose()
 			KEY_ESCAPE, KEY_BACKSPACE:
-				_confirm_sel = 0
-				_confirm_choose()
+				_tick(0.9)
+				_confirm = false
 
 func _confirm_choose() -> void:
 	_tick(1.6 if _confirm_sel == 1 else 0.9)
 	_confirm = false
 	if _confirm_sel == 1:
 		_new_game()
+	elif _endless:
+		_continue(true)
 
 func _tick(pitch: float) -> void:
 	_blip.pitch_scale = pitch
@@ -341,15 +349,18 @@ func _activate() -> void:
 			_continue()
 		"new":
 			_endless = false
-			if SaveManager.can_resume():
+			if _snap != null:
 				_confirm = true
 				_confirm_sel = 0
 				_confirm_t = 0.0
 			else:
 				_new_game()
 		"endless":
+			if _items[_sel].has("locked"):
+				_tick(0.6)
+				return
 			_endless = true
-			if SaveManager.can_resume():
+			if _endless_snap != null:
 				_confirm = true
 				_confirm_sel = 0
 				_confirm_t = 0.0
@@ -379,14 +390,15 @@ func _replay_tutorial() -> void:
 func _new_game() -> void:
 	if _busy:
 		return
-	SaveManager.begin_new_run()
-	Journal.reset()   # a new survivor starts a blank notebook
+	SaveManager.begin_new_run(_endless)
+	if not _endless:   # endless keeps everything you wrote down in the campaign
+		Journal.reset()   # a new survivor starts a blank notebook
 	_start(play_scene)
 
-func _continue() -> void:
+func _continue(endless := false) -> void:
 	if _busy:
 		return
-	if SaveManager.begin_continue() == null:
+	if SaveManager.begin_continue(endless) == null:
 		_build_items()   # slot vanished or became unreadable; refresh instead of failing
 		return
 	_busy = true

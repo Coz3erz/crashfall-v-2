@@ -455,15 +455,6 @@ func _end_day() -> void:
 		SaveManager.end_run()   # run complete: nothing left to continue (even if quit mid-card)
 		if not TestMode.active:
 			GameManager.unlock_endless()
-		# ...except Endless: leave a day-8 endless checkpoint so "Continue" keeps this survivor going.
-		var f0 := get_node_or_null("/root/Field")
-		if f0 != null:
-			f0.on_night()
-		GameManager.endless = true
-		SaveManager.armed = true
-		SaveManager.save_day_start({}, day + 1)
-		SaveManager.armed = false
-		GameManager.endless = false
 		await _card("RESCUE TEAM LANDED", "You held the base for all %d days" % day, AMBER, 3.2, false, false, "rescue")
 		if _leaving:
 			return

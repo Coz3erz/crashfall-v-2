@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cldwpleeas1xc"
-path="res://.godot/imported/haze.png-dcdcf6281cabce1841afb9ad11a01d62.ctex"
+uid="uid://blo41mer0aka"
+path="res://.godot/imported/haze_noise.png-ea897a3d4bec502c509d9168ab5cd706.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://sprites/fx/haze.png"
-dest_files=["res://.godot/imported/haze.png-dcdcf6281cabce1841afb9ad11a01d62.ctex"]
+source_file="res://sprites/fx/haze_noise.png"
+dest_files=["res://.godot/imported/haze_noise.png-ea897a3d4bec502c509d9168ab5cd706.ctex"]
 
 [params]
 

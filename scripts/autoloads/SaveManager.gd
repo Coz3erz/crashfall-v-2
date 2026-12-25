@@ -6,9 +6,14 @@ extends Node
 
 signal save_status_changed(status: String)
 
-const SLOT := "user://run_slot.json"
-const TMP := "user://run_slot.tmp"
-const BAK := "user://run_slot.bak"
+## The campaign and Endless Mode each have their own slot, so starting one never touches the other.
+var slot_name := "run_slot"
+var SLOT: String:
+	get: return "user://%s.json" % slot_name
+var TMP: String:
+	get: return "user://%s.tmp" % slot_name
+var BAK: String:
+	get: return "user://%s.bak" % slot_name
 const COALESCE_SEC := 1.0
 const MAX_LATENCY_SEC := 4.0
 const PERIODIC_SEC := 20.0
@@ -33,6 +38,7 @@ signal saved_toast   ## the HUD plays a small save animation next to the day cou
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	load_slot()
+	_split_old_slot()
 	var layer := CanvasLayer.new()
 	layer.layer = 140
 	add_child(layer)
@@ -88,6 +94,24 @@ func load_slot() -> RunSnapshot:
 		snap = _read(BAK)
 	last_valid_snapshot = snap
 	return snap
+
+## Points loading and saving at one of the two modes.
+func use_slot(endless: bool) -> RunSnapshot:
+	write_pending = false
+	slot_name = "endless_slot" if endless else "run_slot"
+	return load_slot()
+
+## Endless runs used to live in the campaign's slot: move one over if it's there.
+func _split_old_slot() -> void:
+	if last_valid_snapshot == null or not is_endless(last_valid_snapshot):
+		return
+	if not FileAccess.file_exists("user://endless_slot.json"):
+		DirAccess.copy_absolute(SLOT if FileAccess.file_exists(SLOT) else BAK, "user://endless_slot.json")
+	clear_slot()
+
+static func is_endless(snap: RunSnapshot) -> bool:
+	var run: Variant = snap.extensions.get("run", {})
+	return run is Dictionary and bool(run.get("endless", false))
 
 func _read(path: String) -> RunSnapshot:
 	if not FileAccess.file_exists(path):
@@ -207,7 +231,8 @@ func save_day_start(loadout: Dictionary = {}, day := -1) -> void:
 	write_pending = false
 	write_snapshot(snapshot_day_start(loadout, day), false)
 
-func begin_new_run() -> void:
+func begin_new_run(endless := false) -> void:
+	use_slot(endless)
 	clear_slot()
 	var field := get_node_or_null("/root/Field")
 	if field != null:
@@ -217,8 +242,8 @@ func begin_new_run() -> void:
 	suspended = false
 	pending_resume = null
 
-func begin_continue() -> RunSnapshot:
-	var snap := load_slot()
+func begin_continue(endless := false) -> RunSnapshot:
+	var snap := use_slot(endless)
 	if snap == null:
 		return null
 	armed = true

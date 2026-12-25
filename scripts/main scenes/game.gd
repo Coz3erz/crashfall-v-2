@@ -1180,36 +1180,44 @@ func _rover_setup() -> void:
 	create_tween().tween_property(wind_player, "volume_db", wind_volume_db, 1.0)
 	SceneDelay.timer(self, 0.15, false).timeout.connect(func() -> void: _ignore_mars_trigger = false)
 
-## The base from outside: one roof sprite over the old wall tiles. The loose cable tiles that were left
-## behind it are erased first, so OutsideWorld paints plain ground there.
+## The base from outside is one sprite (sprites/mars/facility.png, tools/art/round12.py) plus a second one for the
+## lights. The old wall and cable tiles out here are erased, so OutsideWorld paints plain ground there.
+const FACILITY_AT := Vector2(22680, -3900)
+## Solid parts in sprite pixels: tanks, main block, garage, corridor, airlock back wall, its two sides.
+const FACILITY_SOLID := [Rect2(6, 112, 126, 146), Rect2(132, 36, 280, 221), Rect2(412, 60, 123, 197), Rect2(239, 256, 66, 80),
+	Rect2(225, 331, 94, 24), Rect2(225, 354, 31, 50), Rect2(288, 354, 31, 50)]
+
 func _dress_facility() -> void:
-	var tm := get_node_or_null("spacestation") as TileMapLayer
-	if tm != null:
-		for c in tm.get_used_cells_by_id(0):
-			if c.x > 300:
-				tm.erase_cell(c)
-	for n in ["spacestation", "spacestation_layer_2"]:   # the old outside hall: the sprite replaces its tiles, a box its walls
-		var old := get_node_or_null(n) as TileMapLayer
-		if old != null:
-			for c in old.get_used_cells_by_id(2):
-				if c.x >= 353 and c.y >= -53 and c.y <= -46:
-					old.erase_cell(c)
+	for n in ["spacestation", "spacestation_layer_2"]:
+		var tm := get_node_or_null(n) as TileMapLayer
+		if tm != null:
+			for c in tm.get_used_cells():
+				if c.x > 300 and tm.get_cell_source_id(c) != OutsideWorld.GROUND_SRC:
+					tm.erase_cell(c)
 	var solid := StaticBody2D.new()
-	var col := CollisionShape2D.new()
-	col.shape = RectangleShape2D.new()
-	(col.shape as RectangleShape2D).size = Vector2(2104, 814)
-	col.position = Vector2(23768, -3277)
-	solid.add_child(col)
+	solid.name = "FacilityWalls"
+	for r: Rect2 in FACILITY_SOLID:
+		var col := CollisionShape2D.new()
+		var sh := RectangleShape2D.new()
+		sh.size = r.size * 4.0
+		col.shape = sh
+		col.position = FACILITY_AT + r.get_center() * 4.0
+		solid.add_child(col)
 	add_child(solid)
-	var roof := Sprite2D.new()
-	roof.name = "FacilityRoof"
-	roof.texture = load("res://sprites/mars/facility.png")
-	roof.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	roof.centered = false
-	roof.scale = Vector2(4, 4)
-	roof.position = Vector2(22680, -3720)
-	roof.z_index = -1
-	add_child(roof)
+	for part in ["facility", "facility_glow"]:
+		var s := Sprite2D.new()
+		s.name = part.to_pascal_case()
+		s.texture = load("res://sprites/mars/%s.png" % part)
+		s.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		s.centered = false
+		s.scale = Vector2(4, 4)
+		s.position = FACILITY_AT
+		s.z_index = -1
+		if part == "facility_glow":
+			var m := CanvasItemMaterial.new()
+			m.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+			s.material = m
+		add_child(s)
 
 func _start_rover_transition() -> void:
 	if _rover_active or _rover_finished:

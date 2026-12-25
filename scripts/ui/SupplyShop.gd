@@ -1,6 +1,6 @@
 extends KitMenu
 class_name SupplyShop
-## The morning supply order, typed into an old CRT terminal and radioed out as a distress call.
+## The morning supply order, typed into an old CRT terminal.
 ## This node draws the two screens (one phosphor shader over everything); the child `_case` draws the machine.
 ## Pure view + input: every rule lives in GameManager (GameManager.why_not says why something can't be added).
 
@@ -39,7 +39,6 @@ var _deny: Array[float] = []
 var _bar := 0.0                ## smoothed load bar
 var _t := 0.0
 var _case: Control
-var _sent: Array = []          ## what went out, shown while the doors close
 var show_note := true          ## the tutorial puts its own box there
 var _prefilled := false
 var _sfx: AudioStreamPlayer
@@ -118,8 +117,7 @@ func _load_frac() -> float:
 func _process(delta: float) -> void:
 	_scroll_to = clampf(_scroll_to, 0.0, maxf(0.0, _content_h - _view().size.y))
 	_scroll = lerpf(_scroll, _scroll_to, 1.0 - exp(-16.0 * delta))
-	if not is_closing:
-		_bar = lerpf(_bar, _load_frac(), 1.0 - exp(-10.0 * delta))
+	_bar = lerpf(_bar, _load_frac(), 1.0 - exp(-10.0 * delta))
 	for i in items.size():
 		_pop[i] = move_toward(_pop[i], 0.0, delta * 4.0)
 		_deny[i] = move_toward(_deny[i], 0.0, delta * 1.2)
@@ -146,21 +144,18 @@ func key(r: Rect2, s: String, fs: int, action: String, enabled := true, lit := f
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), OFF)
 	begin()
-	if is_closing:
-		_draw_sending()
-	else:
-		_draw_list()
-		draw_rect(Rect2(56, 48, 864, 76), OFF)     # rows scroll under the header and the footer
-		draw_rect(Rect2(56, 400, 864, 208), OFF)
-		line(Vector2(84, 98), "EMERGENCY SUPPLY LINK", 24)
-		line(Vector2(84, 98), "DAY %d" % GameManager.shown_day(), 24, ON, 808, HORIZONTAL_ALIGNMENT_RIGHT)
-		draw_rect(Rect2(84, 110, 808, 2), ON)
-		draw_rect(Rect2(84, 406, 808, 2), HALF)
-		if _content_h > LIST.size.y:
-			var h := LIST.size.y * LIST.size.y / _content_h
-			draw_rect(Rect2(888, LIST.position.y + _scroll / (_content_h - LIST.size.y) * (LIST.size.y - h), 4, h), HALF)
-		_draw_detail()
-		_draw_keys()
+	_draw_list()
+	draw_rect(Rect2(56, 48, 864, 76), OFF)     # rows scroll under the header and the footer
+	draw_rect(Rect2(56, 400, 864, 208), OFF)
+	line(Vector2(84, 98), "SUPPLY ROVER LINK", 24)
+	line(Vector2(84, 98), "DAY %d" % GameManager.shown_day(), 24, ON, 808, HORIZONTAL_ALIGNMENT_RIGHT)
+	draw_rect(Rect2(84, 110, 808, 2), ON)
+	draw_rect(Rect2(84, 406, 808, 2), HALF)
+	if _content_h > LIST.size.y:
+		var h := LIST.size.y * LIST.size.y / _content_h
+		draw_rect(Rect2(888, LIST.position.y + _scroll / (_content_h - LIST.size.y) * (LIST.size.y - h), 4, h), HALF)
+	_draw_detail()
+	_draw_keys()
 	_draw_side()
 
 func _draw_list() -> void:
@@ -209,37 +204,27 @@ func _draw_detail() -> void:
 	para(Rect2(228, 442, 660, 76), it.describe(), 16, ON)
 
 func _draw_keys() -> void:
-	key(Rect2(84, 530, 380, 48), "SEND DISTRESS CALL", 20, "send", true, on_buttons and button_index == 0)
+	key(Rect2(84, 530, 380, 48), "SENT" if is_closing else "SEND ROVER", 20, "send", true, is_closing or (on_buttons and button_index == 0))
 	key(Rect2(480, 530, 150, 48), "CLEAR", 18, "clear", GameManager.load_used() > 0.0, on_buttons and button_index == 1)
 	if GameManager.endless:
 		key(Rect2(646, 530, 246, 48), "NEW STOCK -%d KG" % int(GameManager.reroll_cost()), 16, "reroll", GameManager.mass_budget + _rotating_refund() >= GameManager.reroll_cost(), on_buttons and button_index == 2)
 	elif fmod(_t, 1.0) < 0.5:
 		draw_rect(Rect2(648, 546, 11, 20), ON)   # cursor
 
-func _draw_sending() -> void:
-	var out := ["MAYDAY  MAYDAY  MAYDAY", "", "THIS IS HELLAS BASE. ONE ALIVE.", "PLEASE SEND:"] + _sent.slice(0, 7) + ["", "IS ANYONE THERE_"]
-	var left := int(_t * 260.0)
-	for i in out.size():
-		if left <= 0:
-			break
-		line(Vector2(84, 106 + i * 36), (out[i] as String).left(left), 28 if i == 0 else 20)
-		left -= (out[i] as String).length() + 1
-
 ## The small screen: rover weight, and the radio carrier underneath.
 func _draw_side() -> void:
 	var x := SIDE.position.x + 18
 	var w := SIDE.size.x - 36
-	line(Vector2(x, 86), "SIGNAL OUT" if is_closing else "ROVER LOAD", 15)
-	if not is_closing:
-		line(Vector2(x, 142), "%d / %d KG" % [int(GameManager.load_used()), int(GameManager.budget_for_day(GameManager.current_sol))], 16, ON, w, HORIZONTAL_ALIGNMENT_CENTER)
-		for i in 19:
-			var c := Rect2(x + i * 12, 98, 9, 22)
-			if float(i) / 19.0 < _bar - 0.001:
-				draw_rect(c, ON)
-			else:
-				draw_rect(c.grow(-1), Color(HALF, 0.6), false, 1.0)
-	var amp := 26.0 if is_closing else 7.0
-	var mid := 142.0 if is_closing else 178.0
+	line(Vector2(x, 86), "ROVER LOAD", 15)
+	line(Vector2(x, 142), "%d / %d KG" % [int(GameManager.load_used()), int(GameManager.budget_for_day(GameManager.current_sol))], 16, ON, w, HORIZONTAL_ALIGNMENT_CENTER)
+	for i in 19:
+		var c := Rect2(x + i * 12, 98, 9, 22)
+		if float(i) / 19.0 < _bar - 0.001:
+			draw_rect(c, ON)
+		else:
+			draw_rect(c.grow(-1), Color(HALF, 0.6), false, 1.0)
+	var amp := 7.0
+	var mid := 178.0
 	var prev := Vector2(x, mid)
 	for i in range(1, 58):
 		var u := i / 57.0
@@ -370,11 +355,13 @@ func _press(what: String) -> void:
 	match what:
 		"send":
 			is_closing = true
-			_t = 0.0
-			for it in items:   # sending empties the order, so the screen keeps its own copy until the doors are shut
-				if GameManager.refundable(it.id) > 0:
-					_sent.append("%d X %s" % [GameManager.refundable(it.id), it.name.to_upper()])
 			_beep(0.7)
+			# One last frame with the button lit, then the picture freezes: sending empties the order, and the
+			# screen has to stay as it was until the doors have closed over it.
+			queue_redraw()
+			await get_tree().process_frame
+			await get_tree().process_frame
+			set_process(false)
 			deploy_confirmed.emit()
 		"clear":
 			GameManager.clear_order()

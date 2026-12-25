@@ -325,7 +325,9 @@ func _tick_random_failures(delta: float) -> void:
 				break
 
 func apply_day(day: int) -> void:
-	var k := float(clampi(day, 1, 7) - 1)
+	# Endless starts over at day 1: a week like the campaign, then it keeps climbing.
+	var n := GameManager.depth() if GameManager.endless else day
+	var k := float(clampi(n, 1, 7) - 1)
 	failure_roll_interval = maxf(8.0, 20.0 - 2.0 * k)       # d1 20s ... d7 8s
 	# Prompt 7: breakage halved so time spent outside (garden) is affordable.
 	failure_chance = clampf(0.07 + 0.03 * k, 0.0, 0.9)      # d1 7% ... d7 25%
@@ -335,8 +337,8 @@ func apply_day(day: int) -> void:
 	temp_drain = 3.4 * (1.0 + 0.18 * k)
 	reactor_drain_mult = 0.32 + 0.10 * k
 	health_drain = 3.5 + 1.2 * k
-	# Endless: keep climbing past the campaign, each knob with a hard ceiling so it stays playable.
-	var e := float(GameManager.depth())
+	# Endless after its first week: each knob keeps climbing with a hard ceiling so it stays playable.
+	var e := float(maxi(0, GameManager.depth() - 7))
 	if e > 0.0:
 		failure_chance = minf(0.55, failure_chance + 0.015 * e)
 		max_breaks_per_roll = mini(5, max_breaks_per_roll + int(e / 5.0))
@@ -349,7 +351,7 @@ func apply_day(day: int) -> void:
 		temp_drain *= 1.4
 	if GameManager.has_cond("THIN AIR"):
 		o2_drain *= 1.3
-	if GameManager.has_cond("CALM SOL"):
+	if GameManager.has_cond("CALM DAY"):
 		hazard_interval *= 1.4
 
 func reset_for_day(day: int) -> void:

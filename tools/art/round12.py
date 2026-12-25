@@ -103,28 +103,37 @@ for y in range(34):
         if d<1: sh.p(x,y,(40,14,18,120 if d<.5 else 60))
 sh.im.save('sprites/fx/devil_shadow.png')
 # ------------------------------------------------------------------ haze banks (3) and ion arcs (3 x 6 frames)
-fr=[]
-A=R('7d7a2c a39f3c c4bf56 dfdc84')
-# hand-placed humps: x, half width, height. Flat tones, lit rim on top, torn flat underside.
-for v,H in enumerate((((18,15,12),(38,17,24),(62,20,33),(84,15,20),(99,11,10)),((14,12,9),(32,18,28),(54,14,19),(77,20,30),(99,12,13)),((20,17,17),(45,13,13),(66,21,31),(90,17,22)))):
-    c=Cv(112,56); rr=random.Random(40+v); topy=[99]*112; own=[0]*112
-    for i,(hx,hw,hh) in enumerate(H):
-        for x in range(112):
-            t=abs(x+.5-hx)/hw
-            if t<1:
-                y=44-round(hh*(1-t**2.8))
-                if y<topy[x]: topy[x]=y; own[x]=i
-    foot=[44+((x//5)*7+v*3)%4 for x in range(112)]
-    for x in range(112):
-        if topy[x]>44: continue
-        hx,hw,hh=H[own[x]]; k=(x-hx)/hw
-        for y in range(topy[x],foot[x]):
-            d=y-topy[x]; c.p(x,y,A[3] if d<(3 if k<.2 else 1) else A[2] if d<(11 if k<.1 else 5) else A[1] if y<40-((x//4)%2) else A[0])
-        if x and own[x]!=own[x-1]:
-            for y in range(topy[x]+1,min(38,topy[x]+9)): c.p(x,y,A[1])
-    for _ in range(7): w=rr.randint(7,18); x=rr.randint(6,104-w); y=rr.randint(47,53); c.r(x,y,w,1,A[1]); c.r(x+3,y+1,w-6,1,A[0])
+# Haze: three seamless noise fields (one per colour channel). The haze shader cuts flat cloud shapes out of them.
+import numpy as np
+def field(nx,ny,seed,N=512):
+    g=np.random.default_rng(seed); out=np.zeros((N,N)); amp=1.0
+    for o in range(4):
+        a,b=ny<<o,nx<<o; G=g.random((a,b)); y=np.arange(N)*a/N; x=np.arange(N)*b/N; yi,xi=y.astype(int),x.astype(int)
+        fy,fx=(y-yi)[:,None],(x-xi)[None,:]; fy,fx=fy*fy*(3-2*fy),fx*fx*(3-2*fx); q=lambda j,i:G[(yi+j)%a][:,(xi+i)%b]
+        out+=amp*((q(0,0)*(1-fx)+q(0,1)*fx)*(1-fy)+(q(1,0)*(1-fx)+q(1,1)*fx)*fy); amp*=.5
+    return (out.ravel().argsort().argsort().reshape(N,N)*255/(N*N-1)).astype('uint8')
+Image.fromarray(np.dstack([field(5,9,3),field(7,13,8),field(4,8,21)])).save('sprites/fx/haze_noise.png')
+# ------------------------------------------------------------------ sinkhole: 4 frames, 52 x 30
+HW=[5,10,14,16,17,18,18,19,19,18,19,18,17,16,14,12,8,4]; HX=[2,1,0,-1,0,0,1,0,0,1,0,-1,0,0,1,0,-1,-1]; fr=[]
+for f in range(4):
+    c=Cv(52,30); inside={(26+HX[j]+i,6+j) for j,w in enumerate(HW) for i in range(-w,w)}
+    for x0,y0,pts in((8,12,((-3,-1),(-2,1),(-2,0))),(44,11,((3,-2),(3,1),(1,1))),(20,24,((-2,2),(-3,1))),(35,23,((2,2),(3,0),(1,1))),(24,5,((-1,-2),(-2,-2))),(36,7,((3,-2),(1,-2)))):
+        x,y=x0,y0
+        for dx,dy in pts: c.line(x,y,x+dx,y+dy,C('3a1a18')); x+=dx; y+=dy
+    top={}
+    for x,y in inside: top[x]=min(top.get(x,99),y)
+    for x,y in inside:
+        d=y-top[x]+(x*7//3)%2; c.p(x,y,C('8e4830' if d<2 else '64302a' if d<4 else '401c20' if d<7 else '1c0c16'))
+    for x,y in inside:
+        if (x,y-1) not in inside: c.p(x,y-1,C('4e221c'))
+        if (x,y+1) not in inside: c.p(x,y+1,C('f0a468')); c.p(x,y+2,C('b8643e'))
+        for i in(-1,1):
+            if (x+i,y) not in inside: c.p(x+i,y,C('d98a58') if y>12 else C('7a3a28'))
+    for x,y,w in((5,18,3),(11,25,2),(41,22,3),(46,16,2),(17,3,2),(33,2,3)): c.r(x,y,w,2,C('8a4630')); c.r(x,y,w,1,C('d98a58')); c.r(x,y+2,w,1,C('3a1a18'))
+    for x,o,n in((17,0,5),(27,2,7),(36,1,5)):                       # sand trickling over the far edge
+        for q in range(2): y=top[x]+(f*2+o*2+q*4)%8; c.p(x+(q and y%2),y,C('e09a62'))
     fr.append(c)
-sheet(fr,'sprites/fx/haze.png')
+sheet(fr,'sprites/world/sinkhole.png')
 # ------------------------------------------------------------------ soil (dry, wet) and crops (7 kinds x 4 stages, 28 x 36, feet at 14,35)
 fr=[]
 for wet in(0,1):
@@ -254,55 +263,115 @@ c.r(80,0,6,132,OUT); c.r(81,0,4,132,C('2c2a34')); c.r(81,0,1,132,C('4a4856'))   
 c.r(77,60,12,14,OUT); c.r(78,61,10,12,BR[2]); c.r(78,61,10,1,BR[3]); c.r(78,72,10,1,BR[0]); c.r(81,64,4,6,BR[0]); c.r(82,65,2,4,OUT)
 for _ in range(60): x,y=rr.randint(12,78),rr.choice([rr.randint(114,125),rr.randint(6,14)]); c.p(x,y,L[rr.choice([1,3])])
 c.im.save('sprites/ui/kit/journal_cover.png')
-# ------------------------------------------------------------------ facility roof seen from outside, 544 x 330 (airlock tunnel at 238..303)
-TS=Image.open('sprites/space station tileset/CosmicLegacy_PetricakeGamesPNG.png').convert('RGBA'); TS=TS.resize((TS.width//4,TS.height//4),0)
-im=Image.new('RGBA',(544,330)); rr=random.Random(4)
-def tile(tx,ty,x,y): im.alpha_composite(TS.crop((tx*16,ty*16,tx*16+16,ty*16+16)),(x,y))
-def frame(x0,y0,w,h,fill):                                          # w,h in tiles, wall ring + roof plates
+# ------------------------------------------------------------------ the facility from outside, 544 x 412: tank farm, main block
+# with a control room on top, garage, and an airlock on the end of a corridor. facility_glow.png = only the parts that are lit.
+S=STEEL; c=Cv(544,412); G=Cv(544,412); ORG=R('7a3414 c8601c f09038'); AMB=R('a8541c f0a040 ffd488'); SAND=R('8a4630 c8693f e08a54')
+def lit(x,y,w,h,col): c.r(x,y,w,h,col); G.r(x,y,w,h,col)
+def block(x,y,w,rh,wh,seam=14,pan=28):                               # roof you look down on, front wall you look at
+    c.r(x-1,y-1,w+2,rh+wh+2,OUT); c.r(x,y,w,rh,S[4])
+    for i in range(x+seam,x+w-6,seam): c.r(i,y+5,1,rh-12,S[3]); c.r(i+1,y+5,1,rh-12,S[5])
+    c.r(x,y,w,4,S[5]); c.r(x,y,w,1,S[6]); c.r(x,y+4,w,1,S[2]); c.r(x,y,4,rh,S[5]); c.r(x+4,y+4,1,rh-8,S[2]); c.r(x+w-4,y,4,rh,S[3]); c.r(x+w-5,y+4,1,rh-8,S[5])
+    c.r(x,y+rh-6,w,6,S[5]); c.r(x,y+rh-6,w,1,S[6]); c.r(x,y+rh-1,w,1,S[3])
+    f=y+rh; c.r(x,f,w,wh,S[3]); c.r(x,f,w,1,OUT); c.r(x,f+1,w,4,S[1]); c.r(x,f+5,1,wh-5,S[4]); c.r(x+w-3,f+5,3,wh-5,S[2])
+    for i in range(x+pan,x+w-8,pan): c.r(i,f+5,1,wh-5,S[1]); c.r(i+1,f+5,1,wh-5,S[4])
+    c.r(x,f+wh-10,w,10,S[2]); c.r(x,f+wh-10,w,1,S[4]); c.r(x,f+wh-2,w,2,S[1])
+    for i in range(x+5,x+w-4,pan//2): c.p(i,f+wh-6,S[4])
+def window(x,y,w,h,on=True):
+    c.r(x-2,y-2,w+4,h+4,OUT); c.r(x-1,y-1,w+2,h+2,S[1]); c.r(x-2,y+h+2,w+4,1,S[5])
+    if on: lit(x,y,w,h,AMB[1]); lit(x,y,w,3,AMB[2]); lit(x,y+h-2,w,2,AMB[0])
+    else: c.r(x,y,w,h,C('1c2338')); c.line(x+2,y+h-3,x+h-3,y+2,C('3a4766'))
+    for i in range(x+w//3,x+w-2,w//3+1): c.r(i,y,1,h,OUT); G.r(i,y,1,h,(0,0,0,0)); G.a[i,y]=(0,0,0,0); [G.im.putpixel((i,y+j),(0,0,0,0)) for j in range(h)]
+def lamp(x,y,ramp): c.r(x-1,y-1,6,5,OUT); lit(x,y,4,3,ramp[1]); lit(x,y,2,1,ramp[2])
+def pipe(pts,t=4):
+    for (x0,y0),(x1,y1) in zip(pts,pts[1:]):
+        x,y,w,h=min(x0,x1),min(y0,y1),abs(x1-x0)+t,abs(y1-y0)+t; c.r(x-1,y-1,w+2,h+2,OUT)
+    for (x0,y0),(x1,y1) in zip(pts,pts[1:]):
+        x,y,w,h=min(x0,x1),min(y0,y1),abs(x1-x0)+t,abs(y1-y0)+t; c.r(x,y,w,h,S[4]); c.r(x,y,w if w>h else 1,1 if w>h else h,S[6]); c.r(x if w>h else x+t-1,y+t-1 if w>h else y,w if w>h else 1,1 if w>h else h,S[2])
+def hazard(x,y,w,h):
     for j in range(h):
-        for i in range(w):
-            ex=0 if i==0 else 3 if i==w-1 else None; ey=0 if j==0 else 3 if j==h-1 else None
-            if ex is None and ey is None: t=fill(i,j)
-            else: t=(ex if ex is not None else 1+i%2, ey if ey is not None else 1+j%2)
-            tile(t[0],t[1],x0+i*16,y0+j*16)
-def plates(i,j):
-    q=rr.random(); return (2,1) if q<.16 else (4,2) if q<.2 else (1,1)
-frame(0,0,34,14,plates)
-# open the seam where the airlock joins the hall
-for x in(256,272):
-    for y in range(208,288,16): tile(1,1,x,y)
-# outside of the wall ring is see-through
-VOID=im.getpixel((0,0)); st=[(x,y) for x in range(544) for y in(0,223)]+[(x,y) for x in(0,543) for y in range(224)]; seen=set()
-while st:
-    x,y=st.pop()
-    if (x,y) in seen or not(0<=x<544 and 0<=y<330): continue
-    seen.add((x,y))
-    if im.getpixel((x,y))==VOID: im.putpixel((x,y),(0,0,0,0)); st+=[(x+1,y),(x-1,y),(x,y+1),(x,y-1)]
-bk=Image.new('RGBA',im.size)
-for q in((9,9,535,207),(256,200,288,288)): bk.paste(VOID,q)
-bk.alpha_composite(im); im.paste(bk)
-SH=C('33163f',120)
-def put(i,x,y): w=Image.new('RGBA',i.size); w.paste(SH,(0,0),i.split()[3].point(lambda a:255 if a>99 else 0)); im.alpha_composite(w,(x+3,y+4)); im.alpha_composite(i,(x,y))
-def module(n,w): m=Image.open('sprites/modules/pixel/%s.png'%n).convert('RGBA'); return m.crop((0,0,w,m.height))
-sol=module('solar',64)
-for x,y in((32,28),(104,28),(32,86),(104,86),(376,28),(448,28)): put(sol,x,y)
-put(module('comms',48),452,100)
-def vent(tx,ty,x,y): put(TS.crop((tx*16,ty*16,tx*16+16,ty*16+16)),x,y)
-for x in(208,224,304,320): vent(7,0,x,32)
-for x,y in((384,112),(400,112),(48,160),(64,160),(80,160)): vent(5,2,x,y)
-for x,y in((256,64),(272,64),(256,80),(272,80)): vent(11,0,x,y)
-for x,y in((176,176),(352,176),(480,176)): vent(6,0,x,y)
-c=Cv(544,330); c.im=im; c.a=im.load()
-for x0,y0,w,h in((0,212,240,5),(304,212,240,5)):                     # a hard strip of shade where the wall meets the ground
-    for y in range(y0,y0+h):
-        for x in range(x0+8,x0+w-8):
-            if c.g(x,y)[3]==0: c.p(x,y,C('33163f',150))
-for _ in range(34):                                                 # drifted sand, a few flat scoops along the walls
-    x=rr.randint(16,510); y=rr.choice([14,15,16,207,208,209]); w=rr.randint(5,18)
-    if 236<x+w and x<306 and y>200: continue
-    c.r(x,y,w,1,C('c8693f')); c.r(x+2,y+1 if y<100 else y-1,max(2,w-5),1,C('a34f33'))
-c.r(256,288,32,5,C('8c5a8a')); c.r(256,288,32,1,C('e2c4c4')); c.r(256,292,32,1,C('33163f'))   # lintel over the doorway
-im.save('sprites/mars/facility.png')
+        for i in range(w): c.p(x+i,y+j,C('f0b83c') if ((i+j)//4)%2 else C('1c1824'))
+F3=dict(A='010101111101101',I='111010010010111',R='110101110101101',L='100100100100111',O='111101101101111',C='111100100100111',K='101101110101101')
+def word(x,y,s,col):
+    for ch in s:
+        for i,b in enumerate(F3[ch]):
+            if b=='1': c.p(x+i%3,y+i//3,col)
+        x+=4
+# --- tank farm
+c.r(6,238,126,20,OUT); c.r(7,239,124,17,S[2]); c.r(7,239,124,1,S[4])
+def tank(x,t,b,w=34):
+    c.r(x-1,t+5,w+2,b-t-4,OUT)
+    for i in range(w): c.r(x+i,t+5,1,b-t-5,S[5] if i<3 else S[6] if i<7 else S[5] if i<13 else S[4] if i<22 else S[3] if i<30 else S[2])
+    prof=[9,13,15,16,17,17,17,17,16,15,13,9]
+    for j,e in enumerate(prof): c.r(x+w//2-e-1,t-1+j,2*e+2,1,OUT); c.r(x+w//2-e,t-1+j,2*e,1,S[5] if j>1 else S[6])
+    c.r(x+w//2-9,t+2,18,5,S[4]); c.r(x+w//2-9,t+2,18,1,S[2]); c.r(x+w//2-3,t,6,5,OUT); c.r(x+w//2-2,t,4,3,S[6])
+    for y in(t+30,t+66,b-16): c.r(x,y,w,1,S[2]); c.r(x,y+1,w,1,S[5])
+    c.r(x,t+42,w,9,ORG[1]); c.r(x,t+42,w-12,1,ORG[2]); c.r(x+22,t+42,12,9,ORG[0]); c.r(x+11,t+44,2,5,S[6]); c.r(x+16,t+44,2,5,S[6])
+    c.r(x,b-6,w,6,S[2]); c.r(x,b-6,w,1,S[3])
+for x,t in((92,112),(52,122),(12,132)): tank(x,t,250)
+for x in(70,71): pass
+c.r(66,152,1,96,OUT); c.r(73,152,1,96,OUT)                         # ladder on the middle tank
+for y in range(155,247,5): c.r(67,y,6,1,S[6]); c.r(67,y+1,6,1,OUT)
+pipe([(28,228),(28,234),(126,234)]); pipe([(106,220),(136,220)])
+# --- main block
+block(132,80,280,104,72)
+def unit(x,y,w,rh,wh):                                              # roof machinery
+    c.r(x+3,y+rh+wh,w,4,S[2]); c.r(x-1,y-1,w+2,rh+wh+2,OUT); c.r(x,y,w,rh,S[5]); c.r(x,y,w,1,S[6]); c.r(x,y+rh,w,wh,S[3]); c.r(x,y+rh,w,1,S[1]); c.r(x+w-2,y+rh,2,wh,S[2])
+    for j in range(y+rh+3,y+rh+wh-2,3): c.r(x+4,j,w-9,1,OUT); c.r(x+4,j+1,w-9,1,S[4])
+unit(146,96,42,10,16); unit(356,98,38,10,16); unit(150,136,20,8,12)
+for x in(180,192,204): c.r(x-1,139,10,18,OUT); c.r(x,140,8,5,S[6]); c.r(x+1,141,6,3,OUT); c.r(x,145,8,11,S[4]); c.r(x,145,2,11,S[5]); c.r(x+6,145,2,11,S[2]); c.r(x+2,157,9,3,S[2])
+c.r(338,136,60,22,OUT); c.r(339,137,58,20,S[5]); c.r(339,137,58,1,S[6])   # skylight, lights on below
+for i in range(4): lit(342+i*14,140,11,14,AMB[1]); lit(342+i*14,140,11,3,AMB[2]); c.r(342+i*14,147,11,1,OUT); [G.im.putpixel((342+i*14+q,147),(0,0,0,0)) for q in range(11)]
+pipe([(188,110),(204,110)]); pipe([(340,108),(354,108)])
+# --- control room
+c.r(204,120,140,6,S[2]); block(206,36,132,36,48,16,33)
+c.r(214,86,116,22,OUT); c.r(215,87,114,20,S[1])                     # one long window with people-height consoles in it
+for i in range(6):
+    x=217+i*19; lit(x,89,16,15,AMB[1]); lit(x,89,16,4,AMB[2])
+    for q,(a,b,w,h) in enumerate(((3,10,9,5),(2,11,6,4),(5,7,4,8),(4,11,10,4),(1,10,8,5),(6,9,7,6))):
+        if q==i: c.r(x+a,89+b,w,h,C('4a2a30')); [G.im.putpixel((x+a+m,89+b+n),(0,0,0,0)) for m in range(w) for n in range(h)]
+c.r(212,109,120,1,S[5])
+unit(218,44,30,6,8)
+for y in range(0,52): c.r(311,y,1,1,OUT); c.r(312,y,2,1,S[6] if y%6<3 else S[4]); c.r(314,y,1,1,OUT)      # mast
+for y,w in((8,17),(16,11),(24,7)): c.r(313-w//2-1,y-1,w+2,4,OUT); c.r(313-w//2,y,w,2,S[5]); c.r(313-w//2,y,w,1,S[6])
+c.r(309,50,8,4,OUT); c.r(310,50,6,3,S[3]); c.r(310,0,6,4,OUT); lit(311,0,4,3,C('ff4a3c'))
+c.r(272,42,28,12,OUT); c.art(276,30,["......kkkk....","....kkwwwwkk..","...kwwwllllwk.","..kwwllllllwk.","..kwllkkllldk.",".kwlllkkklldk.",".kwllllkkkddk.",".kwlllllkkkk..",".kwllllddk.k..","..kdddddk.....","...kkkkk......"],dict(k=OUT,w=S[6],l=S[5],d=S[3])); c.r(273,43,26,10,S[4]); c.r(273,43,26,1,S[6]); c.r(281,40,6,4,S[2])
+# --- main wall
+for x,on in((146,1),(174,1),(202,0),(320,1),(348,0),(376,1)): window(x,202,20,18,on)
+for x0,x1 in((133,196),(203,232),(312,371),(378,408)): c.r(x0,230,x1-x0,4,ORG[1]); c.r(x0,230,x1-x0,1,ORG[2]); c.r(x0,234,x1-x0,1,S[1])
+c.r(238,192,68,52,S[2]); c.r(238,192,68,1,S[1]); c.r(238,243,68,1,S[4])  # painted number
+def seg(x,y,rs):
+    for a,b,w,h in rs: c.r(x+a,y+b,w,h,C('e8dcc8'))
+seg(248,200,((0,0,20,6),(0,6,6,24),(14,6,6,24),(0,30,20,6))); seg(276,200,((0,0,20,6),(14,6,6,8),(10,14,7,8),(6,22,7,14)))
+for x,y,w,h in((248,208,2,3),(262,226,3,2),(280,203,4,2),(284,230,2,3),(254,232,4,2)): c.r(x,y,w,h,S[2])   # flaked paint
+# --- garage
+block(414,128,120,62,66,13,30)
+unit(426,140,34,8,12); unit(470,142,22,8,12)
+c.r(505,60,20,102,OUT)                                              # exhaust stack
+for i in range(18): c.r(506+i,62,1,99,S[5] if i<3 else S[6] if i<5 else S[4] if i<11 else S[3] if i<15 else S[2])
+c.r(506,61,18,4,S[6]); c.r(508,62,14,2,OUT)
+for y in(74,94): c.r(506,y,18,9,C('b8402e')); c.r(506,y,5,9,C('e05a40')); c.r(519,y,5,9,C('7a2420'))
+c.r(502,158,26,6,OUT); c.r(503,159,24,4,S[4]); c.r(503,159,24,1,S[6])
+hazard(428,200,68,56); c.r(433,205,58,51,OUT); c.r(434,206,56,50,S[4])
+for y in range(206,256,6): c.r(434,y,56,1,S[5]); c.r(434,y+5,56,1,S[1])
+c.r(454,247,16,4,OUT); c.r(456,248,12,1,S[6]); lamp(459,195,AMB)
+c.r(503,208,24,24,OUT); c.r(504,209,22,22,S[4])
+for y in range(212,229,4): c.r(506,y,18,2,OUT); c.r(506,y+2,18,1,S[5])
+# --- corridor and airlock
+for y in range(257,332,12):
+    c.r(239,y,66,12,OUT); c.r(241,y,62,11,S[4]); c.r(241,y,62,2,S[5]); c.r(241,y,4,11,S[5]); c.r(297,y,6,11,S[3]); c.r(241,y+9,62,2,S[3])
+block(226,332,92,24,48,99,99)
+hazard(248,362,48,42); c.r(253,367,38,37,OUT); c.r(256,368,32,36,C('150f28'))
+for y,h,q in((377,8,'281a48'),(385,8,'452c70'),(393,6,'6c4898'),(399,5,'a078c0')): lit(256,y,32,h,C(q))
+c.r(253,364,38,3,S[2]); word(258,350,'AIRLOCK',S[1])
+lamp(235,366,R('1e6a2c 5ce070 d0ffc0')); lamp(305,366,R('1e6a2c 5ce070 d0ffc0'))
+c.r(231,378,12,12,OUT); c.r(232,379,10,10,S[4]); c.r(234,381,6,3,OUT); lit(234,385,2,2,C('f0a040')); c.r(238,385,2,2,S[2])
+c.r(301,385,9,10,OUT); c.r(302,386,7,8,S[4]); c.r(304,388,3,4,OUT)
+# --- sand blown up against the walls
+for x,y,w,h in((132,257,34,5),(176,257,22,3),(210,257,26,6),(306,257,30,6),(352,257,44,4),(398,257,26,6),(498,257,38,6),(6,259,28,4),(60,259,40,4),(226,405,22,6),(298,405,22,5)):
+    for j in range(h):
+        e=[0,1,3,6,10,15][j]; 
+        if w-2*e>0: c.r(x+e+(j%2),y-j,w-2*e,1,SAND[1]); c.r(x+e+(j%2),y-j,max(1,(w-2*e)//3),1,SAND[2])
+c.im.save('sprites/mars/facility.png'); G.im.save('sprites/mars/facility_glow.png')
 # ------------------------------------------------------------------ soil: a raked bed, three flat ridges, dry then wet
 fr=[]
 for P in(R('4a2118 7a3a24 a85a34 d08048'),R('2a1216 47201c 653024 8a4830')):
