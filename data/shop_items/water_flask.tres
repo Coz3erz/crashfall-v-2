@@ -6,7 +6,7 @@
 script = ExtResource("1_si")
 id = "Water Flask"
 name = "Water Flask"
-description = "BREATH for 30s and cures CHILL. In the cauldron it makes brews last 50% longer."
+description = "Gives you air for 30 seconds and takes the chill off. Waters a plant, or makes a brew last longer."
 cost = 160.0
 max_limit = 3
 effect_type = "carry"

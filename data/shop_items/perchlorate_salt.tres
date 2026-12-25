@@ -6,7 +6,7 @@
 script = ExtResource("1_si")
 id = "Perchlorate Salt"
 name = "Perchlorate Salt"
-description = "White salt flats. In the lab it doubles duration but may turn the brew VOLATILE. Makes Oxy Candles."
+description = "White salt. In the lab it makes a brew last twice as long. Also makes Oxy Candles."
 cost = 80.0
 max_limit = 0
 effect_type = "carry"

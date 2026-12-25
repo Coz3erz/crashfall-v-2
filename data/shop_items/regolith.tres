@@ -6,7 +6,7 @@
 script = ExtResource("1_si")
 id = "Regolith"
 name = "Regolith"
-description = "Iron-rich dust. Use beside a crop for half a stage of growth, filter bad genes out of a brew, or compost it."
+description = "Iron-rich dust. Put it on a plant to help it grow, or turn it into fertilizer at the workshop."
 cost = 999.0
 max_limit = 3
 effect_type = "carry"

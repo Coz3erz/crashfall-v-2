@@ -18,8 +18,7 @@ const LAYOUT := [
 ## [from, output socket, to]. Numbers index LAYOUT, -1 is the reactor.
 const CABLES := [
 	[0, "WireSource", -1], [1, "WireSource", -1], [2, "WireSource", -1], [3, "WireSource", 9],
-	[-1, "WireSource3", 4], [-1, "WireSource2", 5], [-1, "WireSource", 6],
-	[6, "WireSource", 7], [6, "WireSource2", 8]]
+	[-1, "WireSource3", 4], [-1, "WireSource2", 5], [-1, "WireSource", 6]]
 
 var active := false
 var skip_morning := true     ## test runs start with the base up instead of the day card, shop and rover
@@ -110,11 +109,9 @@ func start(day := START_DAY, endless := false, skip := true) -> bool:
 	return true
 
 func stock() -> void:
-	for g in Field.GOOD + Field.BAD + ["VOLATILE"]:
-		Field.store["pods"].append([g])
-	for genes in [["SWIFT", "WARM"], ["BREATH", "MEND"], ["SPARK", "SIGHT", "STEADY"]]:
-		Field.store["seeds"].append(genes)
-	Field._morning = Field._now()   # a death puts these back too
+	Field.test_belt = [Field.make_entry("item", "Hoe", PLENTY), Field.make_entry("seeds", ["MEND"], PLENTY), Field.make_entry("item", "Water Flask", PLENTY),
+		Field.make_entry("item", "Fertilizer", PLENTY), Field.make_entry("item", "Patch Kit", PLENTY), Field.make_entry("item", "Speed Potion", PLENTY)]
+	Field._morning = Field._now()   # a death goes back to this
 
 func unlock_journal() -> void:
 	Journal.write_all()

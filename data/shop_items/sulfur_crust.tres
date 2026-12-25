@@ -6,7 +6,7 @@
 script = ExtResource("1_si")
 id = "Sulfur Crust"
 name = "Sulfur Crust"
-description = "Yellow crust from the vents. In the lab: +1 strength, but adds BITTER unless filtered."
+description = "Yellow crust from the vents. In the lab it makes a brew much stronger."
 cost = 80.0
 max_limit = 0
 effect_type = "carry"

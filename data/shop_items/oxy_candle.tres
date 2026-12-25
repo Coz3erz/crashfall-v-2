@@ -6,7 +6,7 @@
 script = ExtResource("1_si")
 id = "Oxy Candle"
 name = "Oxy Candle"
-description = "Burns perchlorate for +30 oxygen right now. Scalds you a little (-5 health)."
+description = "Burns perchlorate for +50 oxygen right now. Scalds you a little (-5 health)."
 cost = 150.0
 max_limit = 3
 effect_type = "carry"

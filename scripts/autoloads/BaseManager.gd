@@ -96,6 +96,10 @@ func _process(delta: float) -> void:
 	_tick_power_and_systems(delta)
 	_tick_random_failures(delta)
 
+## Workshop and Lab are hand tools: they run without a cable.
+func _needs_no_power(mod: BaseModule) -> bool:
+	return mod.module_name in ["Workshop", "Lab"] and not mod.is_broken and not mod.is_constructing
+
 func calculate_power() -> void:
 	if _batch_depth > 0:
 		_batch_dirty = true
@@ -113,7 +117,7 @@ func calculate_power() -> void:
 	if outage:
 		# The breaker also isolates panels wired directly to consumers.
 		for mod in active_modules:
-			mod.is_powered = false
+			mod.is_powered = _needs_no_power(mod)
 		_power_sfx(_was_powered)
 		EventBus.power_changed.emit(0.0, 0.0)
 		return
@@ -163,7 +167,9 @@ func calculate_power() -> void:
 			mod.is_powered = false
 			continue
 
-		if split_children.has(mod) and not mod.is_fed_by_reactor():
+		if _needs_no_power(mod):
+			mod.is_powered = true
+		elif split_children.has(mod) and not mod.is_fed_by_reactor():
 			mod.is_powered = _splitter_live(mod)
 		elif mod.is_fed_by_solar():
 			mod.is_powered = solar_efficiency >= 1.0 or mod.power_draw <= BASE_REACTOR_POWER * solar_efficiency

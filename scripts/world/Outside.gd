@@ -325,24 +325,25 @@ class Hazard extends Node2D:
 
 # ================================================================ the dust devil
 class Devil extends Node2D:
-	const HEIGHT := 520.0
 	const REACH := 700.0       ## starts pulling here
-	const CORE := 120.0        ## hurts + steals here
+	const CORE := 130.0        ## hurts + steals here
+	## The base, its airlock and the yard in front of it. The devil never sets foot in here, and it is this deep
+	## to the south because the funnel is 650 units tall and would otherwise be drawn over the building.
+	const KEEP_OUT := Rect2(22180, -4000, 3176, 2500)
+	const SPRITE := preload("res://sprites/fx/devil.png")
+	const SHADOW := preload("res://sprites/fx/devil_shadow.png")
 	var home := Vector2.ZERO
 	var vel := Vector2.ZERO
 	var _t := 0.0
 	var _hurt_cd := 0.0
 	var _steal_cd := 4.0
 	var _seen := false
-	var _debris: Array = []
 	var _lunge := 0.0
 
 	func _ready() -> void:
 		z_index = 60
 		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		vel = Vector2.from_angle(randf() * TAU) * 120.0
-		for i in 34:
-			_debris.append({"a": randf() * TAU, "h": randf() * HEIGHT * 0.95, "s": randf_range(2.0, 5.0), "big": randi() % 4 == 0})
 
 	## Only out there from day 4 (after day 3) in the campaign; always in endless.
 	func active() -> bool:
@@ -358,7 +359,7 @@ class Devil extends Node2D:
 		_t += d
 		_hurt_cd = maxf(0.0, _hurt_cd - d)
 		var p := get_tree().get_first_node_in_group("player") as Node2D
-		var outside: bool = p != null and "is_outside" in p and p.is_outside
+		var outside: bool = p != null and "is_outside" in p and p.is_outside and not KEEP_OUT.has_point(p.global_position)
 		var to_home := home - global_position
 		var steer := Vector2.from_angle(_t * 0.7) * 60.0
 		if to_home.length() > 2200.0:
@@ -379,6 +380,7 @@ class Devil extends Node2D:
 			max_v *= 1.35
 		vel = (vel + steer * d * 2.0).limit_length(maxf(max_v, vel.length() - 200.0 * d))
 		global_position += vel * d
+		_stay_out()
 		if outside and GameManager.current_phase == GameManager.Phase.SURVIVE:
 			var dist := p.global_position.distance_to(global_position)
 			if dist < REACH and not _seen:
@@ -387,8 +389,8 @@ class Devil extends Node2D:
 				Field._say("DUST DEVIL!", "Get away from it!", "danger")
 			if dist < CORE:
 				if _hurt_cd <= 0.0:
-					_hurt_cd = 0.7
-					Hazards._damage(4.0 if not _storm() else 6.0, "SHREDDED BY THE DUST DEVIL")
+					_hurt_cd = 0.5
+					Hazards._damage(9.0 if not _storm() else 13.0, "SHREDDED BY THE DUST DEVIL")
 					Hazards.shake(6.0)
 				if Field.k_of("ANCHOR") <= 0.0:
 					_steal_cd -= d
@@ -403,6 +405,26 @@ class Devil extends Node2D:
 		if cam == null or global_position.distance_to(cam.get_screen_center_position()) < 1500.0:
 			queue_redraw()
 
+	## Slides along the edge of the yard instead of crossing it.
+	func _stay_out() -> void:
+		var q := global_position
+		if not KEEP_OUT.has_point(q):
+			return
+		var gaps := [q.x - KEEP_OUT.position.x, KEEP_OUT.end.x - q.x, q.y - KEEP_OUT.position.y, KEEP_OUT.end.y - q.y]
+		match gaps.find(gaps.min()):
+			0:
+				global_position.x = KEEP_OUT.position.x - 1.0
+				vel.x = -absf(vel.x)
+			1:
+				global_position.x = KEEP_OUT.end.x + 1.0
+				vel.x = absf(vel.x)
+			2:
+				global_position.y = KEEP_OUT.position.y - 1.0
+				vel.y = -absf(vel.y)
+			3:
+				global_position.y = KEEP_OUT.end.y + 1.0
+				vel.y = absf(vel.y)
+
 	## Stolen things land somewhere out on the plain.
 	func _fling(id: String) -> void:
 		Field.spawn_pickup(id, global_position + Vector2.from_angle(randf() * TAU) * randf_range(500.0, 900.0), get_parent())
@@ -410,7 +432,7 @@ class Devil extends Node2D:
 
 	## Strong near the core, but a straight run (300) always gets you out.
 	func pull_at(pos: Vector2) -> Vector2:
-		if not active() or Field.k_of("ANCHOR") > 0.0:
+		if not active() or Field.k_of("ANCHOR") > 0.0 or KEEP_OUT.has_point(pos):
 			return Vector2.ZERO
 		var to := global_position - pos
 		var dist := to.length()
@@ -424,58 +446,6 @@ class Devil extends Node2D:
 		return (to.normalized() * strength + tangent).limit_length(240.0)
 
 	func _draw() -> void:
-		if not visible:
-			return
-		var o := Color(0.047, 0.055, 0.094)
-		# ground: dark scoured ring + a churning dust skirt
-		draw_circle(Vector2.ZERO, 150.0, Color(0, 0, 0, 0.18))
-		for i in 18:
-			var a := TAU * i / 18.0 + _t * 3.0
-			var r := 90.0 + sin(_t * 5.0 + i) * 20.0
-			var p := Vector2(cos(a) * r, sin(a) * r * 0.25)
-			var s := 16.0 + fmod(float(i) * 7.0, 12.0)
-			draw_rect(Rect2((p - Vector2(s, s * 0.5) * 0.5).snapped(Vector2(4, 4)), Vector2(s, s * 0.5).snapped(Vector2(4, 4))), Color(0.78, 0.48, 0.28, 0.55))
-		# the funnel: rows of rotating bands, lit on the left, shadowed on the right
-		var rows := 40
-		for i in rows:
-			var u := float(i) / rows
-			var y := -u * HEIGHT
-			var w := 36.0 + pow(u, 1.6) * 300.0
-			var sway := sin(_t * 2.2 + u * 5.0) * (10.0 + u * 70.0) + sin(_t * 0.9) * u * 40.0
-			var x0 := sway - w * 0.5
-			var h := 16.0
-			var segs := maxi(4, int(w / 16.0))
-			for sgi in segs:
-				var sx := x0 + float(sgi) * w / segs
-				var side := float(sgi) / segs
-				var band := fposmod(side * 3.0 - _t * 2.6 + u * 4.0, 1.0)
-				var c := Color(0.8, 0.52, 0.32) if side < 0.3 else (Color(0.66, 0.38, 0.22) if side < 0.72 else Color(0.46, 0.24, 0.14))
-				if band < 0.18:
-					c = c.lightened(0.18)
-				elif band > 0.82:
-					c = c.darkened(0.2)
-				var a := 0.55 + 0.35 * (1.0 - u)
-				draw_rect(Rect2(Vector2(sx, y - h).snapped(Vector2(4, 4)), Vector2(w / segs + 4.0, h).snapped(Vector2(4, 4))), Color(c, a))
-			# hard outline pixels on the edges so it reads against the ground
-			draw_rect(Rect2(Vector2(x0 - 4.0, y - h).snapped(Vector2(4, 4)), Vector2(4, h)), Color(o, 0.5))
-			draw_rect(Rect2(Vector2(x0 + w, y - h).snapped(Vector2(4, 4)), Vector2(4, h)), Color(o, 0.5))
-		# debris whipping around it (behind = dim, in front = solid)
-		for db in _debris:
-			var a: float = db["a"] + _t * db["s"]
-			var u: float = db["h"] / HEIGHT
-			var rad := 26.0 + pow(u, 1.6) * 160.0
-			var sway := sin(_t * 2.2 + u * 5.0) * (10.0 + u * 70.0) + sin(_t * 0.9) * u * 40.0
-			var p := Vector2(cos(a) * rad + sway, -db["h"] + sin(a) * 8.0)
-			var front := sin(a) > 0.0
-			var s := 8.0 if db["big"] else 4.0
-			draw_rect(Rect2(p.snapped(Vector2(4, 4)), Vector2(s, s)), Color(0.32, 0.28, 0.3) if front else Color(0.3, 0.15, 0.09, 0.6))
-			if db["big"] and front:
-				draw_rect(Rect2(p.snapped(Vector2(4, 4)), Vector2(4, 4)), Color(0.6, 0.6, 0.66))
-		# static sparks inside the funnel
-		if fmod(_t, 0.9) < 0.08:
-			var sy := -randf_range(0.2, 0.8) * HEIGHT
-			var px := Vector2(randf_range(-30, 30), sy)
-			for j in 4:
-				var q := px + Vector2(randf_range(-20, 20), randf_range(10, 26))
-				draw_line(px.snapped(Vector2(4, 4)), q.snapped(Vector2(4, 4)), Color(0.85, 0.9, 1.0, 0.9), 2.0)
-				px = q
+		draw_texture_rect(SHADOW, Rect2(-240, -60, 480, 136), false, Color(1, 1, 1, 0.75))
+		draw_texture_rect_region(SPRITE, Rect2(-272, -656, 544, 704), Rect2(int(_t * 14.0) % 8 * 136, 0, 136, 176))
+

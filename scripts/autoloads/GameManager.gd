@@ -37,7 +37,7 @@ const FORECASTS := {
 	"DUST SEASON": "Storms are far more likely today.",
 	"COLD SNAP": "Warmth drains 40% faster.",
 	"THIN AIR": "Oxygen drains 30% faster.",
-	"SOLAR MAX": "Flares likelier, panels +25%. Mutations x3.",
+	"SOLAR MAX": "Flares likelier, panels +25%.",
 	"SUPPLY SHORTAGE": "The rover carries 20% less today.",
 	"CALM SOL": "Hazards come 40% less often.",
 	"GROWTH SURGE": "Crops grow two stages tonight.",
@@ -282,12 +282,18 @@ func _init() -> void:
 
 # ---------------------------------------------------------------- shop rules (no UI here)
 func can_add(item_id: String) -> bool:
+	return why_not(item_id) == ""
+
+## Why one more can't go on the rover, in the words the shop shows. "" = it can.
+func why_not(item_id: String) -> String:
 	var it := ShopCatalog.by_id(item_id)
-	if it != null and it.effect_type == "carry" and get_item_count(item_id) == 0:
-		var f := get_node_or_null("/root/Field")
-		if f != null and not f.has_free_slot():
-			return false   # the Field Kit only has so many slots
-	return it != null and it.in_shop and not at_max(item_id) and mass_budget >= it.cost
+	if it == null or not it.in_shop:
+		return "NOT FOR SALE"
+	if at_max(item_id):
+		return "ONLY %d PER ORDER" % max_for(item_id)
+	if mass_budget < it.cost:
+		return "TOO HEAVY"
+	return ""
 
 ## Put one on the rover. False when over weight, at the limit, or unknown.
 func try_add(item_id: String) -> bool:
@@ -334,11 +340,11 @@ func max_for(item_id: String) -> int:
 	var it := ShopCatalog.by_id(item_id)
 	var m := it.max_limit if it != null and it.max_limit > 0 else 999
 	if item_id == special_id and not natural(item_id) and current_phase == Phase.BUILD:
-		m = mini(m, int(equipped_loadout.get(item_id, 0)) + 1)   # special order: one unit
+		m = 1   # special order: one unit
 	return m
 
 func at_max(item_id: String) -> bool:
-	return get_item_count(item_id) >= max_for(item_id)
+	return refundable(item_id) >= max_for(item_id)   # things you already own don't count against the order
 
 ## How many of an item the shop may refund (seeded loadout units were never paid for).
 func refundable(item_id: String) -> int:
@@ -373,7 +379,7 @@ func deliver_pending_supplies() -> void:
 	for k in pending_delivery.keys():
 		if journal != null and int(pending_delivery[k]) > 0:
 			journal.trigger("item:" + str(k))
-		inventory[k] = inventory.get(k, 0) + pending_delivery[k]
+		get_node("/root/Field").receive(str(k), int(pending_delivery[k]))
 		pending_delivery[k] = 0
 
 func budget_for_day(day: int) -> float:
@@ -416,7 +422,7 @@ func restart_day(loadout: Dictionary = {}) -> void:
 	begin_day()
 	for k in loadout.keys():
 		if inventory.has(k):
-			inventory[k] = mini(maxi(0, int(loadout[k])), max_for(k))
+			inventory[k] = maxi(0, int(loadout[k]))
 			if inventory[k] > 0:
 				equipped_loadout[k] = inventory[k]
 

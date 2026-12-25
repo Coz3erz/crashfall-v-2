@@ -6,9 +6,9 @@
 script = ExtResource("1_e7bk7")
 id = "Solar Panel"
 name = "Solar Panel"
-description = "Feeds the reactor. One panel gives it {value} kW and each extra panel adds the same again (up to 3). Plug a panel straight into a machine instead and that machine can't break down."
+description = "Feeds the reactor. One panel gives it {value} kW and each extra panel adds the same again. Plug a panel straight into a machine instead and that machine can't break down."
 cost = 350.0
-max_limit = 3
+max_limit = 0
 effect_type = "power_source"
 effect_value = 50.0
 scene_path = "res://scenes/modules/solar_panel.tscn"

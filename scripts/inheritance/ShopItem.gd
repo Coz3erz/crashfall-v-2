@@ -61,7 +61,7 @@ func stat_line() -> String:
 	var parts: Array[String] = ["%d KG" % int(cost)]
 	match effect_type:
 		"machine":
-			parts.append("USES %s KW" % value_text())
+			parts.append("USES %s KW" % value_text() if effect_value > 0.0 else "NEEDS NO POWER")
 		"power_source":
 			parts.append("+%s KW" % value_text())
 		"heal":

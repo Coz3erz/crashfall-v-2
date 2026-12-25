@@ -281,6 +281,7 @@ func _chapter_order() -> void:
 	_shop_layer.layer = 10
 	add_child(_shop_layer)
 	_shop = SupplyShop.new()
+	_shop.show_note = false
 	_shop.deploy_confirmed.connect(func() -> void: _record_event("sent"))
 	_shop_layer.add_child(_shop)
 	($Player as Node).call("set_input_locked", true)
@@ -293,9 +294,13 @@ func _chapter_order() -> void:
 	await _wait_event("sent")
 	if _cancelled:
 		return
+	_objective("")
+	await Transition.shutter_close(0.6, Color(1.0, 0.82, 0.35))
+	if _cancelled:
+		return
 	_shop_layer.queue_free()
 	_shop = null
-	_objective("")
+	Transition.shutter_open(0.7, Color(1.0, 0.82, 0.35))
 	var topped := _top_up("Life Support", 1)
 	topped = _top_up("Solar Panel", 2) or topped
 	await _say("The rover dropped your order outside." + (" I slipped in what you were missing." if topped else ""), false)
@@ -462,6 +467,10 @@ func _leave(completed: bool) -> void:
 	cancel_tutorial()
 	var dest := MENU_SCENE if SaveManager.tutorial_return == "menu" else GAME_SCENE
 	SaveManager.tutorial_return = "game"
+	# change_scene ignores calls while another change is still fading in. Skipping in that first moment
+	# used to be dropped, with the controls already locked for good.
+	while Transition.transitioning:
+		await get_tree().process_frame
 	Transition.change_scene(dest)
 
 ## Called on any exit (skip, finish, pause-menu quit): stop waits and release held inputs.

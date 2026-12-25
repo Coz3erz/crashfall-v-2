@@ -25,6 +25,7 @@ var standalone := true
 var _tint: ColorRect
 var _layer: CanvasLayer
 var _over: Overlay
+var _world_fx: WorldFx
 var _breach: Breach
 var _gen := 0
 var _shocks := 0
@@ -59,6 +60,10 @@ func start(k: String, alone := true) -> void:
 	_pop_cd = 4.0
 	_zap_cd = 0.0
 	_over.kind = k
+	if k == "Perchlorate Haze" or k == "Ion Static":
+		_world_fx = WorldFx.new()
+		_world_fx.kind = k
+		get_tree().current_scene.add_child(_world_fx)
 	_over.t = 0.0
 	var c: Color = TINT[k]
 	create_tween().tween_property(_tint, "color", c, 1.2).from(Color(c, 0.0))
@@ -69,25 +74,18 @@ func start(k: String, alone := true) -> void:
 			H._fx.toast(also + "Marsquake! More shocks are coming. Hold on.", H.ORANGE)
 			_aftershock()
 		"Frost Front":
-			H._fx.toast(also + "Frost front! Warmth is draining fast. Heat packs and WARM brews help.", H.CYAN)
+			H._fx.toast(also + "Frost front! Warmth is draining fast. Heat packs and Ember Peppers help.", H.CYAN)
 			var hit := 0
 			for p in Field.plots:
 				if not p["genes"].is_empty() and not p["genes"].has("WARM") and int(p.get("cover", 0)) <= 0 and int(p["stage"]) > 0 and randf() < 0.4:
 					p["stage"] = int(p["stage"]) - 1
 					hit += 1
 			if hit > 0:
-				Notify.push("FROST BIT THE GARDEN", "%d crop(s) set back. Covers and WARM strains survive frost." % hit, "warn")
+				Notify.push("FROST BIT THE GARDEN", "%d plant(s) got knocked back. Covers keep the cold off." % hit, "warn")
 		"Power Surge":
 			H._fx.toast(also + "Grid instability! Surge in 3 seconds. Drop any cable you're holding!", H.RED)
 		"Perchlorate Haze":
-			H._fx.toast(also + "Perchlorate haze! Toxic dust is clogging the air. BREATH or a mask helps.", H.AMBER)
-			var sour := 0
-			for p in Field.plots:
-				if not p["genes"].is_empty() and not p["genes"].has("STEADY") and not p["genes"].has("BITTER") and int(p.get("cover", 0)) <= 0 and randf() < 0.25:
-					p["genes"][randi() % p["genes"].size()] = "BITTER"
-					sour += 1
-			if sour > 0:
-				Notify.push("THE HAZE SOURED CROPS", "%d crop(s) picked up BITTER." % sour, "warn")
+			H._fx.toast(also + "Perchlorate haze! Toxic dust is clogging the air. A Puffleaf or a mask helps.", H.AMBER)
 		"Hull Breach":
 			H._fx.toast(also + "HULL BREACH! Air is venting. Find the crack and hold %s or SPACE to weld it." % InputSupport.label("interact"), H.RED)
 			_open_breach()
@@ -105,6 +103,9 @@ func stop() -> void:
 	_breach = null
 	if _tint != null:
 		_tint.color = Color(0, 0, 0, 0)
+	if is_instance_valid(_world_fx):
+		_world_fx.ending = true
+	_world_fx = null
 	if _over != null:
 		_over.kind = ""
 		_over.queue_redraw()
@@ -389,22 +390,50 @@ class Overlay extends Control:
 					var y := fmod(_h(i, 9) * sz.y + t * 40.0, sz.y)
 					var x := _h(i, 10) * sz.x + sin(t + i) * 20.0
 					_px(x, y, 4.0, Color(1, 1, 1, 0.6))
-			"Perchlorate Haze":
-				for i in 26:
-					var x := fmod(_h(i, 11) * sz.x + t * (14.0 + _h(i, 12) * 22.0), sz.x + 200.0) - 100.0
-					var y := _h(i, 13) * sz.y + sin(t * 0.6 + i) * 18.0
-					var s := 48.0 + _h(i, 14) * 64.0
-					draw_rect(Rect2(Vector2(x, y).snapped(Vector2(8, 8)), Vector2(s, s * 0.6).snapped(Vector2(8, 8))), Color(0.85, 0.78, 0.2, 0.07))
-				for i in 40:
-					var x := fmod(_h(i, 15) * sz.x + t * 30.0, sz.x)
-					var y := fmod(_h(i, 16) * sz.y + sin(t + i) * 10.0, sz.y)
-					_px(x, y, 4.0, Color(0.95, 0.88, 0.3, 0.5))
-			"Ion Static":
-				for i in 24:
-					var seed_i := i + int(t * 10.0) * 24
-					var p := Vector2(_h(seed_i, 17) * sz.x, _h(seed_i, 18) * sz.y)
-					var q := p
-					for j in 4:
-						var nq := q + Vector2((_h(seed_i + j, 19) - 0.5) * 24.0, (_h(seed_i + j, 20) - 0.5) * 24.0)
-						draw_line(q.snapped(Vector2(4, 4)), nq.snapped(Vector2(4, 4)), Color(0.55, 0.75, 1.0, 0.6), 2.0)
-						q = nq
+
+# ---------------------------------------------------------------- haze clouds and ion sparks, out in the world
+## Sprites at fixed world positions (one per grid cell, picked by hash), so walking moves you past them.
+class WorldFx extends Node2D:
+	const HAZE := preload("res://sprites/fx/haze.png")
+	const ION := preload("res://sprites/fx/ion.png")
+	var kind := ""
+	var t := 0.0
+	var fade := 0.0
+	var ending := false
+
+	func _ready() -> void:
+		z_index = 70
+		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+
+	func _process(d: float) -> void:
+		t += d
+		fade = move_toward(fade, 0.0 if ending else 1.0, d)
+		if ending and fade <= 0.0:
+			queue_free()
+		queue_redraw()
+
+	func _h(c: Vector2i, salt: int) -> float:
+		return float(absi(hash([c.x, c.y, salt])) % 1000) / 1000.0
+
+	func _draw() -> void:
+		var view := get_canvas_transform().affine_inverse() * get_viewport_rect()
+		var haze := kind == "Perchlorate Haze"
+		var cell := Vector2(560, 380) if haze else Vector2(300, 260)
+		var drift := Vector2(t * 22.0, 0.0) if haze else Vector2.ZERO   # wind
+		view = view.grow(480.0 if haze else 170.0)
+		var a := Vector2i(((view.position - drift) / cell).floor())
+		var b := Vector2i(((view.end - drift) / cell).floor())
+		for y in range(a.y, b.y + 1):
+			for x in range(a.x, b.x + 1):
+				var c := Vector2i(x, y)
+				if haze:
+					var at := Vector2(c) * cell + drift + Vector2(_h(c, 1) * 200.0, _h(c, 2) * 160.0 + sin(t * 0.7 + _h(c, 3) * TAU) * 14.0)
+					draw_texture_rect_region(HAZE, Rect2(at.snapped(Vector2(4, 4)), Vector2(448, 224)), Rect2(int(_h(c, 4) * 3.0) * 112, 0, 112, 56), Color(1, 1, 1, (0.45 + 0.25 * _h(c, 5)) * fade))
+					continue
+				var beat := t * 0.8 + _h(c, 6) * 9.0
+				var frame := int(fposmod(beat, 1.0) * 20.0)   # six frames of spark, then a pause
+				if frame < 6:
+					var n := int(beat) * 7
+					var at := Vector2(c) * cell + Vector2(_h(c, n + 11) * 140.0, _h(c, n + 12) * 100.0)
+					draw_texture_rect_region(ION, Rect2(at.snapped(Vector2(4, 4)), Vector2(160, 160)), Rect2(frame * 40, int(_h(c, n + 13) * 3.0) * 40, 40, 40), Color(1, 1, 1, fade))
+

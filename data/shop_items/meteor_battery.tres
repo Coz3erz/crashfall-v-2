@@ -6,7 +6,7 @@
 script = ExtResource("1_si")
 id = "Meteor Battery"
 name = "Meteor Battery"
-description = "+40% reactor charge instantly. It shocks you for 6 health. Workbench only."
+description = "+70% reactor charge at once. It shocks you for 6 health. Made at the workshop."
 cost = 999.0
 max_limit = 3
 effect_type = "carry"

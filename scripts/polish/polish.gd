@@ -53,7 +53,6 @@ var _fx_size := Vector2.ZERO
 
 # hud
 var _hud: CanvasLayer
-var _bars: Dictionary = {}
 var _alert_box: VBoxContainer
 var _crit_label: Label
 var _crit_flash: ColorRect
@@ -115,7 +114,6 @@ func _teardown() -> void:
 	_module_lights.clear()
 	_shop_labels.clear()
 	_shop_seen = null
-	_bars.clear()
 	_crit_time = 0.0
 
 # - install -
@@ -779,61 +777,9 @@ func _setup_hud() -> void:
 		root.add_theme_constant_override("margin_" + s, 24)
 	_hud.add_child(root)
 
-	var panel := PanelContainer.new()
-	panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	panel.mouse_filter = Control.MOUSE_FILTER_PASS
-	panel.add_theme_stylebox_override("panel", hud_plate())
-	root.add_child(panel)
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 6)
-	panel.add_child(vb)
-	var head_row := HBoxContainer.new()
-	head_row.add_theme_constant_override("separation", 8)
-	vb.add_child(head_row)
-	_hud_lamp = ColorRect.new()
-	_hud_lamp.custom_minimum_size = Vector2(8, 8)
-	_hud_lamp.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_hud_lamp.color = C_GREEN
-	head_row.add_child(_hud_lamp)
-	var head := _px_label("BASE STATUS", 16, HUD_AMBER)
-	head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head_row.add_child(head)
-	var tog := Button.new()
-	tog.text = "-"
-	tog.focus_mode = Control.FOCUS_NONE
-	tog.custom_minimum_size = Vector2(24, 22)
-	tog.add_theme_font_override("font", mono)
-	tog.add_theme_font_size_override("font_size", 16)
-	tog.add_theme_color_override("font_color", HUD_MUTED)
-	for st in ["normal", "hover", "pressed", "focus"]:
-		var bs := StyleBoxFlat.new()
-		bs.bg_color = Color(0.2, 0.22, 0.32) if st == "hover" else Color(0, 0, 0, 0)
-		bs.anti_aliasing = false
-		bs.content_margin_left = 4
-		bs.content_margin_right = 4
-		bs.content_margin_top = 0
-		bs.content_margin_bottom = 0
-		tog.add_theme_stylebox_override(st, bs)
-	head_row.add_child(tog)
-	var body := VBoxContainer.new()
-	body.add_theme_constant_override("separation", 5)
-	vb.add_child(body)
-	var rule := ColorRect.new()
-	rule.custom_minimum_size = Vector2(0, 2)
-	rule.color = HUD_EDGE
-	body.add_child(rule)
-	_add_bar(body, "AIR", "o2", Color(0.35, 0.8, 1.0))
-	_add_bar(body, "HEAT", "temp", Color(1.0, 0.55, 0.22))
-	_add_bar(body, "HEALTH", "hp", Color(0.95, 0.3, 0.32))
-	_add_bar(body, "CORE", "energy", Color(0.55, 1.0, 0.45))
-	_power_label = _px_label("", 12, HUD_MUTED)
-	body.add_child(_power_label)
-	tog.pressed.connect(func() -> void:
-		GameAudio.sfx("ui_move", -12.0)
-		body.visible = not body.visible
-		tog.text = "-" if body.visible else "+")
-	_hud_panel = panel
+	_hud_panel = Gauges.new()
+	_hud_panel.font = mono
+	root.add_child(_hud_panel)
 
 	_alert_box = VBoxContainer.new()
 	_alert_box.theme = ui_theme
@@ -871,7 +817,7 @@ func _setup_hud() -> void:
 	_hud.add_child(_crit_panel)
 	_hud_panel.modulate.a = 0.0
 
-var _hud_panel: PanelContainer
+var _hud_panel: Gauges
 var _hud_fade := 0.0
 var _crit_panel: PanelContainer
 
@@ -924,8 +870,6 @@ static func hud_opacity() -> float:
 
 static func hud_scale() -> float:
 	return snappedf(clampf(float(GameSettings.settings.get("hud_scale", 100)) / 100.0, 0.6, 1.6), 0.05)
-var _hud_lamp: ColorRect
-var _power_label: Label
 
 ## Hard-edged pixel frame: square corners, no anti-aliasing, offset hard shadow.
 func pixel_frame(bg: Color, edge: Color, bw: int = 3) -> StyleBoxFlat:
@@ -954,80 +898,55 @@ func _px_label(text: String, fs: int, col: Color) -> Label:
 	l.add_theme_constant_override("shadow_offset_y", 1)
 	return l
 
-class StatIcon extends Control:
-	## 8x8 hand-placed pixel glyph per stat, drawn at 2x with a hard drop shadow.
-	const GLYPHS := {
-		"o2": ["..XXXX..", ".X....X.", "X..OO..X", "X.O..X.X", "X.O..X.X", "X..XX..X", ".X....X.", "..XXXX.."],
-		"temp": ["...X....", "...XX...", "..XXX...", "..XXXX.X", ".XXOXXXX", "XXOOOXXX", "XXOOOOXX", ".XXXXXX."],
-		"hp": ["........", ".XX..XX.", "XOOXXXXX", "XOXXXXXX", ".XXXXXX.", "..XXXX..", "...XX...", "........"],
-		"energy": ["....XXX.", "...XOX..", "..XOX...", ".XXXXXX.", "...XOX..", "..XOX...", ".XX.....", "X......."]}
-	var kind := "o2"
-	var col := Color.WHITE
-	func _init() -> void:
-		custom_minimum_size = Vector2(16, 16)
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-	func _draw() -> void:
-		var g: Array = GLYPHS.get(kind, GLYPHS["o2"])
-		for pass_i in 2:
-			for y in 8:
-				var row: String = g[y]
-				for x in 8:
-					var ch := row[x]
-					if ch == ".":
-						continue
-					if pass_i == 0:
-						draw_rect(Rect2(x * 2 + 1, y * 2 + 1, 2, 2), Color(0, 0, 0, 0.8))
-					else:
-						draw_rect(Rect2(x * 2, y * 2, 2, 2), col.lightened(0.45) if ch == "O" else col)
-
-class PixelBar extends Control:
-	## Segmented pixel meter: chunky cells, lit/dim colour, bevel highlight.
-	const CELLS := 20
-	const CW := 8
-	const GAP := 2
-	var value := 100.0
-	var col := Color.WHITE
-	var blink := false
+## The base status plate: four glass tubes of liquid (air, heat, health, reactor charge) on a bolted metal
+## panel. Sprites from tools/art/round12.py at 3x. Click it to fold it away.
+class Gauges extends Control:
+	const FRAME := preload("res://sprites/ui/kit/gauges.png")
+	const FILL := preload("res://sprites/ui/kit/gauge_fill.png")
+	const K := 3.0
+	var font: Font
+	var vals: Array = [100.0, 100.0, 100.0, 100.0]
+	var shown: Array = [100.0, 100.0, 100.0, 100.0]
+	var power := ""
+	var power_bad := false
 	var t := 0.0
+	var folded := false
 	func _init() -> void:
-		custom_minimum_size = Vector2(CELLS * (CW + GAP) + GAP + 4, 16)
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		custom_minimum_size = Vector2(FRAME.get_size()) * K
+	func _gui_input(e: InputEvent) -> void:
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+			folded = not folded
+			custom_minimum_size = Vector2(90, 36) if folded else Vector2(FRAME.get_size()) * K
+			GameAudio.sfx("ui_move", -12.0)
+			accept_event()
+	func _process(d: float) -> void:
+		t += d
+		for i in 4:
+			shown[i] = move_toward(shown[i], vals[i], d * 60.0)
+		queue_redraw()
 	func _draw() -> void:
-		var w := size.x
-		draw_rect(Rect2(0, 0, w, 16), Color(0.047, 0.055, 0.094))
-		draw_rect(Rect2(2, 2, w - 4, 12), Color(0.07, 0.08, 0.13))
-		var lit := int(ceil(clampf(value, 0.0, 100.0) / 100.0 * CELLS - 0.001))
-		var on := Color(1.0, 0.25, 0.2) if blink and int(t * 6.0) % 2 == 0 else col
-		for i in CELLS:
-			var x := 2 + GAP + i * (CW + GAP)
-			if i < lit:
-				draw_rect(Rect2(x, 4, CW, 8), on)
-				draw_rect(Rect2(x, 4, CW, 2), on.lightened(0.35))
-				draw_rect(Rect2(x, 10, CW, 2), on.darkened(0.35))
-			else:
-				draw_rect(Rect2(x, 4, CW, 8), Color(on.darkened(0.7), 0.55))
-
-func _add_bar(parent: Node, text: String, key: String, col: Color) -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	parent.add_child(row)
-	var icon := StatIcon.new()
-	icon.kind = key
-	icon.col = col
-	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(icon)
-	var l := _px_label(text, 14, HUD_CREAM.darkened(0.15))
-	l.custom_minimum_size = Vector2(68, 0)
-	row.add_child(l)
-	var pb := PixelBar.new()
-	pb.col = col
-	pb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(pb)
-	var v := _px_label("", 14, HUD_CREAM)
-	v.custom_minimum_size = Vector2(48, 0)
-	v.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	row.add_child(v)
-	_bars[key] = {"bar": pb, "val": v, "col": col, "shown": -1}
+		var blink := not GameSettings.reduce_flashing() and fmod(t, 0.5) < 0.25
+		if folded:
+			var low: bool = vals.min() < 25.0
+			draw_style_box(KitMenu.style("tab"), Rect2(0, 0, 90, 36))
+			draw_string(font, Vector2(0, 24), "BASE", HORIZONTAL_ALIGNMENT_CENTER, 90, 14, Color(1.0, 0.45, 0.38) if low and not blink else Color(0.96, 0.92, 0.82))
+			return
+		draw_texture_rect(FRAME, Rect2(Vector2.ZERO, Vector2(FRAME.get_size()) * K), false)
+		for i in 4:
+			var h := ceilf(clampf(shown[i], 0.0, 100.0) * 0.26)
+			var x := 10.0 + 20.0 * i
+			var low: bool = vals[i] < 25.0
+			if h > 0.0:
+				draw_texture_rect_region(FILL, Rect2(x * K, (33.0 - h) * K, 10 * K, h * K), Rect2(i * 10, 26 - h, 10, h), Color(1.6, 1.6, 1.6) if low and blink else Color.WHITE)
+				draw_rect(Rect2(x * K, (33.0 - h) * K, 10 * K, K), Color(1, 1, 1, 0.55))   # surface
+			var s := str(int(vals[i]))
+			var at := Vector2(x * K - 6, 31 * K)
+			draw_string(font, at + Vector2(2, 2), s, HORIZONTAL_ALIGNMENT_CENTER, 42, 13, Color(0, 0, 0, 0.8))
+			draw_string(font, at, s, HORIZONTAL_ALIGNMENT_CENTER, 42, 13, Color(1.0, 0.5, 0.42) if low else Color.WHITE)
+		draw_string(font, Vector2(24, 164), power, HORIZONTAL_ALIGNMENT_CENTER, 220, 14, Color(1.0, 0.55, 0.42) if power_bad else Color(0.78, 0.82, 0.92))
 
 func _update_hud(delta: float) -> void:
 	if _hud == null or not is_instance_valid(_hud):
@@ -1037,39 +956,9 @@ func _update_hud(delta: float) -> void:
 	_hud_panel.modulate.a = _hud_fade * hud_opacity()
 	if not live:
 		return
-	var vals := {
-		"o2": BaseManager.oxygen_level,
-		"temp": BaseManager.temp_level,
-		"hp": BaseManager.health,
-		"energy": BaseManager.reactor_energy}
-	var worst := 100.0
-	for k in vals.keys():
-		var d: Dictionary = _bars[k]
-		var pb: PixelBar = d["bar"]
-		var v: float = vals[k]
-		pb.value = move_toward(pb.value, v, delta * 60.0)
-		pb.t = _t
-		var low: bool = v < 25.0
-		pb.blink = low and not GameSettings.reduce_flashing()
-		pb.queue_redraw()
-		if int(v) != int(d["shown"]):
-			d["shown"] = int(v)
-			(d["val"] as Label).text = "%3d%%" % int(v)
-		(d["val"] as Label).add_theme_color_override("font_color", C_RED if low else HUD_CREAM)
-		worst = minf(worst, v)
-	if BaseManager.total_power <= 0.0 and BaseManager.current_power_draw <= 0.0:
-		_power_label.text = "NO POWER CONNECTED"   # clearer than a bare 0/0 KW
-	elif BaseManager.total_power <= 0.0:
-		_power_label.text = "NO POWER  -  WIRE A PANEL"
-	else:
-		_power_label.text = "PWR %d/%d KW   %s" % [int(BaseManager.current_power_draw), int(BaseManager.total_power),
-			"OVERLOAD" if BaseManager.current_power_draw >= BaseManager.total_power else "STABLE"]
-	if worst < 25.0:
-		_hud_lamp.color = C_RED if int(_t * 4.0) % 2 == 0 else Color(0.25, 0.05, 0.05)
-	elif worst < 50.0:
-		_hud_lamp.color = C_AMBER
-	else:
-		_hud_lamp.color = C_GREEN
+	_hud_panel.vals = [BaseManager.oxygen_level, BaseManager.temp_level, BaseManager.health, BaseManager.reactor_energy]
+	_hud_panel.power_bad = BaseManager.total_power <= 0.0 or BaseManager.current_power_draw >= BaseManager.total_power
+	_hud_panel.power = "no power" if BaseManager.total_power <= 0.0 else "%d of %d kW used" % [int(BaseManager.current_power_draw), int(BaseManager.total_power)]
 	# danger overlay + post-fx
 	var danger := _danger_level()
 	if _post_mat != null:

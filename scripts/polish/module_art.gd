@@ -122,7 +122,7 @@ func _ready() -> void:
 		_glow = _tex(DIR + n + "_glow.png")
 		_tint = _tex(DIR + n + "_tint.png")
 		_dmg = _tex(DIR + n + "_dmg.png")
-	_icons = _tex(DIR + "icons.png")
+	_icons = _tex(DIR + "status.png")
 	if _base != null:
 		_fw = int(_base.get_width() / FRAMES)
 		_fh = _base.get_height()
@@ -223,9 +223,9 @@ func _silhouette(f: int, col: Color) -> void:
 func _icon(idx: int, y_off: float, col: Color = Color.WHITE) -> void:
 	if _icons == null:
 		return
-	var iw := 11.0
+	var iw := 15.0
 	var bob := 1.0 if fmod(t, 1.0) < 0.5 else 0.0
-	draw_texture_rect_region(_icons, Rect2(-iw * 0.5, -_fh * 0.5 - 13.0 - bob + y_off, iw, 10.0), Rect2(idx * iw, 0, iw, 10), col)
+	draw_texture_rect_region(_icons, Rect2(-iw * 0.5, -_fh * 0.5 - 18.0 - bob + y_off, iw, 15.0), Rect2(idx * iw, 0, iw, 15), col)
 
 # ---------------------------------------------------------------- main draw
 func _draw() -> void:

@@ -273,11 +273,11 @@ func _page_items(g: GridContainer) -> void:
 	search.text_changed.connect(func(t: String) -> void:
 		for c in cards:
 			c[0].visible = t == "" or (c[1] as String).contains(t.to_lower()))
-	var k := _section(g, "crops: one gene each")
+	var k := _section(g, "plants")
 	k.columns = 3
-	for gene in Field.GOOD + Field.BAD + ["VOLATILE"]:
+	for gene in Field.GOOD:
 		for kind in ["seeds", "pods", "brews"]:
-			_btn(k, "%s %s" % [gene, kind.trim_suffix("s")], _give_gene.bind(kind, gene), str(Field.INFO.get(gene, "")))
+			_btn(k, "%s %s" % [gene, kind.trim_suffix("s")], _give_gene.bind(kind, gene), Field.NAMES[gene] + ": " + Field.DOES[gene])
 
 func _page_base(g: GridContainer) -> void:
 	_btn(g, "BUILD THE WHOLE BASE", _still(func() -> void: TestMode.build_base(TestMode.world())), "Clears the room, then places and plugs in every machine.")
@@ -362,8 +362,8 @@ func _page_journal(g: GridContainer) -> void:
 	_btn(g, "FORGET LESSONS", func() -> void: Journal._lessons.clear(), "Lessons lower damage and drains, so switch them off to judge balance.")
 	_btn(g, "NEW PAGE NOTICE", _live(Journal.debug_slip))
 	var b := _section(g, "other books")
-	for i in 4:
-		_btn(b, ["WORKSHOP MANUAL", "GARDEN LOG", "ITEM CATALOGUE", "LAB MANUAL"][i], _live(Field.open_book.bind(i)))
+	_btn(b, "GARDEN NOTES", _live(Field.open_book.bind(1)))
+	_btn(b, "ITEM LIST", _live(Field.open_book.bind(2)))
 	_btn(b, "WORKSHOP BENCH", _live(_bench.bind("Workshop")))
 	_btn(b, "LAB BENCH", _live(_bench.bind("Lab")))
 	_btn(b, "BACKPACK", _live(Field.open_inventory))
@@ -407,27 +407,26 @@ func _give(id: String, n: int) -> String:
 	if TestMode.world() == null or GameManager.current_phase not in [GameManager.Phase.ROVER, GameManager.Phase.SURVIVE]:
 		return _fail("needs a running day. start a test run first")
 	var it := ShopCatalog.by_id(id)
+	if it.effect_type == "carry":
+		if TestMode.infinite_on():
+			Field.pick(Field.make_entry("item", id, TestMode.PLENTY), true)
+		else:
+			Field.receive(id, n)
+		return "holding %s" % it.name
 	if not TestMode.infinite:
 		for i in n:
 			GameManager.add_to_inventory(id)
-	if it.effect_type == "carry":
-		var list: Array = Field.entries()
-		for i in list.size():
-			if list[i].get("id", "") == id:
-				Field._select(i)
-		return "holding %s" % it.name
 	return "%s: %s" % [it.name, "press %s to use it" % InputSupport.label("use_medkit") if it.effect_type == "heal" else "press %s inside to place it" % InputSupport.label("build_mode")]
 
 func _give_gene(kind: String, gene: String) -> String:
 	if not _in_day():
 		return _fail("needs a running day. start a test run first")
-	var data: Variant = {gene: 1.0} if kind == "brews" else [gene]
-	if not Field.store[kind].has(data) or not TestMode.infinite:
-		Field.store[kind].append(data)
-	var list: Array = Field.entries()
-	for i in list.size():
-		if list[i]["kind"] == kind and list[i]["data"] == data:
-			Field._select(i)
+	var data: Variant = {gene: 2.0} if kind == "brews" else [gene]
+	var e := Field.make_entry(kind, data, TestMode.PLENTY)
+	if TestMode.infinite_on():
+		Field.pick(e, true)
+	else:
+		Field._commit([], [e])
 	return "holding %s %s" % [gene, kind.trim_suffix("s")]
 
 func _hazard(kind: String) -> String:
@@ -627,7 +626,7 @@ func _cmd_give(a: Array) -> String:
 	return _give(names[hit], n) if hit != "" else _fail("no item called '%s'" % " ".join(a))
 
 func _cmd_gene(kind: String, a: Array) -> Variant:
-	return _pick(a, Field.GOOD + Field.BAD + ["VOLATILE"], func(g: String) -> String: return _give_gene(kind, g))
+	return _pick(a, Field.GOOD, func(g: String) -> String: return _give_gene(kind, g))
 
 func _machine(a: Array, wrap: Callable, act: Callable) -> Variant:
 	var typed := " ".join(a)
@@ -694,7 +693,7 @@ func _complete() -> void:
 			"hazard": options = HAZARDS
 			"go": options = PLACES
 			"screen": options = SCREENS.keys()
-			"seed", "pod", "brew": options = Field.GOOD + Field.BAD + ["VOLATILE"]
+			"seed", "pod", "brew": options = Field.GOOD
 		hit = _match(_line.text.substr(at + 1), options)
 		hit = _line.text.left(at + 1) + hit if hit != "" else ""
 	if hit != "":

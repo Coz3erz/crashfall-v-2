@@ -6,7 +6,7 @@
 script = ExtResource("1_si")
 id = "Seed Pack"
 name = "Seed Pack"
-description = "Two random seeds, each carrying 2-3 genes. Plant them in the soil plots outside the airlock. The crops survive the night."
+description = "Two random seeds. Plant them in dirt you dig outside with a hoe."
 cost = 160.0
 max_limit = 3
 effect_type = "carry"

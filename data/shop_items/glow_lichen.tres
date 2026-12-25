@@ -6,7 +6,7 @@
 script = ExtResource("1_si")
 id = "Glow Lichen"
 name = "Glow Lichen"
-description = "Rare glowing lichen, only far from base. In the lab: +0.5 strength and adds MEND + SIGHT. No downside."
+description = "Rare glowing lichen from far out. In the lab it makes a brew stronger and adds healing."
 cost = 120.0
 max_limit = 0
 effect_type = "carry"

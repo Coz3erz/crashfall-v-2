@@ -1014,7 +1014,7 @@ func _try_interact() -> void:
 			_pop(0.08)
 		return
 	var bench := _bench_in_reach()
-	if bench != null and bench.is_powered:
+	if bench != null:
 		Field.open_bench(bench)
 		return
 	var dropped_wire: Node2D = _find_closest_dropped_wire()
@@ -1271,8 +1271,8 @@ func _update_hints() -> void:
 				var bm := _bench_in_reach()
 				_hint_kind = "bench"
 				var nm := "workshop" if bm.module_name == "Workshop" else "lab"
-				_hint_marks.append({"pos": bm.get_center() + Vector2(0, -30), "col": C_GREEN if bm.is_powered else C_RED,
-					"text": (InputSupport.label("interact") + "  use " + nm) if bm.is_powered else "plug me into the reactor"})
+				_hint_marks.append({"pos": bm.get_center() + Vector2(0, -30), "col": C_GREEN,
+					"text": InputSupport.label("interact") + "  use " + nm})
 			else:
 				var dw := _find_closest_dropped_wire()
 				if dw != null:

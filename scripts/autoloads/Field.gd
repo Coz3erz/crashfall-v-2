@@ -3,34 +3,29 @@ extends Node
 ##
 ## Carried items (ShopItem effect_type "carry") arrive in the rover crate like everything else and are
 ## used from a small hotbar: [Q] next, [F] use, [B] brew (inside the base).
-## The garden is six soil plots outside the airlock. Every plant carries 2-3 GENES (status effects).
-## Its name and its pixel colours come from those genes, so you can read a plant by looking at it.
-## Harvest = 2 pods + 1 seed. A mature neighbour cross-pollinates the seed; solar flares mutate.
-## Eat a pod raw (good genes at half strength, bad ones full) or brew two pods together inside:
-## opposite genes cancel, duplicates concentrate, VOLATILE doubles everything and sets you on fire.
+## The garden is up to three patches of dirt dug outside with the Hoe. Every plant is one kind (NAMES) with
+## one effect (DOES). Picking it gives 2 plants + its seed. Eat them raw or brew them in the lab.
 ## Garden + seeds + pods + brews are the ONLY things that survive the night (saved in extensions.field).
 
 const GOOD := ["SWIFT", "WARM", "BREATH", "MEND", "STEADY", "SPARK", "SIGHT"]
-const BAD := ["BITTER", "DROWSY", "CHILL"]
 const COL := {
 	"SWIFT": Color(0.4, 0.9, 1.0), "WARM": Color(1.0, 0.55, 0.25), "BREATH": Color(0.55, 1.0, 0.6),
 	"MEND": Color(1.0, 0.5, 0.62), "STEADY": Color(0.62, 0.68, 0.85), "SPARK": Color(1.0, 0.9, 0.3),
 	"SIGHT": Color(0.78, 0.56, 1.0), "BITTER": Color(0.6, 0.62, 0.2), "DROWSY": Color(0.45, 0.32, 0.6),
-	"CHILL": Color(0.82, 0.95, 1.0), "VOLATILE": Color(1.0, 0.28, 0.18), "AIRBURN": Color(0.9, 0.6, 0.5),
+	"CHILL": Color(0.82, 0.95, 1.0), "AIRBURN": Color(0.9, 0.6, 0.5),
 	"ANCHOR": Color(0.75, 0.7, 0.6), "FILTER": Color(0.6, 0.95, 0.85), "SLOW": Color(0.55, 0.5, 0.6)}
-const PRE := {"SWIFT": "Dash", "WARM": "Ember", "BREATH": "Lung", "MEND": "Balm", "STEADY": "Iron",
-	"SPARK": "Volt", "SIGHT": "Seer", "BITTER": "Gall", "DROWSY": "Dusk", "CHILL": "Frost", "VOLATILE": "Flare"}
-const SUF := {"SWIFT": "Sprint", "WARM": "Glow", "BREATH": "Leaf", "MEND": "Bloom", "STEADY": "Root",
-	"SPARK": "Coil", "SIGHT": "Bud", "BITTER": "Thorn", "DROWSY": "Moss", "CHILL": "Rime", "VOLATILE": "Burst"}
-## What each gene does (seconds at strength 1). Shown in the journal-style HUD tooltip.
-const INFO := {"SWIFT": "+20% speed", "WARM": "+warmth", "BREATH": "+oxygen", "MEND": "+health",
-	"STEADY": "-40% hazard damage", "SPARK": "+reactor charge", "SIGHT": "see next hazard",
-	"BITTER": "-health", "DROWSY": "-30% speed", "CHILL": "-warmth", "VOLATILE": "x2 all, ignites you",
-	"ANCHOR": "devil can't pull you", "FILTER": "toxic air blocked", "SLOW": "-15% speed", "AIRBURN": "-oxygen"}
+## Every plant is one kind with one name. The kind is also its row in sprites/garden/crops.png.
+const NAMES := {"SWIFT": "Dashberry", "WARM": "Ember Pepper", "BREATH": "Puffleaf", "MEND": "Balm Flower",
+	"STEADY": "Iron Cap", "SPARK": "Volt Corn", "SIGHT": "Seer Bulb"}
+const DOES := {"SWIFT": "Run faster", "WARM": "Warms you up", "BREATH": "Gives you air", "MEND": "Heals you",
+	"STEADY": "Take less damage", "SPARK": "Charges the reactor", "SIGHT": "See the next hazard coming"}
+## Tags above the hotbar while something is active.
+const TAGS := {"SWIFT": "FASTER", "WARM": "WARMING UP", "BREATH": "EXTRA AIR", "MEND": "HEALING", "STEADY": "TOUGH",
+	"SPARK": "CHARGING", "SIGHT": "FORESIGHT", "BITTER": "SICK", "DROWSY": "TIRED", "CHILL": "COLD", "AIRBURN": "LOSING AIR",
+	"ANCHOR": "ANCHORED", "FILTER": "CLEAN AIR", "SLOW": "SLOWED"}
 const DUR := {"SWIFT": 8.0, "WARM": 20.0, "BREATH": 20.0, "MEND": 15.0, "STEADY": 30.0, "SPARK": 20.0,
 	"SIGHT": 60.0, "BITTER": 10.0, "DROWSY": 10.0, "CHILL": 15.0, "AIRBURN": 20.0,
 	"ANCHOR": 60.0, "FILTER": 90.0, "SLOW": 60.0}
-const CANCEL := [["WARM", "CHILL"], ["SWIFT", "DROWSY"], ["MEND", "BITTER"]]
 const KIT_SLOTS := 6            ## hotbar slots (Baldi-style: few, so every slot matters)
 const MAX_PLOTS := 3            ## dirt piles you can have at once
 const GROW_SECONDS := 60.0      ## fallback only; real timing comes from _need() (scales with day length)
@@ -38,7 +33,6 @@ const REACH := 110.0
 
 var plots: Array = []           ## [{genes: [], stage: 0..3, grow: float}]
 var store := {"seeds": [], "pods": [], "brews": []}
-var flare_today := false
 var owed := 0.0                 ## kg owed to TOMORROW's rover (crafting). Negative = bonus (Signal Flare).
 var owed_today := 0.0           ## what was owed into today's rover (applied in GameManager.budget_for_day)
 var kit := {}                   ## carry item id -> count, kept overnight (your pockets)
@@ -54,6 +48,8 @@ var outside: Node = null        ## OutsideWorld (set by game.gd)
 var drip_today := false         ## Drip Line: every plot counts as watered
 var soil_loose := 0.0           ## seconds the ground stays loose enough to till by hand (storm/quake/meteors)
 var sel := 0
+var test_belt: Array = []       ## the 6 hotbar picks of a test run (everything is endless there)
+var inv_rect := Rect2()         ## the INV tab, in HUD space
 var _hud: Control
 var _layer: CanvasLayer
 
@@ -82,9 +78,11 @@ func _ready() -> void:
 # ================================================================ persistence
 func reset() -> void:
 	plots.clear()   # no plots at all: the Hoe makes them, anywhere outside
+	_sync_garden()
+	test_belt = []
+	_benches.clear()
 	pack = []
 	store = {"seeds": [], "pods": [], "brews": []}   # no seeds: they have to be found out on the plain
-	flare_today = false
 	owed = 0.0
 	owed_today = 0.0
 	kit = {}
@@ -93,8 +91,7 @@ func reset() -> void:
 	_morning = _now()
 
 func _now() -> Dictionary:
-	return {"plots": plots.duplicate(true), "store": store.duplicate(true), "flare": flare_today,
-		"owed": owed, "owed_today": owed_today, "kit": kit.duplicate(), "lit": flare_lit, "gathered": gathered.keys(), "pack": pack.duplicate(true)}
+	return {"plots": plots.duplicate(true), "store": store.duplicate(true), "owed": owed, "owed_today": owed_today, "kit": kit.duplicate(), "lit": flare_lit, "gathered": gathered.keys(), "pack": pack.duplicate(true)}
 
 func _apply(d: Variant) -> void:
 	if not (d is Dictionary) or not (d.get("plots") is Array):
@@ -107,26 +104,30 @@ func _apply(d: Variant) -> void:
 			var has_pos: bool = pos is Array and (pos as Array).size() >= 2
 			if not has_pos and gs.is_empty():
 				continue   # old fixed plots that were never used: gone
-			plots.append({"genes": gs, "stage": clampi(int(p.get("stage", 0)), 0, 3), "grow": float(p.get("grow", 0.0)), "mut": bool(p.get("mut", false)),
-				"soil": 1, "wet": bool(p.get("wet", false)), "cover": clampi(int(p.get("cover", 0)), 0, 2),
+			plots.append({"genes": gs, "stage": clampi(int(p.get("stage", 0)), 0, 3), "grow": float(p.get("grow", 0.0)), "soil": 1, "wet": bool(p.get("wet", false)), "cover": clampi(int(p.get("cover", 0)), 0, 2),
 				"pos": [float(pos[0]), float(pos[1])] if has_pos else null})
 	var s: Variant = d.get("store", {})
 	store = {"seeds": [], "pods": [], "brews": []}
 	if s is Dictionary:
 		for k in ["seeds", "pods"]:
 			for g in (s.get(k, []) if s.get(k) is Array else []):
-				store[k].append(_genes(g))
+				if not _genes(g).is_empty():
+					store[k].append(_genes(g))
 		for b in (s.get("brews", []) if s.get("brews") is Array else []):
-			if b is Dictionary:
-				store["brews"].append(b)
-	flare_today = bool(d.get("flare", false))
+			if b is Dictionary and not _clean_brew(b).is_empty():
+				store["brews"].append(_clean_brew(b))
 	owed = float(d.get("owed", 0.0))
 	owed_today = float(d.get("owed_today", 0.0))
 	flare_lit = bool(d.get("lit", false))
 	pack = []
 	for q in (d.get("pack", []) if d.get("pack") is Array else []):
 		if q is Dictionary and q.has("kind") and int(q.get("n", 0)) > 0:
-			pack.append(q)
+			if q["kind"] == "item":
+				pack.append(q)
+				continue
+			var d2: Variant = _clean_brew(q["data"]) if q.get("data") is Dictionary else _genes(q.get("data"))
+			if not d2.is_empty():
+				_pack_add({"kind": q["kind"], "data": d2}, int(q["n"]))
 	gathered = {}
 	for g in (d.get("gathered", []) if d.get("gathered") is Array else []):
 		gathered[str(g)] = true
@@ -144,17 +145,27 @@ func restore_kit() -> void:
 		if n <= 0 or not GameManager.inventory.has(id):
 			continue
 		if GameManager.get_item_count(id) == 0 and not has_free_slot():
-			continue   # never start a day over the belt limit
+			_pack_add({"kind": "item", "id": id}, n)   # the hotbar is full: it waits in the bag
+			continue
 		GameManager.inventory[id] = maxi(int(GameManager.inventory[id]), n)
 		GameManager.equipped_loadout[id] = maxi(int(GameManager.equipped_loadout.get(id, 0)), n)
 
+## Saves from before plants were simplified can hold several genes: the first good one decides the kind.
 func _genes(v: Variant) -> Array:
-	var out: Array = []
 	if v is Array:
 		for g in v:
-			if COL.has(str(g)) and not out.has(str(g)):
-				out.append(str(g))
-	return out
+			if GOOD.has(str(g)):
+				return [str(g)]
+		if not v.is_empty():
+			return [GOOD[absi(hash(str(v))) % GOOD.size()]]
+	return []
+
+func _clean_brew(b: Dictionary) -> Dictionary:
+	var out := {}
+	for g in b:
+		if GOOD.has(str(g)) or str(g) == "_d":
+			out[str(g)] = float(b[g])
+	return out if not brew_genes(out).is_empty() else {}
 
 func save_state(morning: bool) -> Dictionary:
 	return {"now": _morning.duplicate(true) if morning else _now(), "morning": _morning.duplicate(true), "magnet": "" if morning else magnet_id}
@@ -185,11 +196,10 @@ func on_night() -> void:
 				p["stage"] = int(p["stage"]) + 1
 			p["grow"] = g if int(p["stage"]) < 3 else 0.0
 		p["wet"] = false
-	flare_today = false
 	kit = {}
 	for it in ShopCatalog.items():
-		if it.effect_type == "carry" and GameManager.get_item_count(it.id) > 0:
-			kit[it.id] = GameManager.get_item_count(it.id)
+		if it.effect_type == "carry" and int(GameManager.inventory.get(it.id, 0)) > 0:
+			kit[it.id] = int(GameManager.inventory[it.id])
 	owed_today = owed
 	owed = 0.0
 	flare_lit = false
@@ -206,58 +216,13 @@ func _clear_day() -> void:
 	drip_today = false
 
 # ================================================================ genes
-func _rand_gene() -> String:
-	var r := randf()
-	if r < 0.08:
-		return "VOLATILE"
-	if r < 0.3:
-		return BAD[randi() % BAD.size()]
-	return GOOD[randi() % GOOD.size()]
-
 func _rand_seed() -> Array:
-	var out: Array = []
-	var n := 3 if randf() < 0.25 else 2
-	while out.size() < n:
-		var g := _rand_gene()
-		if not out.has(g):
-			out.append(g)
-	return out
+	return [GOOD.pick_random()]
 
 func plant_name(genes: Array) -> String:
 	if genes.is_empty():
 		return "?"
-	var n: String = PRE.get(genes[0], "?") + " " + SUF.get(genes[1] if genes.size() > 1 else genes[0], "")
-	return n + (" +" if genes.size() > 2 else "")
-
-func _mutate(genes: Array) -> Array:
-	var out := genes.duplicate()
-	var g := _rand_gene()
-	for i in 6:
-		if not out.has(g):
-			break
-		g = _rand_gene()
-	if not out.has(g):
-		out[randi() % out.size()] = g
-	return out
-
-func _cross(a: Array, b: Array) -> Array:
-	var out: Array = [a[randi() % a.size()]]
-	var gb: String = b[randi() % b.size()]
-	if not out.has(gb):
-		out.append(gb)
-	if randf() < 0.35:
-		var pool := a + b
-		var ex: String = pool[randi() % pool.size()]
-		if not out.has(ex):
-			out.append(ex)
-	while out.size() < 2:
-		var g := _rand_gene()
-		if not out.has(g):
-			out.append(g)
-	return out.slice(0, 3)
-
-func mutation_chance() -> float:
-	return minf(0.9, 0.08 * (3.0 if GameManager.has_cond("SOLAR MAX") else 1.0) + (0.3 if flare_today else 0.0))
+	return str(NAMES.get(genes[0], "Plant")) + (" Mix" if genes.size() > 1 else "")
 
 # ================================================================ effects
 func apply(g: String, k: float, dur_mul := 1.0) -> void:
@@ -279,17 +244,11 @@ func damage_mult() -> float:
 	return 1.0 - 0.4 * minf(k_of("STEADY"), 1.5)
 
 ## genes -> strength. raw = eaten straight off the plant.
-func consume(strengths: Dictionary, raw: bool) -> void:
-	var mult := 1.0
-	var dmul := float(strengths.get("_d", 1.0))
-	if strengths.has("VOLATILE"):
-		mult = 2.0
-		Hazards.ignite("A VOLATILE BREW")
+func consume(strengths: Dictionary) -> void:
 	for g in strengths:
-		if g == "VOLATILE" or str(g).begins_with("_"):
+		if str(g).begins_with("_"):
 			continue
-		var k: float = float(strengths[g]) * mult * (0.5 if raw and GOOD.has(g) else 1.0)
-		apply(g, k, dmul)
+		apply(g, float(strengths[g]), float(strengths.get("_d", 1.0)))
 		if g == "SPARK":
 			BaseManager.calculate_power()
 
@@ -305,6 +264,8 @@ func _process(delta: float) -> void:
 	_hud.position.y = (1.0 - _hud_a) * 40.0
 	if _layer.visible:
 		_hud.queue_redraw()
+	if live and Engine.get_process_frames() % 20 == 0:
+		spill()
 	if ph != GameManager.Phase.SURVIVE:
 		if not live and not effects.is_empty():
 			effects.clear()
@@ -359,13 +320,13 @@ func _tick_effects(delta: float) -> void:
 # ================================================================ hotbar (6 slots, Minecraft/Baldi style)
 ## Workbench recipes: two items in, one stack out. Cost = kg taken off TOMORROW's rover.
 const RECIPES := {
-	"Scrap Metal+Scrap Metal": ["Patch Kit", 1, 60.0],
+	"Scrap Metal+Scrap Metal": ["Patch Kit", 2, 60.0],
 	"Scrap Metal+Spare Parts": ["Patch Kit", 2, 40.0],
 	"Ice Shard+Ice Shard": ["Water Flask", 2, 30.0],
 	"Heat Pack+Ice Shard": ["Water Flask", 2, 20.0],
 	"Meteor Shard+Scrap Metal": ["Meteor Battery", 1, 80.0],
 	"Meteor Shard+Meteor Shard": ["Signal Flare", 1, 100.0],
-	"Regolith+Regolith": ["Fertilizer", 1, 40.0],
+	"Regolith+Regolith": ["Fertilizer", 2, 40.0],
 	"Fertilizer+Regolith": ["Rich Compost", 1, 50.0],
 	"Regolith+Scrap Metal": ["Storm Shroud", 1, 70.0],
 	"O2 Canister+Water Flask": ["O2 Canister", 2, 30.0],
@@ -384,11 +345,11 @@ const RECIPES := {
 	"Brine+Regolith": ["Drip Line", 1, 50.0],
 	"Ice Shard+Scrap Metal": ["Crop Cover", 1, 40.0],
 }
-## Cauldron additives (besides pods and brews).
-const BREW_ADD := {"Water Flask": "+50% duration", "Meteor Shard": "+0.5 strength, may turn VOLATILE",
-	"Ice Shard": "stabilises: removes VOLATILE", "Regolith": "filters out bad genes, -25% strength",
-	"Brine": "+50% duration, cures CHILL", "Sulfur Crust": "+1 strength, adds BITTER (filter it)",
-	"Perchlorate Salt": "x2 duration, 35% VOLATILE (Ice stops it)", "Glow Lichen": "+0.5 strength, adds MEND + SIGHT"}
+## What the lab takes besides pods and brews: [extra strength, extra duration, what it does].
+const BREW_ADD := {"Water Flask": [0.0, 0.5, "lasts longer"], "Ice Shard": [0.0, 0.5, "lasts longer"],
+	"Brine": [0.0, 0.5, "lasts longer"], "Perchlorate Salt": [0.0, 1.0, "lasts twice as long"],
+	"Meteor Shard": [0.75, 0.0, "stronger"], "Sulfur Crust": [1.0, 0.0, "much stronger"],
+	"Glow Lichen": [0.5, 0.0, "stronger, and it heals"]}
 const SOURCES := {
 	"Scrap Metal": "Salvage after dust storms, quakes and dust devils.", "Ice Shard": "Left behind by frost fronts, sometimes storms.",
 	"Meteor Shard": "Glowing rocks left in meteor craters.", "Regolith": "Rattled loose by dust storms and quakes.",
@@ -396,10 +357,10 @@ const SOURCES := {
 	"Meteor Battery": "Workbench: Meteor Shard + Scrap.", "Rich Compost": "Workbench: Fertilizer + Regolith.",
 	"Signal Flare": "Workbench: Meteor Shard + Meteor Shard.", "Storm Shroud": "Workbench: Regolith + Scrap.",
 	"Fertilizer": "Rover, or Workbench: Regolith + Regolith.", "Seed Pack": "Rover. Loose seeds also turn up in storm salvage.",
-	"Heat Pack": "Rover, or a WARM brew.", "O2 Canister": "Rover, Water Flask, or a BREATH brew.",
-	"Speed Potion": "Rover, or a SWIFT brew.", "Hazard Scanner": "Rover, or a SIGHT brew.",
+	"Heat Pack": "Rover, or an Ember Pepper brew.", "O2 Canister": "Rover, Water Flask, or a Puffleaf brew.",
+	"Speed Potion": "Rover, or a Dashberry brew.", "Hazard Scanner": "Rover, or a Seer Bulb brew.",
 	"Spare Parts": "Rover, or the better Patch Kit.", "Overclock Chip": "Rover. A Meteor Battery is the cheap cousin.",
-	"Med Kit": "Rover, or a MEND brew.",
+	"Med Kit": "Rover, or a Balm Flower brew.",
 	"Iron Nodule": "Rock outcrops out on the plain (hold E).", "Brine": "Puddles out on the plain.",
 	"Sulfur Crust": "Steaming vents. Mind the fumes.", "Perchlorate Salt": "White salt flats.",
 	"Glow Lichen": "Rare, glowing, only far from the base.", "Thermite Charge": "Workshop: Iron + Meteor Shard.",
@@ -420,50 +381,113 @@ func brew_genes(b: Dictionary) -> Array:
 	out.sort_custom(func(a, c) -> bool: return float(b[a]) > float(b[c]))
 	return out
 
+## One stack, ready for a slot. `what` is an item id, a plant kind list (seeds / pods) or a brew.
+func make_entry(kind: String, what: Variant, n := 1) -> Dictionary:
+	if kind == "item":
+		var it := ShopCatalog.by_id(str(what))
+		return {"kind": "item", "id": str(what), "name": it.name if it != null else str(what), "count": n, "tag": it.category if it != null else "", "genes": []}
+	var genes: Array = brew_genes(what) if what is Dictionary else what
+	return {"kind": kind, "data": what, "genes": genes, "count": n, "tag": "",
+		"name": plant_name(genes) + {"seeds": " Seed", "pods": "", "brews": " Brew"}[kind]}
+
+## What is on the hotbar. Never more than KIT_SLOTS: whatever doesn't fit lives in the bag (spill()).
 func entries() -> Array:
+	return test_belt.duplicate() if TestMode.infinite_on() else _held()
+
+func _held() -> Array:
 	var out: Array = []
 	for it in ShopCatalog.items():
-		if it.effect_type == "carry" and GameManager.get_item_count(it.id) > 0:
-			out.append({"kind": "item", "id": it.id, "name": it.name, "count": GameManager.get_item_count(it.id), "tag": it.category, "genes": []})
+		if it.effect_type == "carry" and int(GameManager.inventory.get(it.id, 0)) > 0:
+			out.append(make_entry("item", it.id, int(GameManager.inventory[it.id])))
 	for kind in ["seeds", "pods", "brews"]:
-		var groups := {}
-		var order: Array = []
+		var at := {}
 		for x in store[kind]:
 			var key := JSON.stringify(x)
-			if not groups.has(key):
-				groups[key] = 0
-				order.append(x)
-			groups[key] += 1
-		for x in order:
-			var genes: Array = brew_genes(x) if x is Dictionary else x
-			var nm: String = plant_name(genes) + {"seeds": " Seed", "pods": " Pod", "brews": " Brew"}[kind]
-			out.append({"kind": kind, "data": x, "genes": genes, "name": nm, "count": groups[JSON.stringify(x)],
-				"tag": {"seeds": "SEED", "pods": "POD", "brews": "BREW"}[kind]})
+			if at.has(key):
+				at[key]["count"] += 1
+			else:
+				at[key] = make_entry(kind, x)
+				out.append(at[key])
 	return out
 
+## Test runs: everything there is.
+func all_entries() -> Array:
+	var out: Array = []
+	for it in ShopCatalog.items():
+		if it.effect_type == "carry":
+			out.append(make_entry("item", it.id, TestMode.PLENTY))
+	for kind in ["seeds", "pods"]:
+		for k in GOOD:
+			out.append(make_entry(kind, [k], TestMode.PLENTY))
+	for k in GOOD:
+		out.append(make_entry("brews", {k: 2.0}, TestMode.PLENTY))
+	for b in store["brews"]:
+		var e := make_entry("brews", b, TestMode.PLENTY)
+		if not out.any(func(o): return _same(o, e)):
+			out.append(e)
+	return out
+
+## Hotbar and bag together: what the benches and the garden can use.
+func bench_items() -> Array:
+	if TestMode.infinite_on():
+		return all_entries()
+	var out := _held()
+	for q in pack:
+		var hit := out.filter(func(o): return _same(o, q))
+		if not hit.is_empty():
+			hit[0]["count"] += int(q["n"])
+		else:
+			out.append(make_entry(q["kind"], q["id"] if q["kind"] == "item" else q["data"], int(q["n"])))
+	return out
+
+func on_belt(e: Dictionary) -> bool:
+	return entries().any(func(o): return _same(o, e))
+
 func has_free_slot() -> bool:
-	return TestMode.infinite_on() or entries().size() < KIT_SLOTS
+	return entries().size() < KIT_SLOTS
 
-func _take(e: Dictionary) -> void:
-	if e["kind"] == "item":
-		_spend(e["id"])
+## Anything past the sixth slot moves to the bag.
+func spill() -> void:
+	if TestMode.infinite_on():
+		return
+	var list := _held()
+	while list.size() > KIT_SLOTS:
+		_to_bag(list.pop_back())
+
+func _to_bag(e: Dictionary) -> void:
+	for i in int(e["count"]):
+		_take(e)
+	_pack_add(e, int(e["count"]))
+
+## Test runs: put something on the hotbar. force = swap out the selected slot when it's full.
+func pick(e: Dictionary, force := false) -> void:
+	for i in test_belt.size():
+		if _same(test_belt[i], e):
+			_select(i)
+			return
+	if test_belt.size() < KIT_SLOTS:
+		test_belt.append(e)
+		_select(test_belt.size() - 1)
+	elif force:
+		test_belt[clampi(sel, 0, KIT_SLOTS - 1)] = e
 	else:
-		_unstock(e["kind"], e["data"])
+		_say("HOTBAR FULL", "", "warn")
 
-func _unstock(kind: String, data: Variant) -> void:
-	if not TestMode.infinite_on():
-		store[kind].erase(data)
-
-## First belt entry of the row being shown. Normal play never has more than one row; test runs do.
-func belt_start() -> int:
-	return (sel / KIT_SLOTS) * KIT_SLOTS
-
-func belt_rows() -> int:
-	return maxi(1, ceili(float(entries().size()) / KIT_SLOTS))
-
-func turn_belt(dir: int) -> void:
-	if belt_rows() > 1:
-		_select(posmod(sel / KIT_SLOTS + dir, belt_rows()) * KIT_SLOTS)
+## Uses one up, from the hotbar first and then from the bag.
+func _take(e: Dictionary) -> void:
+	if TestMode.infinite_on():
+		return
+	if e["kind"] == "item" and int(GameManager.inventory.get(e["id"], 0)) > 0:
+		_spend(e["id"])
+	elif e["kind"] != "item" and store[e["kind"]].has(e["data"]):
+		store[e["kind"]].erase(e["data"])
+	else:
+		for q in pack:
+			if _same(q, e):
+				q["n"] = int(q["n"]) - 1
+				if int(q["n"]) <= 0:
+					pack.erase(q)
+				return
 
 func _put(e: Dictionary) -> void:
 	if e["kind"] == "item":
@@ -472,25 +496,37 @@ func _put(e: Dictionary) -> void:
 	else:
 		store[e["kind"]].append(e["data"])
 
-## Atomic kit change: takes, then adds; if the kit overflows, everything is undone.
+## Rover cargo: hotbar while there is room, the bag after that. Never refused.
+func receive(id: String, n: int) -> void:
+	var it := ShopCatalog.by_id(id)
+	var e := {"kind": "item", "id": id}
+	if n > 0 and it != null and it.effect_type == "carry" and int(GameManager.inventory.get(id, 0)) <= 0 and _held().size() >= KIT_SLOTS:
+		_pack_add(e, n)
+	else:
+		GameManager.inventory[id] = int(GameManager.inventory.get(id, 0)) + n
+
+## Takes some things and gives others. If the new things fit nowhere, nothing changes at all.
 func _commit(takes: Array, adds: Array) -> bool:
+	if TestMode.infinite_on():
+		for e in adds:
+			if e["kind"] == "brews" and not store["brews"].has(e["data"]):
+				store["brews"].append(e["data"])
+		return true
+	var was := [GameManager.inventory.duplicate(), GameManager.equipped_loadout.duplicate(), store.duplicate(true), pack.duplicate(true)]
 	for e in takes:
 		_take(e)
 	for e in adds:
-		_put(e)
-	if entries().size() > KIT_SLOTS and not TestMode.infinite_on():
-		for e in adds:
-			_take(e)
-		if pack.size() + adds.size() <= PACK_SLOTS:
-			for e in adds:
-				_pack_add(e, 1)
-			_say("BELT FULL", "", "info")
-			SaveManager.request_checkpoint("kit")
-			return true
-		for e in takes:
+		if on_belt(e) or has_free_slot():
 			_put(e)
-		_say("KIT FULL", "Only %d slots. Use, combine or drop something (G)." % KIT_SLOTS, "warn")
-		return false
+		elif pack.size() < PACK_SLOTS or pack.any(func(q): return _same(q, e)):
+			_pack_add(e, 1)
+		else:
+			GameManager.inventory = was[0]
+			GameManager.equipped_loadout = was[1]
+			store = was[2]
+			pack = was[3]
+			_say("NO ROOM LEFT", "The hotbar and the bag are both full.", "warn")
+			return false
 	SaveManager.request_checkpoint("kit")
 	return true
 
@@ -502,6 +538,15 @@ func _item(id: String, n := 1) -> Array:
 
 func _player() -> Node2D:
 	return get_tree().get_first_node_in_group("player") as Node2D
+
+## Clicking the INV tab beside the hotbar.
+func _input(event: InputEvent) -> void:
+	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT) or _hud_a < 0.9 or get_tree().paused:
+		return
+	var p := _player()
+	if inv_rect.has_point(event.position) and p != null and not ("input_locked" in p and p.input_locked):
+		open_inventory()
+		get_viewport().set_input_as_handled()
 
 func _unhandled_input(event: InputEvent) -> void:
 	var ph := GameManager.current_phase
@@ -516,20 +561,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode >= KEY_1 and event.physical_keycode <= KEY_6:
-		_select(belt_start() + int(event.physical_keycode - KEY_1))
+		_select(int(event.physical_keycode - KEY_1))
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventMouseButton and event.pressed and not ("is_build_mode" in p and p.is_build_mode):
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP or event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			var dir := 1 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1
-			if event.shift_pressed and belt_rows() > 1:
-				turn_belt(dir)
-			else:
-				_select(posmod(sel + dir, belt_rows() * KIT_SLOTS))
+			_select(posmod(sel + dir, KIT_SLOTS))
 			get_viewport().set_input_as_handled()
 			return
 	if event.is_action_pressed("field_next") and not event.is_echo():
-		_select(posmod(sel + 1, belt_rows() * KIT_SLOTS))
+		_select(posmod(sel + 1, KIT_SLOTS))
 	elif event.is_action_pressed("field_use") and not event.is_echo():
 		if sel < list.size():
 			_use(list[sel], p)
@@ -540,7 +582,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		if sel < list.size():
 			if _drop_armed > 0.0:
 				_drop_armed = 0.0
-				_take(list[sel])
+				if TestMode.infinite_on():
+					test_belt.remove_at(sel)
+				else:
+					_take(list[sel])
 				_say("DROPPED " + str(list[sel]["name"]).to_upper(), "Gone. Mars keeps it.", "info")
 			else:
 				_drop_armed = 1.2
@@ -606,23 +651,20 @@ func _use(e: Dictionary, p: Node2D) -> void:
 			if i < 0:
 				_say("NO EMPTY PLOT NEARBY", "Plant seeds in the soil plots outside the airlock.", "warn")
 				return
-			plant(i, e["data"])
+			plant(i, e)
 		"pods":
 			if not surviving:
 				return
-			_unstock("pods", e["data"])
-			var s := {}
-			for g in e["data"]:
-				s[g] = 1.0
-			consume(s, true)
-			_say("ATE A " + str(e["name"]).to_upper(), "Raw: good genes at half strength, bad ones full. Brewing is better.", "good")
+			_take(e)
+			consume({e["genes"][0]: 1.0})
+			_say("ATE A " + str(e["name"]).to_upper(), "", "good")
 		"brews":
 			if not surviving:
 				return
-			_unstock("brews", e["data"])
-			consume(e["data"], false)
+			_take(e)
+			consume(e["data"])
 			GameAudio.sfx("repair_done", -10.0)
-			_say("DRANK " + str(e["name"]).to_upper(), ", ".join(e["genes"]), "good")
+			_say("DRANK " + str(e["name"]).to_upper(), "", "good")
 		"item":
 			if surviving or e["id"] == "Seed Pack":
 				_use_item(e["id"], p)
@@ -664,7 +706,7 @@ func _use_item(id: String, p: Node2D) -> void:
 		"Seed Pack":
 			if not _commit(_item("Seed Pack"), [{"kind": "seeds", "data": _rand_seed()}, {"kind": "seeds", "data": _rand_seed()}]):
 				return
-			_say("SEED PACK", "Two unknown seeds. Read their leaves once they sprout.", "good")
+			_say("SEED PACK", "Two seeds.", "good")
 			return
 		"Fertilizer", "Rich Compost", "Regolith":
 			var i := nearest_plot(p, false)
@@ -677,17 +719,13 @@ func _use_item(id: String, p: Node2D) -> void:
 				_say("MULCHED", "Half a stage of growth.", "good")
 			elif id == "Rich Compost":
 				pl["stage"] = 3
-				if randf() < 0.2:
-					pl["genes"] = _mutate(pl["genes"])
-					pl["mut"] = true
 				_say("RICH COMPOST", plant_name(pl["genes"]) + " shot up to ripe.", "good")
 			elif int(pl["stage"]) < 3:
 				pl["stage"] = int(pl["stage"]) + 1
 				_say("FERTILIZED", plant_name(pl["genes"]) + " grew a stage.", "good")
 			else:
-				pl["genes"] = _mutate(pl["genes"])
-				pl["mut"] = true
-				_say("FORCED MUTATION", "It became " + plant_name(pl["genes"]) + ".", "warn")
+				_say("ALREADY RIPE", "Pick it first.", "warn")
+				return
 		"Spare Parts", "Patch Kit":
 			var m := _nearest_module(p, func(x: BaseModule) -> bool: return x.is_broken and not x.requires_external_reset())
 			if m == null:
@@ -709,7 +747,7 @@ func _use_item(id: String, p: Node2D) -> void:
 			magnet_id = m.get_save_id(get_tree().current_scene)
 			_say("MAGNETIC LOCK: " + m.module_name.to_upper(), "Its cables survive every hazard. It draws 1.5x power.", "good")
 		"Water Flask":
-			apply("BREATH", 1.0, 1.5)
+			apply("BREATH", 2.0, 1.5)
 			effects.erase("CHILL")
 			_say("WATER FLASK", "Split for oxygen. Warms the chill away.", "good")
 		"Ice Shard":
@@ -717,13 +755,13 @@ func _use_item(id: String, p: Node2D) -> void:
 			apply("CHILL", 0.6)
 			_say("CRUNCHED ICE", "+10 oxygen. Brr.", "info")
 		"Meteor Battery":
-			BaseManager.reactor_energy = minf(100.0, BaseManager.reactor_energy + 40.0)
+			BaseManager.reactor_energy = minf(100.0, BaseManager.reactor_energy + 70.0)
 			BaseManager.calculate_power()
 			Hazards._hurt(6.0, "SHOCKED BY A METEOR BATTERY", true)
-			_say("METEOR BATTERY", "+40% reactor charge. It bit back.", "warn")
+			_say("METEOR BATTERY", "+70% reactor charge. It bit back.", "warn")
 		"Storm Shroud":
-			apply("STEADY", 1.5, 2.0)
-			_say("STORM SHROUD", "Hazard damage cut hard for a minute.", "good")
+			apply("STEADY", 2.0, 4.0)
+			_say("STORM SHROUD", "Hazard damage cut hard for two minutes.", "good")
 		"Signal Flare":
 			if not ("is_outside" in p and p.is_outside):
 				_say("FIRE IT OUTSIDE", "The rover crew can't see it through the roof.", "warn")
@@ -802,9 +840,9 @@ func _use_item(id: String, p: Node2D) -> void:
 			apply("SLOW", 1.0)
 			_say("THERMAL BLANKET", "Toasty for a minute. Hard to hurry in it.", "good")
 		"Oxy Candle":
-			BaseManager.oxygen_level = minf(100.0, BaseManager.oxygen_level + 30.0)
+			BaseManager.oxygen_level = minf(100.0, BaseManager.oxygen_level + 50.0)
 			Hazards._hurt(5.0, "SCALDED BY AN OXY CANDLE", true)
-			_say("OXY CANDLE", "+30 oxygen. Hot hands.", "good")
+			_say("OXY CANDLE", "+50 oxygen. Hot hands.", "good")
 		"Stim Gum":
 			apply("SWIFT", 0.5, 20.0 / DUR["SWIFT"])
 			BaseManager.oxygen_level = maxf(0.0, BaseManager.oxygen_level - 4.0)
@@ -882,174 +920,125 @@ func _station_near(p: Node2D) -> Station:
 func _same(a: Dictionary, b: Dictionary) -> bool:
 	return a["kind"] == b["kind"] and str(a.get("id", "")) == str(b.get("id", "")) and JSON.stringify(a.get("data")) == JSON.stringify(b.get("data"))
 
-## Put one of a belt entry on a bench (StationMenu).
+func bench_takes(kind: String, e: Dictionary) -> bool:
+	if kind == "workshop":
+		return e["kind"] == "item" or e["kind"] == "pods"
+	return e["kind"] == "pods" or e["kind"] == "brews" or (e["kind"] == "item" and BREW_ADD.has(e["id"]))
+
+## Put one of something on a bench (StationMenu).
 func station_put(st, e: Dictionary) -> void:
 	if st.slots.size() >= st.cap():
-		_say("TABLE FULL", "Take something back or work the bench.", "warn")
-		return
-	var used := 0
-	for s in st.slots:
-		if _same(s, e):
-			used += 1
-	if used >= int(e["count"]):
-		_say("NONE LEFT", "All your %s are already on it." % str(e["name"]), "warn")
-		return
-	if st.kind == "lab" and not (e["kind"] == "pods" or e["kind"] == "brews" or (e["kind"] == "item" and BREW_ADD.has(e["id"]))):
-		_say("WON'T DISSOLVE", "The lab takes pods, brews and additives (see the lab notes).", "warn")
-		return
-	st.slots.append(e.duplicate(true))
-	st.bump = 1.0
-	GameAudio.sfx("ui_move", -6.0, 0.05, 0.1)
+		_say("THE TABLE IS FULL", "", "warn")
+	elif not bench_takes(st.kind, e):
+		_say("THAT DOESN'T GO IN HERE", "", "warn")
+	elif st.slots.filter(func(s): return _same(s, e)).size() >= int(e["count"]):
+		_say("NONE LEFT", "", "warn")
+	else:
+		st.slots.append(e.duplicate(true))
+		st.bump = 1.0
+		GameAudio.sfx("ui_move", -6.0, 0.05, 0.1)
 
-func _available(slots: Array) -> bool:
-	var list := entries()
-	for s in slots:
-		var need := 0
-		for o in slots:
-			if _same(o, s):
-				need += 1
-		var have := 0
-		for e in list:
-			if _same(e, s):
-				have = int(e["count"])
-		if have < need:
-			return false
-	return true
+## Every recipe of a bench, for the picture list: [ingredients, result, how many, short note].
+func bench_recipes(kind: String) -> Array:
+	var out: Array = []
+	if kind == "workshop":
+		for k in RECIPES:
+			var ids: PackedStringArray = k.split("+")
+			out.append([[make_entry("item", ids[0]), make_entry("item", ids[1])], make_entry("item", RECIPES[k][0]), int(RECIPES[k][1]), ""])
+		for k in GOOD:
+			out.append([[make_entry("pods", [k]), make_entry("item", "Regolith")], make_entry("seeds", [k]), 1, ""])
+		return out
+	var base: Array = []
+	for k in GOOD:
+		var p := make_entry("pods", [k])
+		base.append(p)
+		out.append([[p, p], make_entry("brews", brew_mix([p, p])), 1, DOES[k]])
+	var show: Dictionary = base[3]
+	for e in bench_items():   # the extras are shown with a plant you actually have
+		if e["kind"] == "pods":
+			show = e
+			break
+	for id in BREW_ADD:
+		var parts := [show, make_entry("item", id)]
+		out.append([parts, make_entry("brews", brew_mix(parts)), 1, BREW_ADD[id][2]])
+	return out
 
-## What the workbench would make: [adds, cost, label] or [] when there is no recipe.
-func craft_preview(slots: Array) -> Array:
-	if slots.size() != 2:
-		return []
-	var a: Dictionary = slots[0]
-	var b: Dictionary = slots[1]
+## What the table would make right now: {entry, n, label, sub, cost}, or {} for nothing.
+func bench_preview(st) -> Dictionary:
+	if st.slots.size() < 2:
+		return {}
+	if st.kind == "lab":
+		var mix := brew_mix(st.slots)
+		if mix.is_empty():
+			return {}
+		var e := make_entry("brews", mix)
+		return {"entry": e, "n": 1, "label": e["name"], "cost": 0.0, "sub": ". ".join(e["genes"].map(func(g): return DOES[g])) + "."}
+	var a: Dictionary = st.slots[0]
+	var b: Dictionary = st.slots[1]
 	if a["kind"] == "item" and b["kind"] == "item":
 		var ids := [str(a["id"]), str(b["id"])]
 		ids.sort()
-		var key := "+".join(ids)
-		if RECIPES.has(key):
-			var r: Array = RECIPES[key]
-			return [_item(r[0], r[1]), float(r[2]), "%s x%d" % [r[0], r[1]], key]
-	elif a["kind"] == "seeds" and b["kind"] == "seeds":
-		var child := _cross(a["data"], b["data"])
-		return [[{"kind": "seeds", "data": child}], 50.0, "SPLICED SEED", "Seed+Seed"]
+		if not RECIPES.has("+".join(ids)):
+			return {}
+		var rc: Array = RECIPES["+".join(ids)]
+		var e := make_entry("item", rc[0])
+		return {"entry": e, "n": int(rc[1]), "label": e["name"], "cost": float(rc[2]), "sub": "Tomorrow's rover carries %d kg less." % int(rc[2])}
 	for pair in [[a, b], [b, a]]:
-		if pair[0]["kind"] == "pods" and pair[1]["kind"] == "item" and pair[1]["id"] == "Regolith":
-			return [[{"kind": "seeds", "data": pair[0]["data"].duplicate()}], 20.0, "SEED OF " + plant_name(pair[0]["data"]).to_upper(), "Pod+Regolith"]
-	return []
+		if pair[0]["kind"] == "pods" and pair[1].get("id", "") == "Regolith":
+			var e := make_entry("seeds", pair[0]["data"])
+			return {"entry": e, "n": 1, "label": e["name"], "cost": 20.0, "sub": "Tomorrow's rover carries 20 kg less."}
+	return {}
 
 func station_work(st) -> void:
-	if st.slots.is_empty():
-		_say("IT'S EMPTY", "Select a slot and press %s to put it on." % InputSupport.label("interact"), "warn")
+	var pv := bench_preview(st)
+	if pv.is_empty():
+		_say("NOTHING TO MAKE", "", "warn")
 		return
-	if not _available(st.slots):
-		st.slots.clear()
-		_say("SOMETHING'S MISSING", "You used an item that was on the station.", "warn")
-		return
-	if st.kind == "workshop":
-		var pv := craft_preview(st.slots)
-		if pv.is_empty():
-			_say("NO RECIPE", "Those two don't go together. Check the Crafting Manual.", "warn")
-			return
-		if _commit(st.slots, pv[0]):
-			if not TestMode.infinite_on():
-				owed += float(pv[1])
-			learn("recipe", str(pv[3]))
-			GameAudio.sfx("repair_done", -6.0)
-			_say("CRAFTED " + str(pv[2]).to_upper(), "Tomorrow's rover carries %d KG less." % int(pv[1]), "good")
-			st.slots.clear()
-			st.bump = 1.0
-		return
-	var has_base := false
+	var have := bench_items()
 	for s in st.slots:
-		has_base = has_base or s["kind"] == "pods" or s["kind"] == "brews"
-	if not has_base or st.slots.size() < 2:
-		_say("NEEDS MORE", "Two or more ingredients, at least one pod or brew.", "warn")
+		var need: int = st.slots.filter(func(o): return _same(o, s)).size()
+		if not have.any(func(o): return _same(o, s) and int(o["count"]) >= need):
+			st.slots.clear()
+			_say("SOMETHING'S MISSING", "", "warn")
+			return
+	var adds: Array = []
+	for i in int(pv["n"]):
+		adds.append(pv["entry"])
+	if not _commit(st.slots, adds):
 		return
-	var res := brew_mix(st.slots)
-	if res.is_empty():
-		for s in st.slots:
-			_take(s)
-		st.slots.clear()
-		_say("IT FIZZLED", "The genes cancelled out. Wasted.", "warn")
-		return
-	if _commit(st.slots, [{"kind": "brews", "data": res}]):
-		learn("brew", plant_name(brew_genes(res)))
-		GameAudio.sfx("repair_done", -6.0)
-		_say("BREWED " + plant_name(brew_genes(res)).to_upper(), ", ".join(brew_genes(res)), "good")
-		st.slots.clear()
-		st.bump = 1.0
+	if not TestMode.infinite_on():
+		owed += float(pv["cost"])
+	GameAudio.sfx("repair_done", -6.0)
+	st.slots.clear()
+	st.bump = 1.0
+	_say("MADE %s" % str(pv["label"]).to_upper(), "", "good")
 
-## The cauldron. Gene counts across all ingredients: 1 = x1, 2 = x1.5, 3 = x2, 4+ = x2.5.
-## Opposites cancel. Additives: Water +50% duration, Meteor +0.5 (30% VOLATILE), Ice removes VOLATILE, Regolith filters bad genes.
-func brew_mix(parts: Array, preview := false) -> Dictionary:
+## Same plant twice is stronger, three times stronger still. Additives make it last longer or hit harder.
+func brew_mix(parts: Array) -> Dictionary:
 	var count := {}
 	var dur := 1.0
-	var salt := false
-	var cure := false
 	var amp := 0.0
-	var filt := false
-	var stab := false
-	var spark := false
 	for e in parts:
-		match e["kind"]:
-			"pods":
-				for g in e["data"]:
-					count[g] = int(count.get(g, 0)) + 1
-			"brews":
-				for g in brew_genes(e["data"]):
-					count[g] = int(count.get(g, 0)) + (2 if float(e["data"][g]) >= 1.5 else 1)
-			"item":
-				match e["id"]:
-					"Water Flask":
-						dur += 0.5
-					"Meteor Shard":
-						amp += 0.5
-						spark = true
-					"Ice Shard":
-						stab = true
-					"Regolith":
-						filt = true
-					"Brine":
-						dur += 0.5
-						cure = true
-					"Sulfur Crust":
-						amp += 1.0
-						count["BITTER"] = int(count.get("BITTER", 0)) + 1
-					"Perchlorate Salt":
-						dur *= 2.0
-						salt = true
-					"Glow Lichen":
-						amp += 0.5
-						count["MEND"] = int(count.get("MEND", 0)) + 1
-						count["SIGHT"] = int(count.get("SIGHT", 0)) + 1
-	if cure:
-		count.erase("CHILL")
-	for pair in CANCEL:
-		var m := mini(int(count.get(pair[0], 0)), int(count.get(pair[1], 0)))
-		for g in pair:
-			if count.has(g):
-				count[g] = int(count[g]) - m
-	if stab:
-		count.erase("VOLATILE")
-	elif not preview and ((spark and randf() < 0.3) or (salt and randf() < 0.35)):
-		count["VOLATILE"] = 1
-	if filt:
-		for g in BAD:
-			count.erase(g)
+		if e["kind"] == "pods":
+			count[e["data"][0]] = int(count.get(e["data"][0], 0)) + 1
+		elif e["kind"] == "brews":
+			for g in brew_genes(e["data"]):
+				count[g] = int(count.get(g, 0)) + (2 if float(e["data"][g]) >= 2.0 else 1)
+			dur = maxf(dur, float(e["data"].get("_d", 1.0)))
+	if count.is_empty():
+		return {}
+	for e in parts:
+		if e["kind"] == "item":
+			amp += float(BREW_ADD[e["id"]][0])
+			dur = minf(4.0, dur + float(BREW_ADD[e["id"]][1]))
+			if e["id"] == "Glow Lichen":
+				count["MEND"] = int(count.get("MEND", 0)) + 1
 	var out := {}
 	for g in count:
-		if int(count[g]) > 0:
-			var s: float = [0.0, 1.0, 1.5, 2.0, 2.5][mini(int(count[g]), 4)]
-			if g != "VOLATILE":
-				s = (s + amp) * (0.75 if filt else 1.0)
-			out[g] = snappedf(s, 0.25)
-	if not out.is_empty() and dur > 1.0:
+		out[g] = float([0.0, 1.5, 2.25, 3.0, 4.0][mini(int(count[g]), 4)]) + amp
+	if dur > 1.0:
 		out["_d"] = dur
 	return out
-
-## Old two-pod brew (kept for saves / tests).
-func brew_of(a: Array, b: Array) -> Dictionary:
-	return brew_mix([{"kind": "pods", "data": a}, {"kind": "pods", "data": b}])
 
 # ================================================================ codex (persists across runs)
 const CODEX := "user://codex.cfg"
@@ -1088,67 +1077,48 @@ func _load_codex() -> void:
 			_codex[k] = cf.get_value("codex", k, [])
 
 # ================================================================ garden
+func _plot_nodes() -> Array:
+	return get_tree().get_nodes_in_group("garden_plot").filter(func(n): return n.index < plots.size() and not n.is_queued_for_deletion())
+
 func nearest_plot(p: Node2D, want_empty: bool) -> int:
 	if p == null or not ("is_outside" in p and p.is_outside):
 		return -1
-	for g in get_tree().get_nodes_in_group("garden_plot"):
-		var i: int = g.index
-		if g.center().distance_to(p.global_position) <= REACH and (plots[i]["genes"].is_empty() == want_empty):
-			return i
+	for g in _plot_nodes():
+		if g.center().distance_to(p.global_position) <= REACH and plots[g.index]["genes"].is_empty() == want_empty:
+			return g.index
 	return -1
 
-func plant(i: int, genes: Array) -> void:
-	_unstock("seeds", genes)
-	if int(plots[i].get("soil", 0)) < 1:
-		_say("THE GROUND IS TOO HARD", "Till it first.", "warn")
-		return
+func plant(i: int, seed_e: Dictionary) -> void:
+	_take(seed_e)
 	var keep: Dictionary = plots[i]
-	plots[i] = {"genes": genes.duplicate(), "stage": 0, "grow": 0.0, "mut": false, "soil": 1, "wet": bool(keep.get("wet", false)), "cover": int(keep.get("cover", 0)), "pos": keep.get("pos")}
+	plots[i] = {"genes": seed_e["data"].duplicate(), "stage": 0, "grow": 0.0, "soil": 1, "wet": bool(keep.get("wet", false)), "cover": int(keep.get("cover", 0)), "pos": keep.get("pos")}
 	GameAudio.sfx("ui_move", -6.0, 0.05, 0.1)
-	var when := "ripe by tomorrow" if is_strong(genes) else "ripe before sunset if I keep it watered"
-	_say("PLANTED " + plant_name(genes).to_upper(), "Water it! " + when.capitalize() + ".", "good")
 	SaveManager.request_checkpoint("plant")
 
+## The seed you're holding, or the first one you own.
+func seed_to_plant() -> Dictionary:
+	var list := entries()
+	if sel < list.size() and list[sel]["kind"] == "seeds":
+		return list[sel]
+	for e in (list if TestMode.infinite_on() else bench_items()):
+		if e["kind"] == "seeds":
+			return e
+	return {}
+
+## Two of the plant and its seed back.
 func harvest(i: int) -> void:
 	var pl: Dictionary = plots[i]
 	var genes: Array = pl["genes"]
-	var seed := genes.duplicate()
-	var mate := -1
-	for j in plots.size():
-		if j != i and not plots[j]["genes"].is_empty() and int(plots[j]["stage"]) >= 2 and plot_pos(j).distance_to(plot_pos(i)) < 160.0:
-			mate = j
-			break
-	var strong := is_strong(genes)
-	var note := ("3 pods + 1 seed." if strong else "2 pods + 1 seed.")
-	if mate >= 0:
-		seed = _cross(genes, plots[mate]["genes"])
-		note = "Cross-pollinated with %s!" % plant_name(plots[mate]["genes"])
-	if randf() < mutation_chance():
-		seed = _mutate(seed)
-		note += " The seed MUTATED."
-	var adds: Array = [{"kind": "pods", "data": genes.duplicate()}, {"kind": "pods", "data": genes.duplicate()}, {"kind": "seeds", "data": seed}]
-	if strong:
-		adds.append({"kind": "pods", "data": genes.duplicate()})
-	if not _commit([], adds):
+	if not _commit([], [{"kind": "pods", "data": genes.duplicate()}, {"kind": "pods", "data": genes.duplicate()}, {"kind": "seeds", "data": genes.duplicate()}]):
 		return
-	var sorted_g := genes.duplicate()
-	sorted_g.sort()
-	learn("strain", plant_name(sorted_g) + " (" + ", ".join(sorted_g) + ")")
+	learn("strain", plant_name(genes))
 	plots[i] = {"genes": [], "stage": 0, "grow": 0.0, "soil": 1, "wet": false, "cover": int(pl.get("cover", 0)), "pos": pl.get("pos")}
 	GameAudio.sfx("repair_done", -6.0)
-	_say("HARVESTED " + plant_name(genes).to_upper(), note, "good")
 	SaveManager.request_checkpoint("harvest")
 
-## OP plants (3+ genes, or mutated) take until the next day, and give an extra pod.
-func is_strong(genes: Array) -> bool:
-	return genes.size() >= 3
-
-## Daylight seconds (watered) per growth stage. Normal crops ripen ~1 minute before sunset if planted at dawn;
-## strong ones need about 1.6 days.
-func _need(pl: Dictionary) -> float:
+## Daylight seconds (watered) per growth stage. Normal crops ripen ~1 minute before sunset if planted at dawn.
+func _need(_pl: Dictionary) -> float:
 	var day := maxf(GameManager.day_length, 90.0)
-	if is_strong(pl["genes"]) or bool(pl.get("mut", false)):
-		return day * 1.6 / 3.0
 	return (day - 60.0) / 3.0
 
 func can_till() -> bool:
@@ -1160,52 +1130,48 @@ const WATER_ITEMS := ["Brine", "Water Flask", "Ice Shard"]
 func plot_water(p: Node2D, only := -1) -> bool:
 	var idx := only
 	if idx < 0:
-		for g in get_tree().get_nodes_in_group("garden_plot"):
+		for g in _plot_nodes():
 			var pl: Dictionary = plots[g.index]
 			if g.center().distance_to(p.global_position) <= REACH and int(pl.get("soil", 0)) >= 1 and not bool(pl.get("wet", false)):
 				idx = g.index
 				break
 	if idx < 0:
 		return false
-	var list := entries()
-	var cur: Dictionary = list[clampi(sel, 0, list.size() - 1)] if not list.is_empty() else {}
-	var use := ""
-	if cur.get("kind", "") == "item" and WATER_ITEMS.has(str(cur.get("id", ""))):
-		use = str(cur["id"])
-	else:
-		for w in WATER_ITEMS:
-			if GameManager.get_item_count(w) > 0:
-				use = w
-				break
-	if use == "":
+	var use := water_to_use()
+	if use.is_empty():
 		return false
-	_spend(use)
+	_take(use)
 	plots[idx]["wet"] = true
 	GameAudio.sfx("ui_select", -8.0, 0.1, 0.0)
-	_say("WATERED", "Used %s. It grows full speed today." % use, "good")
+	_say("WATERED", "", "good")
 	return true
 
+## The water you're holding, or the first you own.
+func water_to_use() -> Dictionary:
+	var list := entries()
+	if sel < list.size() and WATER_ITEMS.has(str(list[sel].get("id", ""))):
+		return list[sel]
+	for e in bench_items():
+		if WATER_ITEMS.has(str(e.get("id", ""))):
+			return e
+	return {}
+
 func plot_interact(i: int, p: Node2D) -> bool:
+	if i >= plots.size():
+		return false
 	var pl: Dictionary = plots[i]
-	pl["soil"] = 1
 	if pl["genes"].is_empty():
-		if store["seeds"].is_empty():
-			if not bool(pl.get("wet", false)) and plot_water(p, i):
-				return true
+		var s := seed_to_plant()
+		if s.is_empty():
 			return false
-		var list := entries()
-		var cur: Dictionary = list[clampi(sel, 0, list.size() - 1)] if not list.is_empty() else {}
-		if cur.get("kind", "") == "item" and WATER_ITEMS.has(str(cur.get("id", ""))) and not bool(pl.get("wet", false)):
-			return plot_water(p, i)
-		plant(i, cur["data"] if cur.get("kind", "") == "seeds" else store["seeds"][0])
+		plant(i, s)
 		return true
 	if int(pl["stage"]) >= 3:
 		harvest(i)
 		return true
 	if not bool(pl.get("wet", false)):
-		if plot_water(p, i):
-			return true
-		_say("IT'S THIRSTY", "Water it with Brine, a Water Flask or Ice. Dry crops grow at 40%.", "warn")
+		if not plot_water(p, i):
+			_say("NO WATER", "Brine, a Water Flask or an Ice Shard will do.", "warn")
 		return true
 	return false
 
@@ -1229,23 +1195,13 @@ func _on_hazard(hname: String) -> void:
 			if GameManager.current_phase == GameManager.Phase.SURVIVE:
 				scatter(["Scrap Metal", "Regolith", "Regolith", "Scrap Metal", "Ice Shard"], randi_range(3, 5), 0.4))
 		if hit > 0:
-			_say("STORM DAMAGED THE GARDEN", "%d crop(s) set back a stage. STEADY strains hold firm." % hit, "warn")
-	elif hname == "Solar Flare":
-		flare_today = true
-		var mut := 0
-		for p in plots:
-			if not p["genes"].is_empty() and randf() < 0.35:
-				p["genes"] = _mutate(p["genes"])
-				p["mut"] = true
-				mut += 1
-		if mut > 0:
-			_say("THE FLARE MUTATED %d CROP(S)" % mut, "Seeds harvested today mutate far more often.", "info")
+			_say("STORM DAMAGED THE GARDEN", "%d plant(s) got knocked back." % hit, "warn")
 
 ## A meteor landed: crops nearby get set back (unless under a Crop Cover), and the crater may leave a shard.
 func on_meteor_impact(pos: Vector2) -> void:
 	var p := _player()
 	var outside: bool = p != null and "is_outside" in p and p.is_outside
-	for g in get_tree().get_nodes_in_group("garden_plot"):
+	for g in _plot_nodes():
 		if g.center().distance_to(pos) > 90.0:
 			continue
 		var pl: Dictionary = plots[g.index]
@@ -1268,6 +1224,8 @@ func on_meteor_impact(pos: Vector2) -> void:
 
 ## The dust devil rips one random item off the belt. Returns its id ("" if there was nothing to take).
 func steal() -> String:
+	if TestMode.infinite_on():
+		return ""
 	var pool: Array = []
 	for e in entries():
 		if e["kind"] == "item":
@@ -1346,12 +1304,12 @@ func hoe_till(p: Node2D) -> void:
 		_say("NOT IN THE DOORWAY", "Dig a bit further out.", "warn")
 		return
 	for i in plots.size():
-		if plot_pos(i).distance_to(at) < 84.0:
+		if plot_pos(i).distance_to(at) < 140.0:
 			return   # there's a pile right there already
 	if plots.size() >= MAX_PLOTS:
 		_say("ONLY 3 DIRT PILES", "Harvest one first.", "warn")
 		return
-	plots.append({"genes": [], "stage": 0, "grow": 0.0, "mut": false, "soil": 1, "wet": false, "cover": 0, "pos": [at.x, at.y]})
+	plots.append({"genes": [], "stage": 0, "grow": 0.0, "soil": 1, "wet": false, "cover": 0, "pos": [at.x, at.y]})
 	_sync_garden()
 	GameAudio.sfx("ui_move", -4.0, 0.2, 0.0)
 	Hazards.shake(2.0)
@@ -1404,13 +1362,14 @@ const ICONS := {
 	"Glow Lichen":  ["........", "..n..n..", ".nyn.ny.", "..n.nyn.", ".nyn.n..", "..n.nyn.", "kkkkkkkk", "........"],
 	"Thermite Charge": ["...r....", "..oyo...", ".oooooo.", ".oaraao.", ".oarrao.", ".oaraao.", ".oooooo.", "........"],
 	"Repair Drone": ["oo....oo", ".og..go.", "..oooo..", ".ogccgo.", ".ogwcgo.", "..oooo..", ".o....o.", "........"],
+	"Med Kit":      ["..oooo..", ".oo..oo.", "oooooooo", "owwrrwwo", "owrrrrwo", "owwrrwwo", "oggggggo", "oooooooo"],
 	"_seed":        ["........", "........", "...oo...", "..o11o..", "..o12o..", "...oo...", "........", "........"],
 	"_pod":         ["...nn...", "..o11o..", ".o1111o.", ".o1w12o.", ".o1122o.", "..o22o..", "...oo...", "........"],
 	"_brew":        ["...oo...", "...gg...", "..o11o..", ".o1111o.", ".o1w22o.", ".o2222o.", "..oooo..", "........"],
 }
 
 ## Draws an 8x8 icon into r. c1/c2 recolour the "1"/"2" pixels (gene colours for seeds/pods/brews).
-static func draw_icon(ci: CanvasItem, key: String, r: Rect2, c1 := Color.WHITE, c2 := Color.WHITE, glow := 0.0, mono := Color(0, 0, 0, 0)) -> void:
+static func draw_icon(ci: CanvasItem, key: String, r: Rect2, c1 := Color.WHITE, c2 := Color.WHITE, glow := 0.0, mono := Color(0, 0, 0, 0), alpha := 1.0) -> void:
 	var rows: Array = ICONS.get(key, ICONS["Scrap Metal"])
 	var px := floorf(minf(r.size.x, r.size.y) / 8.0)
 	var o := r.position + (r.size - Vector2(px, px) * 8.0) * 0.5
@@ -1429,7 +1388,37 @@ static func draw_icon(ci: CanvasItem, key: String, r: Rect2, c1 := Color.WHITE, 
 				col = mono if ch in ["o", "d", "k"] else (Color(mono, mono.a * 0.12) if ch == "w" else Color(mono, mono.a * 0.45))
 			if glow > 0.0 and ch in ["1", "2", "w", "y", "c"]:
 				col = Color(col.r * (1.0 + 0.6 * glow), col.g * (1.0 + 0.6 * glow), col.b * (1.0 + 0.6 * glow), col.a)
+			col.a *= alpha
 			ci.draw_rect(Rect2(o + Vector2(x, y) * px, Vector2(px, px)), col)
+
+const CROPS := preload("res://sprites/garden/crops.png")
+const MACHINE_ART := {"Solar Panel": "solar", "Life Support": "life", "Thermal Control": "thermal", "Comms": "comms",
+	"Workshop": "workshop", "Lab": "lab", "Solar Splitter": "splitter"}
+
+static var _machine_tex := {}
+
+## Icon for any entry: machines use their own sprite, plants their ripe sprite, the rest the 8x8 icons.
+static func draw_entry(ci: CanvasItem, e: Dictionary, r: Rect2, alpha := 1.0) -> void:
+	var id := str(e.get("id", ""))
+	var tex: Texture2D = null
+	var src := Rect2()
+	if MACHINE_ART.has(id):
+		if not _machine_tex.has(id):   # kept: a texture nobody holds is freed before it reaches the screen
+			_machine_tex[id] = load("res://sprites/modules/pixel/%s.png" % MACHINE_ART[id])
+		tex = _machine_tex[id]
+		src = Rect2(0, 0, tex.get_width() / 8.0, tex.get_height())
+	elif e.get("kind", "") == "pods":
+		tex = CROPS
+		src = Rect2(84, GOOD.find(e["data"][0]) * 36, 28, 36)
+	if tex != null:
+		var k := minf(r.size.x / src.size.x, r.size.y / src.size.y)
+		if k >= 1.0:
+			k = floorf(k * 2.0) * 0.5
+		ci.draw_texture_rect_region(tex, Rect2((r.get_center() - src.size * k * 0.5).round(), src.size * k), src, Color(1, 1, 1, alpha))
+		return
+	var gs: Array = e.get("genes", [])
+	var c1: Color = COL.get(gs[0], Color.WHITE) if gs.size() > 0 else Color.WHITE
+	draw_icon(ci, icon_key(e), r, c1, COL.get(gs[1], c1) if gs.size() > 1 else c1, 0.0, Color(0, 0, 0, 0), alpha)
 
 static func icon_key(e: Dictionary) -> String:
 	match str(e.get("kind", "")):
@@ -1449,15 +1438,11 @@ func _draw_hud() -> void:
 	var w := KIT_SLOTS * slot + (KIT_SLOTS - 1) * gap
 	var x0 := floorf(vs.x * 0.5 - w * 0.5)
 	var y0 := floorf(vs.y - slot - 30.0)
-	c.draw_string(font, Vector2(x0 + w + 12.0, y0 + slot * 0.62), "I  BAG %d" % pack.size(), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.75, 0.78, 0.9, 0.75))
-	var first := belt_start()
-	if belt_rows() > 1:
-		c.draw_string(font, Vector2(x0 + w + 12.0, y0 + slot * 0.62 + 18.0), "ROW %d/%d  SHIFT+SCROLL" % [sel / KIT_SLOTS + 1, belt_rows()], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.45, 1.0, 0.55, 0.9))
 	var out := Color(0.047, 0.055, 0.094)
 	# effect chips above the bar
 	var chips: Array = []
 	for g in effects:
-		chips.append([g, ceili(float(effects[g]["t"]))])
+		chips.append([TAGS.get(g, g), ceili(float(effects[g]["t"]))])
 	if overclock_left > 0.0:
 		chips.append(["OVERCLOCK", ceili(overclock_left)])
 	if effects.has("SIGHT") and Hazards._state == 0 and Hazards._next_at >= 0.0:
@@ -1471,65 +1456,44 @@ func _draw_hud() -> void:
 		tot += tw + 6.0
 	cx -= tot * 0.5
 	for i in chips.size():
-		var col: Color = COL.get(chips[i][0], Color(1.0, 0.82, 0.35))
-		var rr := Rect2(cx, y0 - 46.0, widths[i], 20.0)
+		var col: Color = Color(1.0, 0.82, 0.35)
+		var rr := Rect2(cx, y0 - 66.0, widths[i], 20.0)
 		c.draw_rect(rr.grow(2.0), out)
 		c.draw_rect(rr, Color(0.106, 0.114, 0.169))
 		c.draw_rect(Rect2(rr.position, Vector2(4, 20)), col)
 		c.draw_string(font, rr.position + Vector2(9, 15), "%s %d" % chips[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
 		cx += widths[i] + 6.0
-	# the bar
-	c.draw_rect(Rect2(x0 - 8, y0 - 8, w + 16, slot + 16).grow(0), out)
-	c.draw_rect(Rect2(x0 - 4, y0 - 4, w + 8, slot + 8), Color(0.106, 0.114, 0.169, 0.96))
+	c.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	c.draw_style_box(KitMenu.style("panel"), Rect2(x0 - 15, y0 - 15, w + 30, slot + 30))
 	for i in KIT_SLOTS:
 		var r := Rect2(x0 + i * (slot + gap), y0, slot, slot)
-		var on := first + i == sel
+		var on := i == sel
 		if on:
 			r = r.grow(2.0 + _pop * 3.0)
-		c.draw_rect(r, out)
-		c.draw_rect(r.grow(-3.0), Color(0.16, 0.17, 0.24) if not on else Color(0.27, 0.29, 0.38))
-		c.draw_rect(Rect2(r.position + Vector2(3, 3), Vector2(r.size.x - 6, 3)), Color(0.45, 0.48, 0.6, 0.6 if on else 0.25))
-		if on:
-			var a := Color(1.0, 0.82, 0.35)
-			for k in [[0, 0], [1, 0], [0, 1], [1, 1]]:
-				var p := r.position + Vector2(k[0] * (r.size.x - 8), k[1] * (r.size.y - 8))
-				c.draw_rect(Rect2(p, Vector2(8, 8)), a)
-			c.draw_rect(r.grow(-3.0), Color(1, 1, 1, 0.04))
-		c.draw_string(font, r.position + Vector2(5, 14), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.65, 0.72, 0.82, 0.6))
-		if first + i >= list.size():
+		c.draw_style_box(KitMenu.style("slot_on" if on else "slot"), r)
+		c.draw_string(font, r.position + Vector2(6, 15), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.65, 0.72, 0.82, 0.7))
+		if i >= list.size():
 			continue
-		var e: Dictionary = list[first + i]
-		var genes: Array = e.get("genes", [])
-		var c1: Color = COL.get(genes[0], Color.WHITE) if genes.size() > 0 else Color.WHITE
-		var c2: Color = COL.get(genes[1], c1) if genes.size() > 1 else c1
-		var glow := 1.0 if e["kind"] == "brews" else (0.6 if (e["kind"] == "item" and str(e["id"]) in ["Meteor Shard", "Meteor Battery", "Speed Potion", "Signal Flare"]) else 0.0)
-		draw_icon(c, icon_key(e), r.grow(-10.0), c1, c2, glow * (0.75 + 0.25 * sin(Time.get_ticks_msec() * 0.005)))
-		if int(e["count"]) > 1:
+		var e: Dictionary = list[i]
+		draw_entry(c, e, r.grow(-8.0 if e["kind"] != "pods" else -6.0))
+		if int(e["count"]) > 1 and not TestMode.infinite_on():
 			var n := str(e["count"])
 			var nw := font.get_string_size(n, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
-			c.draw_string(font, r.end - Vector2(nw + 5, 6) + Vector2(1, 1), n, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, out)
-			c.draw_string(font, r.end - Vector2(nw + 5, 6), n, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.95, 0.84))
+			c.draw_string(font, r.end - Vector2(nw + 6, 7) + Vector2(1, 1), n, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, out)
+			c.draw_string(font, r.end - Vector2(nw + 6, 7), n, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.95, 0.84))
+	# the INV tab
+	var tab := Rect2(x0 + w + 22, y0 - 3, 74, slot + 6)
+	inv_rect = Rect2(tab.position + c.position, tab.size)
+	c.draw_style_box(KitMenu.style("tab"), tab)
+	c.draw_string(font, tab.position + Vector2(0, 30), "INV", HORIZONTAL_ALIGNMENT_CENTER, tab.size.x, 18, Color(1.0, 0.95, 0.84))
+	c.draw_string(font, tab.position + Vector2(0, 47), "[ I ]", HORIZONTAL_ALIGNMENT_CENTER, tab.size.x, 11, Color(0.75, 0.8, 0.9))
 	# selected item label + keys
-	var label := "EMPTY SLOT"
-	var sub := ""
-	if sel < list.size():
-		var e: Dictionary = list[sel]
-		label = str(e["name"]).to_upper()
-		var genes: Array = e.get("genes", [])
-		if e["kind"] == "brews":
-			var parts: Array = []
-			for g in genes:
-				parts.append("%s x%s" % [g, str(e["data"][g])])
-			sub = "  ".join(parts)
-		elif not genes.is_empty():
-			sub = "  ".join(genes)
-		else:
-			sub = str(e["tag"])
+	if sel >= list.size():
+		return
+	var label := str(list[sel]["name"]).to_upper()
 	var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-	c.draw_string(font, Vector2(vs.x * 0.5 - lw * 0.5 + 2, y0 - 14), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, out)
-	c.draw_string(font, Vector2(vs.x * 0.5 - lw * 0.5, y0 - 16), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1.0, 0.95, 0.84))
-	if sub != "":
-		c.draw_string(font, Vector2(x0, y0 + slot + 20), sub, HORIZONTAL_ALIGNMENT_CENTER, w, 11, Color(0.65, 0.72, 0.82, 0.85))
+	c.draw_string(font, Vector2(vs.x * 0.5 - lw * 0.5 + 2, y0 - 22), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, out)
+	c.draw_string(font, Vector2(vs.x * 0.5 - lw * 0.5, y0 - 24), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1.0, 0.95, 0.84))
 
 # ================================================================ stations (back of the base)
 ## Workbench (craft 2 -> 1), Cauldron (brew 2-4), Bookshelf (Crafting Manual / Garden Log / Item Catalogue).
@@ -1650,7 +1614,7 @@ class Bench extends RefCounted:
 var _benches := {}
 
 func open_bench(m: BaseModule) -> void:
-	if m.is_constructing or not m.is_powered:
+	if m.is_constructing or m.is_broken:
 		return
 	var id := m.get_instance_id()
 	if not _benches.has(id):
@@ -1676,32 +1640,30 @@ func _pack_add(e: Dictionary, n: int) -> void:
 		nm = it.name if it != null else plant_name(genes)
 	pack.append({"kind": e["kind"], "id": str(e.get("id", "")), "data": data, "genes": genes, "name": nm, "n": n})
 
+## Hotbar slot -> bag. In a test run it just leaves the hotbar: the items are endless anyway.
 func stow(i: int) -> void:
 	var list := entries()
 	if i < 0 or i >= list.size():
 		return
-	var e: Dictionary = list[i]
-	var room := pack.size() < PACK_SLOTS or pack.any(func(q): return _same(q, e))
-	if not room:
-		_say("BACKPACK FULL", "", "warn")
+	if TestMode.infinite_on():
+		test_belt.remove_at(i)
 		return
-	var n := int(e["count"])
-	for k in n:
-		_take(e)
-	_pack_add(e, n)
+	if pack.size() >= PACK_SLOTS and not pack.any(func(q): return _same(q, list[i])):
+		_say("THE BAG IS FULL", "", "warn")
+		return
+	_to_bag(list[i])
 	SaveManager.request_checkpoint("kit")
 
 func unstow(j: int) -> void:
-	if j < 0 or j >= pack.size():
+	if j < 0 or j >= pack.size() or TestMode.infinite_on():
 		return
 	var q: Dictionary = pack[j]
-	var on_belt := entries().any(func(e): return _same(e, q))
-	if not on_belt and not has_free_slot():
-		_say("BELT FULL", "", "warn")
+	if not on_belt(q) and not has_free_slot():
+		_say("HOTBAR FULL", "", "warn")
 		return
+	pack.remove_at(j)
 	for k in int(q["n"]):
 		_put(q)
-	pack.remove_at(j)
 	SaveManager.request_checkpoint("kit")
 
 var _inv: Control = null
@@ -1751,7 +1713,7 @@ func open_book(which: int, pause := true) -> void:
 	layer.process_mode = Node.PROCESS_MODE_ALWAYS
 	get_tree().current_scene.add_child(layer)
 	var book := Encyclopedia.new()
-	book.custom_title = ["WORKSHOP MANUAL", "GARDEN LOG", "ITEM CATALOGUE", "LAB MANUAL"][which]
+	book.custom_title = {1: "GARDEN NOTES", 2: "ITEM LIST"}[which]
 	book.custom_pages = book_pages(which)
 	layer.add_child(book)
 	GameAudio.sfx("ui_select", -10.0)
@@ -1769,38 +1731,12 @@ func _page(title: String, text: String, diagram: Array = []) -> Dictionary:
 func book_pages(which: int) -> Array:
 	var out: Array = []
 	match which:
-		0:
-			out.append(_page("The Workbench", "Two things on the bench, {field_brew} to craft. Every craft frees a slot in the kit.\n\nNothing is free out here. Whatever I make comes out of TOMORROW's rover allowance, a few dozen kilos at a time.\n\nI only write a recipe down once I've actually made it. Unknown ones show as ???."))
-			var known_r := known("recipe")
-			var t := ""
-			var keys: Array = RECIPES.keys()
-			keys.sort()
-			for k in keys:
-				var r: Array = RECIPES[k]
-				if known_r.has(k):
-					t += "%s\n  = %s x%d   (-%d KG)\n" % [k.replace("+", " + "), r[0], r[1], int(r[2])]
-				else:
-					t += "%s + ???\n  = ???\n" % k.split("+")[0]
-			out.append(_page("Recipes", t))
-			out.append(_page("Seeds On The Bench", "SEED + SEED = a spliced seed: one gene from each parent, sometimes a third. 50 KG.\n\nPOD + REGOLITH = a seed of that exact plant, so a strain I love never has to die out. 20 KG."))
-			out.append(_page("The Cauldron", "Two to four ingredients, at least one pod or brew. {field_brew} to boil.\n\nEach gene's count decides its strength: once x1, twice x1.5, three times x2, four times x2.5.\nWARM eats CHILL, SWIFT eats DROWSY, MEND eats BITTER.\n\nADDITIVES\nWater Flask: lasts 50% longer.\nMeteor Shard: +0.5 to everything. Sometimes it goes VOLATILE.\nIce Shard: calms a VOLATILE mix.\nRegolith: filters out the bad genes, but weakens the rest.\n\nPutting a brew back in the pot counts double for its strong genes. Brews in brews."))
 		1:
-			out.append(_page("The Plots", "With the HOE selected (Sticks + Iron at the workshop), {interact} digs a dirt pile wherever I'm facing outside. Plant a seed in it, water it, and it's ripe by sunset.\n\nSeeds sometimes turn up in salvage after storms and quakes. The rover sells packs."))
-			var g := ""
-			for k in GOOD + BAD + ["VOLATILE"]:
-				g += "%s: %s\n" % [k, INFO[k]]
-			out.append(_page("Genes", g + "\nThe leaf colour shows the first two genes. Raw pods give good genes at half strength and bad genes at full. Brew them instead."))
-			var s := known("strain")
-			out.append(_page("Strains Grown", ("\n".join(s) if not s.is_empty() else "Nothing harvested yet.") + "\n\n%d strains so far." % s.size()))
-		3:
-			var t := "Two to four ingredients, at least one pod or brew.\n\nEach gene's count decides its strength: once x1, twice x1.5, three times x2, four times x2.5. WARM eats CHILL, SWIFT eats DROWSY, MEND eats BITTER.\n\nPutting a brew back in counts double for its strong genes."
-			out.append(_page("The Chemistry Lab", t))
-			var a := ""
-			for k in BREW_ADD:
-				a += "%s: %s\n" % [k, BREW_ADD[k]]
-			out.append(_page("Additives", a + "\nBrine, Sulfur, Salt and Lichen come from the plain outside. The farther out, the richer."))
-			var b := known("brew")
-			out.append(_page("Brews Made", ("\n".join(b) if not b.is_empty() else "Nothing brewed yet.")))
+			out.append(_page("Growing Things", "Use the HOE outside and it digs a patch of dirt in front of me. Stand by it and press {interact} to plant a seed, then again to water it.\n\nIf I plant in the morning it's ready before dark. Picking it gives me two plants and the seed back."))
+			var t := ""
+			for k in GOOD:
+				t += "%s\n%s.\n\n" % [NAMES[k], DOES[k]]
+			out.append(_page("What They Do", t.strip_edges()))
 		2:
 			out.append(_page("The Kit", "Only %d slots on the belt. Items of the same kind stack. 1-6 or the scroll wheel picks a slot, {field_use} uses it, {field_drop} twice throws one away.\n\nAnything left in the kit at the end of the day stays with me tomorrow. Leftover rover cargo too." % KIT_SLOTS))
 			for it in ShopCatalog.items():
@@ -1839,7 +1775,7 @@ class Pickup extends Node2D:
 		var e := {"kind": "seeds", "data": genes} if not genes.is_empty() else {"kind": "item", "id": id}
 		if Field._commit([], [e]):
 			GameAudio.sfx("ui_select", -8.0)
-			Field._say("PICKED UP " + (("SEED: " + Field.plant_name(genes)) if not genes.is_empty() else id).to_upper(), "", "good")
+			Field._say("PICKED UP " + ((Field.plant_name(genes) + " SEED") if not genes.is_empty() else id).to_upper(), "", "good")
 			get_viewport().set_input_as_handled()
 			queue_free()
 
@@ -1877,20 +1813,19 @@ func scatter(ids: Array, n: int, seed_chance := 0.0) -> void:
 ## One soil plot outside. Pure view of Field.plots[index]; the plant is drawn from its genes.
 class GardenPlot extends Node2D:
 	const SIZE := Vector2(96, 72)
+	const SOIL := preload("res://sprites/garden/soil.png")
+	const COVER := preload("res://sprites/garden/cover.png")
 	var index := 0
-	var _t := 0.0
 	var _near := false
 
 	func _ready() -> void:
 		add_to_group("garden_plot")
-		z_index = 0
 		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
 	func center() -> Vector2:
 		return global_position + SIZE * 0.5
 
-	func _process(d: float) -> void:
-		_t += d
+	func _process(_d: float) -> void:
 		var p := get_tree().get_first_node_in_group("player") as Node2D
 		var dd: float = center().distance_to(p.global_position) if p != null and "is_outside" in p and p.is_outside else INF
 		_near = dd <= Field.REACH and Field.claim(self, dd)
@@ -1905,141 +1840,29 @@ class GardenPlot extends Node2D:
 		if Field.plot_interact(index, p):
 			get_viewport().set_input_as_handled()
 
-	func _px(x: float, y: float, w: float, h: float, c: Color) -> void:
-		draw_rect(Rect2(x * 4.0, y * 4.0, w * 4.0, h * 4.0), c)
-
-	## Ant-hill dirt pile. Hard ground = a low, pale, cracked hump. Tilled = a tall crumbly cone with a hole on
-	## top. Wet = darker with a damp sheen. Lit from the top-left like the rest of the art.
-	func _crumb(x: int, y: int) -> float:
-		return fposmod(sin(float(x * 31 + y * 17 + index * 7)) * 43758.5453, 1.0)
-
-	func _mound(pl: Dictionary) -> void:
-		var out := Color(0.047, 0.055, 0.094)
-		var soft := int(pl.get("soil", 0)) >= 1
-		var wet := bool(pl.get("wet", false))
-		var cx := 12.0
-		var top_y := 13 if not soft else 8
-		var base_y := 16
-		var lit := Color(0.72, 0.43, 0.27)
-		var mid := Color(0.56, 0.31, 0.19)
-		var dk := Color(0.4, 0.2, 0.12)
-		if soft:
-			lit = Color(0.55, 0.3, 0.19) if not wet else Color(0.4, 0.23, 0.16)
-			mid = Color(0.42, 0.22, 0.13) if not wet else Color(0.29, 0.15, 0.1)
-			dk = Color(0.3, 0.15, 0.09) if not wet else Color(0.2, 0.1, 0.07)
-		_px(cx - 11, base_y + 1, 22, 1, Color(0, 0, 0, 0.25))   # ground shadow
-		var rows := base_y - top_y + 1
-		for r in rows:
-			var y := top_y + r
-			var half := roundf(1.5 + float(r) * (9.5 / maxf(1.0, float(rows - 1))))
-			_px(cx - half - 1, y, half * 2 + 2, 1, out)   # outline
-			for x in range(int(cx - half), int(cx + half)):
-				var u := (float(x) - (cx - half)) / maxf(1.0, half * 2.0)
-				var c := lit if u < 0.35 else (mid if u < 0.75 else dk)
-				var n := _crumb(x, y)
-				if n > 0.86:
-					c = c.lightened(0.12)
-				elif n < 0.12:
-					c = c.darkened(0.18)
-				_px(x, y, 1, 1, c)
-		_px(cx - 2, top_y - 1, 4, 1, out)   # rounded cap
-		if soft:
-			_px(cx - 1, top_y, 2, 1, Color(0.12, 0.06, 0.04))   # the hole on top
-			for g in [[cx - 7, base_y - 1], [cx + 6, base_y], [cx - 4, base_y + 1], [cx + 9, base_y - 1]]:
-				_px(g[0], g[1], 1, 1, lit)   # loose crumbs at the foot
-		else:
-			_px(cx - 4, top_y + 1, 2, 1, dk)   # cracks in the crust
-			_px(cx - 3, top_y + 2, 1, 1, dk)
-			_px(cx + 3, top_y + 2, 2, 1, dk)
-		if wet:
-			var gl := 0.3 + 0.2 * sin(_t * 2.0 + index)
-			_px(cx - 4, top_y + 3, 2, 1, Color(0.6, 0.8, 1.0, gl))
-			_px(cx + 2, top_y + 5, 2, 1, Color(0.6, 0.8, 1.0, gl * 0.8))
-
-	func _leaf(x: float, y: float, dir: int, c: Color) -> void:
-		var o := Color(0.047, 0.055, 0.094)
-		_px(x + (0 if dir > 0 else -3), y, 3, 2, o)
-		_px(x + (0 if dir > 0 else -2), y, 2, 1, c)
-		_px(x + (1 if dir > 0 else -3), y + 1, 2, 1, c.darkened(0.25))
-
 	func _draw() -> void:
+		if index >= Field.plots.size():
+			return
 		var pl: Dictionary = Field.plots[index]
-		_mound(pl)
 		var genes: Array = pl["genes"]
-		var out := Color(0.047, 0.055, 0.094)
+		var wet := bool(pl.get("wet", false))
+		var stage := int(pl["stage"])
+		draw_texture_rect_region(SOIL, Rect2(-20, 8, 136, 80), Rect2(34 if wet else 0, 0, 34, 20))
 		if not genes.is_empty():
-			var st := int(pl["stage"])
-			var c0: Color = Field.COL.get(genes[0], Color.GREEN)
-			var c1: Color = Field.COL.get(genes[1] if genes.size() > 1 else genes[0], c0)
-			var leaf := Color(0.32, 0.62, 0.3).lerp(c0, 0.2)
-			var stem := Color(0.25, 0.5, 0.22)
-			if not bool(pl.get("wet", false)) and st < 3:
-				leaf = leaf.lerp(Color(0.55, 0.5, 0.3), 0.45)   # thirsty: yellowed
-			if bool(pl.get("mut", false)):
-				var gk := 0.6 + 0.4 * sin(_t * 3.0 + index)
-				for gi in 3:
-					draw_circle(Vector2(48, 24), 18.0 + gi * 10.0, Color(c0.r, c0.g, c0.b, 0.09 * gk / (gi + 1)))
-				c0 = c0.lightened(0.3 * gk)
-				c1 = c1.lightened(0.3 * gk)
-			var sway := roundf(sin(_t * 1.6 + index) * 0.6)
-			var bx := 11.5
-			var base := 8.0
-			if st == 0:
-				_px(bx - 1, base - 1, 4, 2, out)
-				_px(bx, base - 1, 2, 1, Color(0.75, 0.6, 0.4))   # seed in the dirt
-				_px(bx + 1, base - 2, 1, 1, leaf)                # tiny sprout
-			else:
-				var h := 2.0 + st * 3.0
-				_px(bx - 0.5, base - h, 2, h, out)
-				_px(bx, base - h, 1, h, stem)
-				_leaf(bx + 1 + sway, base - 2, 1, leaf)
-				_leaf(bx + sway, base - 3, -1, leaf)
-				if st >= 2:
-					_leaf(bx + 1 + sway, base - h + 2, 1, leaf.lightened(0.1))
-					_leaf(bx + sway, base - h + 3, -1, leaf.lightened(0.1))
-					_px(bx + 2 + sway, base - h + 4, 1, 1, c1)   # bud
-				if st >= 3:
-					var bob := roundf(sin(_t * 3.0 + index) * 0.5)
-					var tip := base - h - 3 + bob
-					# fruit pod: outlined, two-tone, with a highlight
-					_px(bx - 2 + sway, tip - 1, 5, 5, out)
-					_px(bx - 1 + sway, tip, 3, 3, c0)
-					_px(bx + sway, tip + 2, 2, 1, c1)
-					_px(bx - 1 + sway, tip, 1, 1, Color(1, 1, 1, 0.75))
-					if genes.size() > 2:
-						_px(bx + 3 + sway, tip + 2, 3, 3, out)
-						_px(bx + 3.5 + sway, tip + 2.5, 2, 2, Field.COL.get(genes[2], c1))
-					if genes.has("VOLATILE") and fmod(_t, 0.6) < 0.3:
-						_px(bx - 2 + sway, tip - 2, 6, 1, Color(1.0, 0.4, 0.2, 0.8))
-			# growth pips + progress
-			var need := Field._need(pl)
-			for sI in 3:
-				_px(18 + sI * 2, 17, 1, 1, c0 if sI < st else Color(0.2, 0.1, 0.08))
-			if st < 3 and need > 0.0:
-				_px(1, 17, 6.0 * clampf(float(pl["grow"]) / need, 0.0, 1.0), 0.5, Color(0.55, 1.0, 0.6, 0.7))
-		if int(pl.get("cover", 0)) > 0:   # glass cloche
-			var gc := Color(0.75, 0.9, 1.0, 0.22)
-			_px(4, -4, 16, 14, gc)
-			_px(6, -6, 12, 2, gc)
-			_px(4, -4, 1, 14, Color(0.85, 0.95, 1.0, 0.6))
-			_px(19, -4, 1, 14, Color(0.85, 0.95, 1.0, 0.6))
-			_px(6, -6, 12, 1, Color(0.85, 0.95, 1.0, 0.6))
-			_px(7, -3, 1, 4, Color(1, 1, 1, 0.7))
-			if int(pl["cover"]) < 2:
-				_px(15, -2, 2, 1, Color(0.2, 0.25, 0.3, 0.8))   # dent
-		if _near:
-			var txt := ""
-			var key := InputSupport.label("interact")
-			if int(pl.get("soil", 0)) < 1:
-				txt = ("%s  TILL" % key) if Field.can_till() else "HARD GROUND - NEEDS A HOE"
-			elif genes.is_empty():
-				txt = ("%s  PLANT SEED" % key) if not Field.store["seeds"].is_empty() else "NO SEEDS - FIND SOME OUTSIDE"
-				if not bool(pl.get("wet", false)):
-					txt += "  (DRY)"
-			elif int(pl["stage"]) >= 3:
-				txt = "%s RIPE  %s HARVEST" % [Field.plant_name(genes).to_upper(), key]
-			elif not bool(pl.get("wet", false)):
-				txt = "%s  THIRSTY  %s WATER" % [Field.plant_name(genes).to_upper(), key]
-			else:
-				txt = "%s  %d/3  %s" % [Field.plant_name(genes).to_upper(), int(pl["stage"]), " ".join(genes)]
-			PixelKit.plate(self, Vector2(SIZE.x * 0.5, -40.0), txt, Color(0.55, 1.0, 0.7), 12)
+			var thirsty := not wet and stage < 3
+			draw_texture_rect_region(Field.CROPS, Rect2(-8, -92, 112, 144), Rect2(stage * 28, Field.GOOD.find(genes[0]) * 36, 28, 36), Color(1.0, 0.88, 0.62) if thirsty else Color.WHITE)
+		if int(pl.get("cover", 0)) > 0:
+			draw_texture_rect(COVER, Rect2(-16, -92, 128, 160), false)
+		if not _near:
+			return
+		var key := InputSupport.label("interact")
+		var txt := ""
+		if genes.is_empty():
+			txt = "NO SEEDS" if Field.seed_to_plant().is_empty() else "%s  PLANT" % key
+		else:
+			txt = Field.plant_name(genes).to_upper()
+			if stage >= 3:
+				txt += "   %s  PICK" % key
+			elif not wet:
+				txt += "   %s  WATER" % key
+		PixelKit.plate(self, Vector2(SIZE.x * 0.5, -40.0 if genes.is_empty() else -124.0), txt, Color(0.55, 1.0, 0.7), 12)

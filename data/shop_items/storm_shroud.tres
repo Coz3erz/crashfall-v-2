@@ -6,7 +6,7 @@
 script = ExtResource("1_si")
 id = "Storm Shroud"
 name = "Storm Shroud"
-description = "STEADY x1.5 for 60s: hazard damage cut hard. Workbench only."
+description = "Hazards hurt a lot less for two minutes. Made at the workshop."
 cost = 999.0
 max_limit = 3
 effect_type = "carry"

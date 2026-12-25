@@ -173,7 +173,7 @@ func _text(id: String) -> String:
 	for n in _pages[id]["notes"]:
 		var i := int(n[0])
 		if i < notes.size():
-			t += "\n\nLATER, SOL %d\n%s" % [int(n[1]), str((notes[i] as Dictionary).get("text", ""))]
+			t += "\n\nLATER, DAY %d\n%s" % [int(n[1]), str((notes[i] as Dictionary).get("text", ""))]
 	var l: Dictionary = _entry(id).get("lesson", {})
 	if not l.is_empty():   # always the last paragraph: reading it to the end is what teaches it
 		t += "\n\nLESSON - %s\n%s" % [str(l.get("name", "")).to_upper(), str(l.get("effect", ""))]

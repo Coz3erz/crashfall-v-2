@@ -6,11 +6,11 @@
 script = ExtResource("1_si")
 id = "Lab"
 name = "Chemistry Lab"
-description = "A brewing table. Mix crop pods into drinks that heal, warm or speed you up. Needs {value} kW of power to use."
+description = "A brewing table. Mix plants into drinks that heal you, warm you or speed you up. Works without power."
 cost = 300.0
 max_limit = 1
 effect_type = "machine"
-effect_value = 10.0
+effect_value = 0.0
 scene_path = "res://scenes/modules/lab.tscn"
 category = "TOOL"
 rarity = 1

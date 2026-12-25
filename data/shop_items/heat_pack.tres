@@ -6,7 +6,7 @@
 script = ExtResource("1_si")
 id = "Heat Pack"
 name = "Heat Pack"
-description = "WARM for 20s. Its chemical burn eats oxygen while it glows, so don't crack one with an empty tank."
+description = "Warms you for 20 seconds. It burns oxygen while it glows, so don't crack one with an empty tank."
 cost = 180.0
 max_limit = 3
 effect_type = "carry"

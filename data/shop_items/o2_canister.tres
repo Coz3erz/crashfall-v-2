@@ -6,7 +6,7 @@
 script = ExtResource("1_si")
 id = "O2 Canister"
 name = "O2 Canister"
-description = "+{value} oxygen instantly. Anything above full vents straight out and chills you (CHILL)."
+description = "+{value} oxygen instantly. Anything above full vents straight out and leaves you cold."
 cost = 220.0
 max_limit = 3
 effect_type = "carry"

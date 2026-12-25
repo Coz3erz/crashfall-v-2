@@ -6,11 +6,11 @@
 script = ExtResource("1_si")
 id = "Workshop"
 name = "Workshop"
-description = "A crafting table. Put two items on it to make something new (Sticks + Iron = Hoe). Needs {value} kW of power to use."
+description = "A crafting table. Put two things on it to make something new. Works without power."
 cost = 250.0
 max_limit = 1
 effect_type = "machine"
-effect_value = 10.0
+effect_value = 0.0
 scene_path = "res://scenes/modules/workshop.tscn"
 category = "TOOL"
 rarity = 1

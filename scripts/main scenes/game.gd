@@ -549,6 +549,7 @@ func _ready() -> void:
 	_spawn_breaker()
 	_spawn_benches()
 	if outside_mars_area != null:
+		_dress_facility()
 		var plain := OutsideWorld.new()
 		plain.name = "OutsideWorld"
 		plain.origin = _outside_spawn() + Vector2(0.0, 200.0)
@@ -1178,6 +1179,24 @@ func _rover_setup() -> void:
 		wind_player.play()
 	create_tween().tween_property(wind_player, "volume_db", wind_volume_db, 1.0)
 	SceneDelay.timer(self, 0.15, false).timeout.connect(func() -> void: _ignore_mars_trigger = false)
+
+## The base from outside: one roof sprite over the old wall tiles. The loose cable tiles that were left
+## behind it are erased first, so OutsideWorld paints plain ground there.
+func _dress_facility() -> void:
+	var tm := get_node_or_null("spacestation") as TileMapLayer
+	if tm != null:
+		for c in tm.get_used_cells_by_id(0):
+			if c.x > 300:
+				tm.erase_cell(c)
+	var roof := Sprite2D.new()
+	roof.name = "FacilityRoof"
+	roof.texture = load("res://sprites/mars/facility.png")
+	roof.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	roof.centered = false
+	roof.scale = Vector2(4, 4)
+	roof.position = Vector2(22680, -3756)
+	roof.z_index = -1
+	add_child(roof)
 
 func _start_rover_transition() -> void:
 	if _rover_active or _rover_finished:

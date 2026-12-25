@@ -6,7 +6,7 @@
 script = ExtResource("1_si")
 id = "Meteor Shard"
 name = "Meteor Shard"
-description = "Still warm from the sky. Amplifies brews (+0.5, may turn VOLATILE) and powers Meteor Batteries and Signal Flares."
+description = "Still warm from the sky. Makes brews stronger, and goes into Meteor Batteries and Signal Flares."
 cost = 999.0
 max_limit = 3
 effect_type = "carry"

@@ -45,7 +45,7 @@ var _rustle: AudioStreamPlayer
 var _hits: Array = []
 var _views: Array[SubViewport] = []
 var _reveal: Dictionary = {}   ## page id -> characters written so far (fresh pages only)
-var _auto_turn := -1           ## spread to open on: the first page with new writing
+const COVER := preload("res://sprites/ui/kit/journal_cover.png")
 var _scribble_t := 0.0
 
 class PageCanvas extends Control:
@@ -202,11 +202,6 @@ func _build_pages(ps: Vector2) -> void:
 	_target = _spread
 	_flip = 0.0
 	_warm = 0
-	if _auto_turn < 0 and _open_t < 1.0:
-		for f in _pages.size():
-			if _pages[f].kind == "entry" and _pages[f].fresh:
-				_auto_turn = f / 2
-				break
 	for vp in _views:
 		(vp.get_child(0) as PageCanvas).face = -99   # force re-render
 
@@ -273,10 +268,6 @@ func _process(delta: float) -> void:
 			if was <= 0.0 and _open_t > 0.0:
 				_rustle.pitch_scale = 0.75   # heavier board
 				_rustle.play()
-			if _open_t >= 1.0 and _auto_turn > 0:
-				var to := _auto_turn
-				_auto_turn = 0
-				_turn_to.call_deferred(to)
 		elif _target != _spread:
 			if _warm > 0:
 				_warm -= 1
@@ -465,60 +456,17 @@ func _draw_face(ci: CanvasItem, face: int, ps: Vector2, side: int, mod: Color, s
 	var nw := _font.get_string_size(n, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 	ci.draw_string(_font, Vector2(ps.x * 0.5 - nw * 0.5, ps.y - m.pad * 0.4), n, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, INK_SOFT * mod)
 
-## A worn canvas field notebook: weave, rubbed corners, a taped paper label, an elastic strap.
+## The cover is a sprite (sprites/ui/kit/journal_cover.png); only the writing on its label is text.
 func _draw_cover(ci: CanvasItem, ps: Vector2, mod: Color) -> void:
-	var a := mod.a
-	ci.draw_rect(Rect2(Vector2.ZERO, ps), LEATHER * mod)
-	var x := -ps.y
-	while x < ps.x:   # canvas weave
-		ci.draw_line(Vector2(maxf(x, 0.0), maxf(-x, 0.0)), Vector2(minf(x + ps.y, ps.x), minf(ps.y, ps.x - x)), Color(1, 1, 1, 0.022 * a), 1.0)
-		x += 5.0
-	var hx := ps.x * 0.055   # hinge crease
-	ci.draw_rect(Rect2(Vector2(hx, 0), Vector2(2, ps.y)), Color(0, 0, 0, 0.28 * a))
-	ci.draw_rect(Rect2(Vector2(hx + 2.0, 0), Vector2(1, ps.y)), Color(1, 1, 1, 0.06 * a))
-	ci.draw_rect(Rect2(Vector2(1, 1), ps - Vector2(2, 2)), Color(1, 1, 1, 0.07 * a), false, 2.0)
-	var k := ps.x * 0.07   # rubbed corners
-	var wear := Color(0.42, 0.39, 0.32, 0.55 * a)
-	ci.draw_colored_polygon(PackedVector2Array([Vector2(ps.x, 0), Vector2(ps.x - k, 0), Vector2(ps.x, k)]), wear)
-	ci.draw_colored_polygon(PackedVector2Array([Vector2(ps.x, ps.y), Vector2(ps.x - k, ps.y), Vector2(ps.x, ps.y - k)]), wear)
-	# coffee ring
-	ci.draw_arc(Vector2(ps.x * 0.64, ps.y * 0.72), ps.x * 0.11, 0.4, 5.3, 40, Color(0.16, 0.1, 0.05, 0.28 * a), 3.0, true)
-	ci.draw_arc(Vector2(ps.x * 0.64, ps.y * 0.72), ps.x * 0.105, 5.6, 6.1, 8, Color(0.16, 0.1, 0.05, 0.18 * a), 2.0, true)
-	# paper label
-	var lab := Rect2(ps.x * 0.17, ps.y * 0.22, ps.x * 0.64, ps.y * 0.3)
-	ci.draw_rect(Rect2(lab.position + Vector2(3, 4), lab.size), Color(0, 0, 0, 0.3 * a))
-	ci.draw_rect(lab, Color(0.9, 0.86, 0.76, a))
-	ci.draw_line(lab.position + Vector2(0, lab.size.y * 0.3), lab.position + Vector2(lab.size.x, lab.size.y * 0.3), Color(0.8, 0.35, 0.3, 0.45 * a), 1.0)
-	for i in 3:
-		var ly := lab.position.y + lab.size.y * (0.52 + 0.17 * i)
-		ci.draw_line(Vector2(lab.position.x + 6.0, ly), Vector2(lab.end.x - 6.0, ly), Color(0.45, 0.6, 0.78, 0.35 * a), 1.0)
-	var pad := lab.size.x * 0.07
-	var cover := custom_title if custom_title != "" else "FIELD NOTES"
-	var tfs := Diagram.fit_size(_font, cover, lab.size.x - pad * 2.0, lab.size.y * 0.3, int(ps.x * 0.085), 12)
-	ci.draw_string(_font, lab.position + Vector2(pad, lab.size.y * 0.24), cover, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs, INK * Color(1, 1, 1, a))
-	var hfs := int(lab.size.y * 0.12)
-	var pen := Color(0.16, 0.2, 0.34, 0.9 * a)
-	ci.draw_string(_font, Vector2(lab.position.x + pad, lab.position.y + lab.size.y * 0.5), "HELLAS BASIN", HORIZONTAL_ALIGNMENT_LEFT, -1, hfs, pen)
-	ci.draw_string(_font, Vector2(lab.position.x + pad, lab.position.y + lab.size.y * 0.67), "SOLS 1 - 7", HORIZONTAL_ALIGNMENT_LEFT, -1, hfs, pen)
-	Diagram.stroke(ci, Vector2(lab.position.x + pad, lab.position.y + lab.size.y * 0.72), _font.get_string_size("SOLS 1 - 7", HORIZONTAL_ALIGNMENT_LEFT, -1, hfs).x, pen, 4, 1.5)
-	ci.draw_arc(Vector2(lab.end.x - lab.size.x * 0.17, lab.position.y + lab.size.y * 0.66), lab.size.y * 0.15, 0.2, TAU + 0.5, 28, pen, 1.5, true)   # doodled planet
-	ci.draw_arc(Vector2(lab.end.x - lab.size.x * 0.17, lab.position.y + lab.size.y * 0.66), lab.size.y * 0.24, 3.4, 5.9, 18, pen, 1.2, true)
-	var tape := Color(0.94, 0.9, 0.74, 0.7 * a)   # tape strips
-	var tw := lab.size.x * 0.16
-	ci.draw_colored_polygon(PackedVector2Array([lab.position + Vector2(-tw * 0.3, 2), lab.position + Vector2(tw * 0.55, -10), lab.position + Vector2(tw * 0.68, 6), lab.position + Vector2(-tw * 0.17, 18)]), tape)
-	ci.draw_colored_polygon(PackedVector2Array([Vector2(lab.end.x - tw * 0.6, lab.position.y - 9), Vector2(lab.end.x + tw * 0.3, lab.position.y + 3), Vector2(lab.end.x + tw * 0.18, lab.position.y + 19), Vector2(lab.end.x - tw * 0.72, lab.position.y + 7)]), tape)
-	# stamp
-	var st := "PROPERTY OF HELLAS BASE"
-	var sfs := clampi(int(ps.x * 0.026), 9, 13)
-	var sw := _font.get_string_size(st, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs).x
-	var sp := Vector2(ps.x * 0.14, ps.y * 0.88)
-	var red := Color(0.62, 0.2, 0.16, 0.55 * a)
-	Diagram.hand_rect(ci, Rect2(sp + Vector2(-6, -sfs - 5), Vector2(sw + 12, sfs + 12)), red, 9, 1.5)
-	ci.draw_string(_font, sp, st, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs, red)
-	# elastic strap
-	var bx := ps.x * 0.86
-	ci.draw_rect(Rect2(Vector2(bx, 0), Vector2(ps.x * 0.035, ps.y)), Color(0.1, 0.09, 0.085, a))
-	ci.draw_line(Vector2(bx + 2.0, 0), Vector2(bx + 2.0, ps.y), Color(1, 1, 1, 0.08 * a), 1.0)
+	ci.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	ci.draw_texture_rect(COVER, Rect2(Vector2.ZERO, ps), false, mod)
+	var k := ps / Vector2(100, 132)
+	var w := 49.0 * k.x
+	var title := custom_title if custom_title != "" else "MY JOURNAL"
+	var fs := _fit_line(title, w, int(9.0 * k.y))
+	ci.draw_string(_font, Vector2(23.0 * k.x, 31.0 * k.y), title, HORIZONTAL_ALIGNMENT_CENTER, w, fs, INK * mod)
+	if custom_title == "":
+		ci.draw_string(_font, Vector2(23.0 * k.x, 38.0 * k.y), "from day 1", HORIZONTAL_ALIGNMENT_CENTER, w, int(5.0 * k.y), Color(0.2, 0.26, 0.46) * mod)
 
 func _draw_contents(ci: CanvasItem, page: Dictionary, ps: Vector2, m: Dictionary, mod: Color, origin: Vector2) -> void:
 	var pad: float = m.pad
@@ -564,7 +512,7 @@ func _draw_entry(ci: CanvasItem, page: Dictionary, ps: Vector2, m: Dictionary, m
 		Diagram.hand_rect(ci, box, Color(INK_SOFT, 0.45 * mod.a), page.title.length(), 1.2)
 		_draw_diagram(ci, page.diagram, box, mod)
 	if not page.cont:
-		var date := "SOL %d" % int(page.sol)
+		var date := "DAY %d" % int(page.sol)
 		var dfs := maxi(10, int(m.bfs * 0.8))
 		var dw := _font.get_string_size(date, HORIZONTAL_ALIGNMENT_LEFT, -1, dfs).x
 		ci.draw_string(_font, Vector2(ps.x - pad - dw, pad * 0.62), date, HORIZONTAL_ALIGNMENT_LEFT, -1, dfs, Color(PENCIL, 0.75 * mod.a))
