@@ -267,18 +267,19 @@ def frame(x0,y0,w,h,fill):                                          # w,h in til
             tile(t[0],t[1],x0+i*16,y0+j*16)
 def plates(i,j):
     q=rr.random(); return (2,1) if q<.16 else (4,2) if q<.2 else (1,1)
-frame(240,192,4,8,lambda i,j:(1,1)); frame(0,0,34,14,plates)
+frame(0,0,34,14,plates)
 # open the seam where the airlock joins the hall
-for x in(256,272): tile(1,1,x,208); tile(1,1,x,192)
+for x in(256,272):
+    for y in range(208,288,16): tile(1,1,x,y)
 # outside of the wall ring is see-through
-VOID=im.getpixel((0,0)); st=[(x,y) for x in range(544) for y in(0,223)]+[(x,y) for x in(0,543) for y in range(224)]+[(x,y) for x in(240,303) for y in range(224,320)]+[(x,319) for x in range(240,304)]; seen=set()
+VOID=im.getpixel((0,0)); st=[(x,y) for x in range(544) for y in(0,223)]+[(x,y) for x in(0,543) for y in range(224)]; seen=set()
 while st:
     x,y=st.pop()
     if (x,y) in seen or not(0<=x<544 and 0<=y<330): continue
     seen.add((x,y))
     if im.getpixel((x,y))==VOID: im.putpixel((x,y),(0,0,0,0)); st+=[(x+1,y),(x-1,y),(x,y+1),(x,y-1)]
 bk=Image.new('RGBA',im.size)
-for q in((9,9,535,207),(249,200,295,311)): bk.paste(VOID,q)
+for q in((9,9,535,207),(256,200,288,288)): bk.paste(VOID,q)
 bk.alpha_composite(im); im.paste(bk)
 SH=C('33163f',120)
 def put(i,x,y): w=Image.new('RGBA',i.size); w.paste(SH,(0,0),i.split()[3].point(lambda a:255 if a>99 else 0)); im.alpha_composite(w,(x+3,y+4)); im.alpha_composite(i,(x,y))
@@ -300,6 +301,7 @@ for _ in range(34):                                                 # drifted sa
     x=rr.randint(16,510); y=rr.choice([14,15,16,207,208,209]); w=rr.randint(5,18)
     if 236<x+w and x<306 and y>200: continue
     c.r(x,y,w,1,C('c8693f')); c.r(x+2,y+1 if y<100 else y-1,max(2,w-5),1,C('a34f33'))
+c.r(256,288,32,5,C('8c5a8a')); c.r(256,288,32,1,C('e2c4c4')); c.r(256,292,32,1,C('33163f'))   # lintel over the doorway
 im.save('sprites/mars/facility.png')
 # ------------------------------------------------------------------ soil: a raked bed, three flat ridges, dry then wet
 fr=[]

@@ -55,9 +55,11 @@ func _ready() -> void:
 	add_child(_sfx)
 	_refresh_items()
 	_bar = _load_frac()
-	material = ShaderMaterial.new()
-	(material as ShaderMaterial).shader = Shader.new()
-	(material as ShaderMaterial).shader.code = CRT
+	var sh := Shader.new()
+	sh.code = CRT
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	material = mat
 	_case = Control.new()
 	_case.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_case.mouse_filter = Control.MOUSE_FILTER_IGNORE

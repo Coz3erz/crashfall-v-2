@@ -1197,8 +1197,8 @@ func _dress_facility() -> void:
 	var solid := StaticBody2D.new()
 	var col := CollisionShape2D.new()
 	col.shape = RectangleShape2D.new()
-	(col.shape as RectangleShape2D).size = Vector2(2112, 790)
-	col.position = Vector2(23768, -3309)
+	(col.shape as RectangleShape2D).size = Vector2(2104, 814)
+	col.position = Vector2(23768, -3277)
 	solid.add_child(col)
 	add_child(solid)
 	var roof := Sprite2D.new()
@@ -1207,7 +1207,7 @@ func _dress_facility() -> void:
 	roof.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	roof.centered = false
 	roof.scale = Vector2(4, 4)
-	roof.position = Vector2(22680, -3756)
+	roof.position = Vector2(22680, -3720)
 	roof.z_index = -1
 	add_child(roof)
 
