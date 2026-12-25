@@ -9,6 +9,7 @@ class_name OutsideWorld
 
 const CHUNK := 1024.0
 const RADIUS := 2              ## chunks kept around the player (5x5)
+const BUILDING := Rect2(22560, -4000, 2420, 1840)   ## the facility plus a margin: no hazards under it
 const SAFE := 420.0            ## no nodes this close to the airlock (garden, breaker, crate)
 
 var origin := Vector2.ZERO
@@ -83,7 +84,7 @@ func _make(k: Vector2i) -> void:
 	var r := _rng(k, 1)
 	for i in r.randi_range(0, 2):
 		var at := ch.position + Vector2(r.randf_range(60, CHUNK - 60), r.randf_range(60, CHUNK - 60))
-		if at.distance_to(origin) < SAFE + 300.0:
+		if at.distance_to(origin) < SAFE + 300.0 or BUILDING.has_point(at):
 			continue
 		var hz := Hazard.new()
 		hz.kind = "sinkhole" if r.randf() < 0.5 else "geyser"
@@ -262,7 +263,9 @@ class Hazard extends Node2D:
 	var _erupt := 0.0
 
 	func _ready() -> void:
-		z_index = 1 if kind != "sinkhole" else 0
+		# The chunk it hangs from sits far below the ground tiles, so the depth here has to be absolute.
+		z_as_relative = false
+		z_index = 1 if kind != "sinkhole" else -1
 		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		_t = phase
 
