@@ -1188,6 +1188,19 @@ func _dress_facility() -> void:
 		for c in tm.get_used_cells_by_id(0):
 			if c.x > 300:
 				tm.erase_cell(c)
+	for n in ["spacestation", "spacestation_layer_2"]:   # the old outside hall: the sprite replaces its tiles, a box its walls
+		var old := get_node_or_null(n) as TileMapLayer
+		if old != null:
+			for c in old.get_used_cells_by_id(2):
+				if c.x >= 353 and c.y >= -53 and c.y <= -46:
+					old.erase_cell(c)
+	var solid := StaticBody2D.new()
+	var col := CollisionShape2D.new()
+	col.shape = RectangleShape2D.new()
+	(col.shape as RectangleShape2D).size = Vector2(2112, 790)
+	col.position = Vector2(23768, -3309)
+	solid.add_child(col)
+	add_child(solid)
 	var roof := Sprite2D.new()
 	roof.name = "FacilityRoof"
 	roof.texture = load("res://sprites/mars/facility.png")

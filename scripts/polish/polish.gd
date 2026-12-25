@@ -937,16 +937,16 @@ class Gauges extends Control:
 		draw_texture_rect(FRAME, Rect2(Vector2.ZERO, Vector2(FRAME.get_size()) * K), false)
 		for i in 4:
 			var h := ceilf(clampf(shown[i], 0.0, 100.0) * 0.26)
-			var x := 10.0 + 20.0 * i
+			var x := 9.0 + 15.0 * i
 			var low: bool = vals[i] < 25.0
 			if h > 0.0:
-				draw_texture_rect_region(FILL, Rect2(x * K, (33.0 - h) * K, 10 * K, h * K), Rect2(i * 10, 26 - h, 10, h), Color(1.6, 1.6, 1.6) if low and blink else Color.WHITE)
-				draw_rect(Rect2(x * K, (33.0 - h) * K, 10 * K, K), Color(1, 1, 1, 0.55))   # surface
+				draw_texture_rect_region(FILL, Rect2(x * K, (33.0 - h) * K, 7 * K, h * K), Rect2(i * 7, 26 - h, 7, h), Color(1.6, 1.6, 1.6) if low and blink else Color.WHITE)
+				draw_rect(Rect2(x * K, (33.0 - h) * K, 7 * K, K), Color(1, 1, 1, 0.45))   # surface
 			var s := str(int(vals[i]))
-			var at := Vector2(x * K - 6, 31 * K)
+			var at := Vector2(x * K - 10, 31 * K)
 			draw_string(font, at + Vector2(2, 2), s, HORIZONTAL_ALIGNMENT_CENTER, 42, 13, Color(0, 0, 0, 0.8))
 			draw_string(font, at, s, HORIZONTAL_ALIGNMENT_CENTER, 42, 13, Color(1.0, 0.5, 0.42) if low else Color.WHITE)
-		draw_string(font, Vector2(24, 164), power, HORIZONTAL_ALIGNMENT_CENTER, 220, 14, Color(1.0, 0.55, 0.42) if power_bad else Color(0.78, 0.82, 0.92))
+		draw_string(font, Vector2(24, 164), power, HORIZONTAL_ALIGNMENT_CENTER, 162, 12, Color(1.0, 0.55, 0.42) if power_bad else Color(0.78, 0.82, 0.92))
 
 func _update_hud(delta: float) -> void:
 	if _hud == null or not is_instance_valid(_hud):

@@ -1,16 +1,26 @@
 extends KitMenu
 class_name SupplyShop
-## The morning supply order. Left: everything the rover sells today. Right: what the picked item does,
-## how heavy the rover is, what is on it, and SEND.
+## The morning supply order, typed into an old CRT terminal and radioed out as a distress call.
+## This node draws the two screens (one phosphor shader over everything); the child `_case` draws the machine.
 ## Pure view + input: every rule lives in GameManager (GameManager.why_not says why something can't be added).
 
 signal deploy_confirmed
 
-const LIST := Rect2(32, 84, 748, 604)
-const CARD := Rect2(796, 84, 452, 268)
-const NOTE := Rect2(796, 364, 452, 62)
-const ORDER := Rect2(796, 438, 452, 250)
-const ROW := 68.0
+const LIST := Rect2(84, 124, 808, 276)
+const SIDE := Rect2(968, 56, 264, 160)
+const ON := Color.WHITE        ## the shader turns brightness into phosphor
+const HALF := Color(0.5, 0.5, 0.5)
+const OFF := Color.BLACK
+const CASE := preload("res://sprites/ui/kit/terminal.png")
+const CRT := """
+shader_type canvas_item;
+void fragment(){
+	float l = max(COLOR.r, max(COLOR.g, COLOR.b));
+	vec3 c = mix(vec3(0.03, 0.09, 0.07), vec3(0.52, 1.0, 0.6), l);
+	c *= mod(floor(FRAGCOORD.y * 0.5), 2.0) < 0.5 ? 0.86 : 1.0;
+	COLOR = vec4(c, COLOR.a);
+}"""
+const ROW := 46.0
 const HEAD := 34.0
 const TITLES := {"core": "ALWAYS IN STOCK", "rot": "TODAY ONLY", "brew": "GARDEN AND BREWING", "special": "SPECIAL ORDER: ONE A DAY"}
 
@@ -27,8 +37,10 @@ var _scroll_to := 0.0
 var _pop: Array[float] = []
 var _deny: Array[float] = []
 var _bar := 0.0                ## smoothed load bar
+var _t := 0.0
+var _case: Control
+var _sent: Array = []          ## what went out, shown while the doors close
 var show_note := true          ## the tutorial puts its own box there
-var _fly: Array = []           ## [entry, from, age]
 var _prefilled := false
 var _sfx: AudioStreamPlayer
 
@@ -43,6 +55,15 @@ func _ready() -> void:
 	add_child(_sfx)
 	_refresh_items()
 	_bar = _load_frac()
+	material = ShaderMaterial.new()
+	(material as ShaderMaterial).shader = Shader.new()
+	(material as ShaderMaterial).shader.code = CRT
+	_case = Control.new()
+	_case.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_case.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_case.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_case.draw.connect(_draw_case)
+	add_child(_case)
 
 func _refresh_items() -> void:
 	if GameManager.offer.is_empty():
@@ -81,13 +102,13 @@ func _section(id: String) -> String:
 func region(part: String) -> Rect2:
 	match part:
 		"load":
-			return to_screen(ORDER)
+			return to_screen(SIDE)
 		"card":
-			return to_screen(CARD)
-	return to_screen(LIST)
+			return to_screen(SIDE)
+	return to_screen(Rect2(56, 48, 864, 560))
 
 func _view() -> Rect2:
-	return LIST.grow(-12)
+	return LIST
 
 func _load_frac() -> float:
 	return GameManager.load_used() / maxf(1.0, GameManager.budget_for_day(GameManager.current_sol))
@@ -95,156 +116,145 @@ func _load_frac() -> float:
 func _process(delta: float) -> void:
 	_scroll_to = clampf(_scroll_to, 0.0, maxf(0.0, _content_h - _view().size.y))
 	_scroll = lerpf(_scroll, _scroll_to, 1.0 - exp(-16.0 * delta))
-	_bar = lerpf(_bar, _load_frac(), 1.0 - exp(-10.0 * delta))
+	if not is_closing:
+		_bar = lerpf(_bar, _load_frac(), 1.0 - exp(-10.0 * delta))
 	for i in items.size():
 		_pop[i] = move_toward(_pop[i], 0.0, delta * 4.0)
 		_deny[i] = move_toward(_deny[i], 0.0, delta * 1.2)
-	for f in _fly:
-		f[2] += delta * 2.6
-	_fly = _fly.filter(func(f: Array) -> bool: return f[2] < 1.0)
+	_t += delta
 	queue_redraw()
 
 # ------------------------------------------------------------------ drawing
+func line(at: Vector2, s: String, fs: int, col := ON, w := -1.0, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
+	while w > 0.0 and fs > 10 and width(s, fs) > w:
+		fs -= 1
+	draw_string(font, at, s, align, w, fs, col)
+
+## A key on the screen: [ TEXT ], inverse video when it is picked.
+func key(r: Rect2, s: String, fs: int, action: String, enabled := true, lit := false, arg: Variant = 0, flip := false) -> void:
+	var on := enabled and (lit or r.has_point(mouse))
+	var fg := OFF if flip else (ON if enabled else HALF)
+	if on:
+		draw_rect(r, fg)
+	else:
+		draw_rect(r.grow(-1), Color(fg, 1.0 if enabled else 0.5), false, 2.0)
+	line(Vector2(r.position.x + 4, r.get_center().y + fs * 0.36), s, fs, (ON if flip else OFF) if on else Color(fg, 1.0 if enabled else 0.6), r.size.x - 8, HORIZONTAL_ALIGNMENT_CENTER)
+	hits.append([r, action, arg])
+
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.075, 0.08, 0.115))
+	draw_rect(Rect2(Vector2.ZERO, size), OFF)
 	begin()
-	text(Vector2(40, 58), "SUPPLY ROVER", 32, CREAM)
-	text(Vector2(796, 58), "DAY %d" % GameManager.shown_day(), 32, GOLD, 452, HORIZONTAL_ALIGNMENT_RIGHT)
-	box("panel", LIST)
-	_draw_list()
-	_draw_card()
-	_draw_note()
-	_draw_order()
-	for f in _fly:
-		var k: float = 1.0 - pow(1.0 - f[2], 2.0)
-		var to := Vector2(ORDER.position.x + 60, ORDER.position.y + 130)
-		var p: Vector2 = (f[1] as Vector2).lerp(to, k) - Vector2(0, sin(k * PI) * 70.0)
-		entry_icon(f[0], Rect2(p - Vector2(20, 20), Vector2(40, 40)), 1.0 - k * 0.4)
+	if is_closing:
+		_draw_sending()
+	else:
+		_draw_list()
+		draw_rect(Rect2(56, 48, 864, 76), OFF)     # rows scroll under the header and the footer
+		draw_rect(Rect2(56, 400, 864, 208), OFF)
+		line(Vector2(84, 98), "EMERGENCY SUPPLY LINK", 24)
+		line(Vector2(84, 98), "DAY %d" % GameManager.shown_day(), 24, ON, 808, HORIZONTAL_ALIGNMENT_RIGHT)
+		draw_rect(Rect2(84, 110, 808, 2), ON)
+		draw_rect(Rect2(84, 406, 808, 2), HALF)
+		if _content_h > LIST.size.y:
+			var h := LIST.size.y * LIST.size.y / _content_h
+			draw_rect(Rect2(888, LIST.position.y + _scroll / (_content_h - LIST.size.y) * (LIST.size.y - h), 4, h), HALF)
+		_draw_detail()
+		_draw_keys()
+	_draw_side()
 
 func _draw_list() -> void:
-	var v := _view()
-	var rows: Array = []
 	var last := ""
-	draw_rect(Rect2(v.position.x, v.position.y, v.size.x, v.size.y), Color(0.06, 0.07, 0.1, 0.5))
 	for i in items.size():
-		var y := v.position.y + _tops[i] - _scroll
+		var y := LIST.position.y + _tops[i] - _scroll
 		var sec := _section(items[i].id)
-		if sec != last and GameManager.endless and y - HEAD > v.position.y - HEAD and y - 8 < v.end.y:
-			text(Vector2(v.position.x + 10, y - 10), TITLES[sec], 16, GOLD)
+		if sec != last and GameManager.endless and y > LIST.position.y and y - HEAD < LIST.end.y:
+			line(Vector2(LIST.position.x, y - 9), "-- " + TITLES[sec], 14, HALF)
 			if sec == "special":
-				button(Rect2(v.end.x - 150, y - HEAD + 3, 62, 28), "<", 16, "special", true, false, -1)
-				button(Rect2(v.end.x - 84, y - HEAD + 3, 62, 28), ">", 16, "special", true, false, 1)
+				key(Rect2(766, y - HEAD + 4, 50, 26), "<", 14, "special", true, false, -1)
+				key(Rect2(822, y - HEAD + 4, 50, 26), ">", 14, "special", true, false, 1)
 		last = sec
-		if y + ROW > v.position.y and y < v.end.y:
-			rows.append(i)
-	for i in rows:
-		_draw_row(i, Rect2(v.position.x, v.position.y + _tops[i] - _scroll, v.size.x - 14, ROW - 4))
-	# rows that stick out are covered by the frame around the list
-	var bg := Color(0.075, 0.08, 0.115)
-	draw_rect(Rect2(LIST.position.x - 4, LIST.position.y - ROW, LIST.size.x + 8, ROW), bg)
-	draw_rect(Rect2(LIST.position.x - 4, LIST.end.y, LIST.size.x + 8, ROW), bg)
-	var edge := Color(0.14, 0.165, 0.22)
-	draw_rect(Rect2(LIST.position.x + 9, LIST.position.y + 3, LIST.size.x - 18, 9), edge)
-	draw_rect(Rect2(LIST.position.x + 9, LIST.end.y - 15, LIST.size.x - 18, 9), edge)
-	text(Vector2(40, 58), "SUPPLY ROVER", 32, CREAM)
-	if _content_h > v.size.y:
-		var h := v.size.y * v.size.y / _content_h
-		var at := _scroll / (_content_h - v.size.y) * (v.size.y - h)
-		draw_rect(Rect2(v.end.x - 9, v.position.y, 6, v.size.y), Color(0, 0, 0, 0.45))
-		draw_rect(Rect2(v.end.x - 9, v.position.y + at, 6, h), DIM)
+		if y + ROW > LIST.position.y and y < LIST.end.y and _t * 40.0 > i:   # the list prints itself, top to bottom
+			_draw_row(i, Rect2(LIST.position.x, y, LIST.size.x - 14, ROW - 2))
 
 func _draw_row(i: int, r: Rect2) -> void:
 	var it := items[i]
 	var sel := i == selected_index and not on_buttons
 	var n := GameManager.refundable(it.id)
 	var why := GameManager.why_not(it.id)
-	box("card_on" if sel else "card", r)
-	var faded := why != "" and n == 0
-	hits.append([r.intersection(_view()), "row", i])
-	entry_icon({"kind": "item", "id": it.id}, Rect2(r.position + Vector2(10, 4), Vector2(66, r.size.y - 8)), 0.45 if faded else 1.0)
-	var x := r.position.x + 90
-	text(Vector2(x, r.position.y + 28), it.name.to_upper(), 19, DIM if faded else CREAM, 300)
-	var sub := "%d KG" % int(it.cost)
-	var owned := GameManager.get_item_count(it.id) - n
-	if owned > 0:
-		sub += "     GOT %d ALREADY" % owned
-	text(Vector2(x, r.position.y + 50), sub, 14, DIM)
-	if GameManager.is_new(it.id):
-		text(Vector2(x + 316, r.position.y + 28), "NEW", 14, GOLD)
+	var fg := OFF if sel else (HALF if why != "" and n == 0 else ON)
+	if sel:
+		draw_rect(r, ON)
+	hits.append([r.intersection(LIST), "row", i])
+	var y := r.get_center().y + 7
+	line(Vector2(r.position.x + 10, y), (">" if sel else " "), 20, fg)
+	line(Vector2(r.position.x + 36, y), it.name.to_upper() + ("  *NEW*" if GameManager.is_new(it.id) else ""), 20, fg, 300)
+	line(Vector2(r.position.x + 340, y), "%d KG" % int(it.cost), 18, fg, 100, HORIZONTAL_ALIGNMENT_RIGHT)
 	if why != "":
 		var hot := _deny[i]
-		text(Vector2(x + 220 + sin(hot * 40.0) * 5.0 * hot, r.position.y + 50), why, 14, RED.lerp(Color.WHITE, hot * 0.5), 180, HORIZONTAL_ALIGNMENT_RIGHT)
-	var bx := r.end.x - 172
-	var by := r.position.y + 10
-	if by > _view().position.y - 20 and by + 44 < _view().end.y + 20:
-		button(Rect2(bx, by, 48, 44), "-", 24, "sub", n > 0, false, i)
-		button(Rect2(bx + 112, by, 48, 44), "+", 24, "add", why == "", false, i)
-	var fs := 24 + int(_pop[i] * 10.0)
-	text(Vector2(bx + 48, r.get_center().y + fs * 0.36), str(n), fs, GOLD if n > 0 else DIM, 64, HORIZONTAL_ALIGNMENT_CENTER)
+		line(Vector2(r.position.x + 456 + sin(hot * 40.0) * 5.0 * hot, y), why, 14, fg, 160)
+	if r.position.y > LIST.position.y - 12 and r.end.y < LIST.end.y + 12:
+		key(Rect2(r.end.x - 170, r.position.y + 5, 46, r.size.y - 10), "-", 20, "sub", n > 0, false, i, sel)
+		key(Rect2(r.end.x - 54, r.position.y + 5, 46, r.size.y - 10), "+", 20, "add", why == "", false, i, sel)
+	line(Vector2(r.end.x - 124, y), str(n), 20 + int(_pop[i] * 8.0), fg, 70, HORIZONTAL_ALIGNMENT_CENTER)
 
-func _draw_card() -> void:
-	box("panel", CARD)
+func _draw_detail() -> void:
 	if items.is_empty():
 		return
 	var it := items[selected_index]
-	var pic := Rect2(CARD.position + Vector2(20, 22), Vector2(132, 132))
-	box("slot", pic)
-	entry_icon({"kind": "item", "id": it.id}, pic.grow(-14))
-	var x := pic.end.x + 18
-	text(Vector2(x, CARD.position.y + 48), it.name.to_upper(), 24, GOLD, CARD.end.x - x - 20)
-	var y := CARD.position.y + 78
-	for s in it.stat_line().split("  "):
-		if s.strip_edges() not in [""] and not s.strip_edges().begins_with("MAX "):
-			text(Vector2(x, y), s.strip_edges(), 16, CREAM, CARD.end.x - x - 20)
-			y += 22
+	entry_icon({"kind": "item", "id": it.id}, Rect2(84, 416, 128, 100))
 	var lim := GameManager.max_for(it.id)
-	text(Vector2(x, y), "NO LIMIT" if lim >= 999 else "MAX %d PER ORDER" % lim, 16, DIM, CARD.end.x - x - 20)
-	para(Rect2(CARD.position + Vector2(22, 168), Vector2(CARD.size.x - 44, CARD.size.y - 186)), it.describe(), 16)
+	var own := GameManager.get_item_count(it.id) - GameManager.refundable(it.id)
+	line(Vector2(228, 434), "%s.  %s%s" % [it.stat_line().split("   ")[1] if it.stat_line().contains("   ") else it.name.to_upper(), "NO LIMIT" if lim >= 999 else "MAX %d PER ORDER" % lim, ".  GOT %d ALREADY" % own if own > 0 else ""], 14, HALF, 660)
+	para(Rect2(228, 442, 660, 76), it.describe(), 16, ON)
 
-func _draw_note() -> void:
-	if not show_note:
-		return
-	var s := MarsWeather.status_text
-	if GameManager.endless and not GameManager.forecast.is_empty():
-		s = "Forecast: " + GameManager.forecast_text()
-	para(NOTE.grow(-6), s, 15, DIM)
-
-func _draw_order() -> void:
-	box("panel", ORDER)
-	var x := ORDER.position.x + 22
-	var w := ORDER.size.x - 44
-	var used := int(GameManager.load_used())
-	var cap := int(GameManager.budget_for_day(GameManager.current_sol))
-	text(Vector2(x, ORDER.position.y + 40), "ROVER LOAD", 18)
-	text(Vector2(x, ORDER.position.y + 40), "%d / %d KG" % [used, cap], 18, GOLD, w, HORIZONTAL_ALIGNMENT_RIGHT)
-	var bar := Rect2(x, ORDER.position.y + 52, w, 26)
-	box("slot", bar)
-	var fill := snappedf((w - 12) * clampf(_bar, 0.0, 1.0), 3.0)
-	draw_rect(Rect2(bar.position + Vector2(6, 6), Vector2(fill, 14)), Color(0.86, 0.6, 0.22))
-	draw_rect(Rect2(bar.position + Vector2(6, 6), Vector2(fill, 4)), Color(1.0, 0.84, 0.45))
-	var ix := x
-	var shown := 0
-	for it in items:
-		var n := GameManager.refundable(it.id)
-		if n <= 0:
-			continue
-		shown += 1
-		if ix > x + w - 48:
-			continue
-		var r := Rect2(ix, ORDER.position.y + 92, 48, 48)
-		box("slot", r)
-		entry_icon({"kind": "item", "id": it.id}, r.grow(-7))
-		if n > 1:
-			text(r.end - Vector2(width(str(n), 14) + 5, 5), str(n), 14)
-		ix += 51
-	if shown == 0:
-		text(Vector2(x, ORDER.position.y + 122), "Nothing on it yet. Press + to load something.", 15, DIM, w)
-	var by := ORDER.position.y + 158
-	var extra := 2 if GameManager.endless else 1
-	button(Rect2(x, by, w - extra * 112, 64), "SEND ROVER", 24, "send", true, on_buttons and button_index == 0)
-	button(Rect2(x + w - 104, by, 104, 64), "CLEAR", 16, "clear", shown > 0, on_buttons and button_index == 1)
+func _draw_keys() -> void:
+	key(Rect2(84, 530, 380, 48), "SEND DISTRESS CALL", 20, "send", true, on_buttons and button_index == 0)
+	key(Rect2(480, 530, 150, 48), "CLEAR", 18, "clear", GameManager.load_used() > 0.0, on_buttons and button_index == 1)
 	if GameManager.endless:
-		button(Rect2(x + w - 216, by, 104, 64), "NEW STOCK %dKG" % int(GameManager.reroll_cost()), 14, "reroll", GameManager.mass_budget + _rotating_refund() >= GameManager.reroll_cost(), on_buttons and button_index == 2)
+		key(Rect2(646, 530, 246, 48), "NEW STOCK -%d KG" % int(GameManager.reroll_cost()), 16, "reroll", GameManager.mass_budget + _rotating_refund() >= GameManager.reroll_cost(), on_buttons and button_index == 2)
+	elif fmod(_t, 1.0) < 0.5:
+		draw_rect(Rect2(648, 546, 11, 20), ON)   # cursor
+
+func _draw_sending() -> void:
+	var out := ["MAYDAY  MAYDAY  MAYDAY", "", "THIS IS HELLAS BASE. ONE ALIVE.", "PLEASE SEND:"] + _sent.slice(0, 7) + ["", "IS ANYONE THERE_"]
+	var left := int(_t * 260.0)
+	for i in out.size():
+		if left <= 0:
+			break
+		line(Vector2(84, 106 + i * 36), (out[i] as String).left(left), 28 if i == 0 else 20)
+		left -= (out[i] as String).length() + 1
+
+## The small screen: rover weight, and the radio carrier underneath.
+func _draw_side() -> void:
+	var x := SIDE.position.x + 18
+	var w := SIDE.size.x - 36
+	line(Vector2(x, 86), "SIGNAL OUT" if is_closing else "ROVER LOAD", 15)
+	if not is_closing:
+		line(Vector2(x, 142), "%d / %d KG" % [int(GameManager.load_used()), int(GameManager.budget_for_day(GameManager.current_sol))], 16, ON, w, HORIZONTAL_ALIGNMENT_CENTER)
+		for i in 19:
+			var c := Rect2(x + i * 12, 98, 9, 22)
+			if float(i) / 19.0 < _bar - 0.001:
+				draw_rect(c, ON)
+			else:
+				draw_rect(c.grow(-1), Color(HALF, 0.6), false, 1.0)
+	var amp := 26.0 if is_closing else 7.0
+	var mid := 142.0 if is_closing else 178.0
+	var prev := Vector2(x, mid)
+	for i in range(1, 58):
+		var u := i / 57.0
+		var p := Vector2(x + u * w, mid + sin(u * 34.0 - _t * 9.0) * amp * sin(u * PI) * (0.6 + 0.4 * sin(u * 9.0 + _t * 3.0)))
+		draw_line(prev, p, ON, 2.0)
+		prev = p
+
+func _draw_case() -> void:
+	_case.draw_set_transform(canvas_origin(), 0.0, Vector2.ONE * canvas_scale())
+	_case.draw_texture_rect(CASE, Rect2(Vector2.ZERO, VIEW), false)
+	var s := "" if not show_note else MarsWeather.status_text
+	if show_note and GameManager.endless and not GameManager.forecast.is_empty():
+		s = GameManager.forecast_text()
+	var fs := 13
+	while fs > 9 and font.get_multiline_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, 108, fs).y > 96:
+		fs -= 1
+	_case.draw_multiline_string(font, Vector2(1102, 476), s, HORIZONTAL_ALIGNMENT_LEFT, 108, fs, 7, Color(0.3, 0.2, 0.3))
 
 func _rotating_refund() -> float:
 	var r := 0.0
@@ -338,8 +348,6 @@ func _change(i: int, dir: int) -> void:
 	if GameManager.try_add(id) if dir > 0 else GameManager.try_remove(id):
 		_pop[i] = 1.0
 		_beep(1.35 if dir > 0 else 0.9)
-		if dir > 0:
-			_fly.append([{"kind": "item", "id": id}, Vector2(LIST.position.x + 60, _view().position.y + _tops[i] - _scroll + 30), 0.0])
 		SaveManager.request_checkpoint("shop")
 	else:
 		if dir > 0:
@@ -360,11 +368,11 @@ func _press(what: String) -> void:
 	match what:
 		"send":
 			is_closing = true
-			_fly.clear()
+			_t = 0.0
+			for it in items:   # sending empties the order, so the screen keeps its own copy until the doors are shut
+				if GameManager.refundable(it.id) > 0:
+					_sent.append("%d X %s" % [GameManager.refundable(it.id), it.name.to_upper()])
 			_beep(0.7)
-			# Stop redrawing: sending empties the order, and the sheet has to stay exactly as it is
-			# until the blast doors have closed over it.
-			set_process(false)
 			deploy_confirmed.emit()
 		"clear":
 			GameManager.clear_order()

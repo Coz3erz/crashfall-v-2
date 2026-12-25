@@ -395,11 +395,11 @@ class Overlay extends Control:
 ## Sprites at fixed world positions (one per grid cell, picked by hash), so walking moves you past them.
 class WorldFx extends Node2D:
 	const HAZE := preload("res://sprites/fx/haze.png")
-	const ION := preload("res://sprites/fx/ion.png")
 	var kind := ""
 	var t := 0.0
 	var fade := 0.0
 	var ending := false
+	var _next := 0.0
 
 	func _ready() -> void:
 		z_index = 70
@@ -410,30 +410,132 @@ class WorldFx extends Node2D:
 		fade = move_toward(fade, 0.0 if ending else 1.0, d)
 		if ending and fade <= 0.0:
 			queue_free()
+		if kind == "Ion Static":
+			_next -= d
+			if _next <= 0.0 and not ending:
+				_next = randf_range(0.05, 0.45)
+				var view := get_canvas_transform().affine_inverse() * get_viewport_rect()
+				var b := Bolt.new()
+				add_child(b)
+				b.position = (view.position + view.size * Vector2(randf(), randf()) - Bolt.GRID * 2.0).snapped(Vector2(4, 4))
+			return
 		queue_redraw()
 
 	func _h(c: Vector2i, salt: int) -> float:
 		return float(absi(hash([c.x, c.y, salt])) % 1000) / 1000.0
 
 	func _draw() -> void:
+		if kind != "Perchlorate Haze":
+			return
 		var view := get_canvas_transform().affine_inverse() * get_viewport_rect()
-		var haze := kind == "Perchlorate Haze"
-		var cell := Vector2(560, 380) if haze else Vector2(300, 260)
-		var drift := Vector2(t * 22.0, 0.0) if haze else Vector2.ZERO   # wind
-		view = view.grow(480.0 if haze else 170.0)
+		var cell := Vector2(560, 380)
+		var drift := Vector2(t * 22.0, 0.0)   # wind
+		view = view.grow(480.0)
 		var a := Vector2i(((view.position - drift) / cell).floor())
 		var b := Vector2i(((view.end - drift) / cell).floor())
 		for y in range(a.y, b.y + 1):
 			for x in range(a.x, b.x + 1):
 				var c := Vector2i(x, y)
-				if haze:
-					var at := Vector2(c) * cell + drift + Vector2(_h(c, 1) * 200.0, _h(c, 2) * 160.0 + sin(t * 0.7 + _h(c, 3) * TAU) * 14.0)
-					draw_texture_rect_region(HAZE, Rect2(at.snapped(Vector2(4, 4)), Vector2(448, 224)), Rect2(int(_h(c, 4) * 3.0) * 112, 0, 112, 56), Color(1, 1, 1, (0.45 + 0.25 * _h(c, 5)) * fade))
-					continue
-				var beat := t * 0.8 + _h(c, 6) * 9.0
-				var frame := int(fposmod(beat, 1.0) * 20.0)   # six frames of spark, then a pause
-				if frame < 6:
-					var n := int(beat) * 7
-					var at := Vector2(c) * cell + Vector2(_h(c, n + 11) * 140.0, _h(c, n + 12) * 100.0)
-					draw_texture_rect_region(ION, Rect2(at.snapped(Vector2(4, 4)), Vector2(160, 160)), Rect2(frame * 40, int(_h(c, n + 13) * 3.0) * 40, 40, 40), Color(1, 1, 1, fade))
+				var at := Vector2(c) * cell + drift + Vector2(_h(c, 1) * 200.0, _h(c, 2) * 160.0 + sin(t * 0.7 + _h(c, 3) * TAU) * 14.0)
+				draw_texture_rect_region(HAZE, Rect2(at.snapped(Vector2(4, 4)), Vector2(448, 224)), Rect2(int(_h(c, 4) * 3.0) * 112, 0, 112, 56), Color(1, 1, 1, (0.2 + 0.14 * _h(c, 5)) * fade))
+
+## One discharge, grown cell by cell on a coarse grid, never the same twice. Rules, a bit like Life:
+##   a live tip charges one free neighbour, leaning along its own heading and shying away from crowded cells;
+##   now and then a tip splits; side branches starve; when the leader is done the whole channel flashes back;
+##   then cells cool, and the ones with the fewest hot neighbours go out first.
+class Bolt extends Node2D:
+	const GRID := Vector2(110, 90)
+	const SHADER := """
+shader_type canvas_item;
+void fragment(){
+	float h = texture(TEXTURE, UV).r;
+	float n = 0.0;
+	for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++)
+		n = max(n, texture(TEXTURE, UV + vec2(float(x), float(y)) * TEXTURE_PIXEL_SIZE).r * (1.0 - 0.3 * length(vec2(float(x), float(y)))));
+	vec3 c = h > 0.72 ? vec3(1.0) : h > 0.42 ? vec3(0.72, 0.88, 1.0) : h > 0.16 ? vec3(0.42, 0.56, 1.0) : vec3(0.36, 0.3, 0.9);
+	COLOR = vec4(c, h > 0.16 ? 1.0 : floor(n * 4.0) * 0.09);
+}"""
+	static var _mat: ShaderMaterial
+	var _img := Image.create_empty(110, 90, false, Image.FORMAT_R8)
+	var _tex: ImageTexture
+	var _heat := {}          ## Vector2i -> 0..1
+	var _tips: Array = []    ## [cell, heading, life, main]
+	var _main: Array = []
+	var _clock := 0.0
+	var _flashes := randi_range(1, 3)
+
+	func _ready() -> void:
+		if _mat == null:
+			_mat = ShaderMaterial.new()
+			_mat.shader = Shader.new()
+			_mat.shader.code = SHADER
+		material = _mat
+		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		_tex = ImageTexture.create_from_image(_img)
+		var a := randf() * TAU
+		_tips.append([Vector2i(GRID * 0.5 - Vector2.from_angle(a) * 28.0), a, randi_range(34, 74), true])
+
+	func _crowd(c: Vector2i) -> int:
+		var n := 0
+		for y in range(-1, 2):
+			for x in range(-1, 2):
+				n += int((x != 0 or y != 0) and _heat.has(c + Vector2i(x, y)))
+		return n
+
+	func _grow() -> void:
+		for tip in _tips.duplicate():
+			var best := Vector2i.ZERO
+			var score := -INF
+			for y in range(-1, 2):
+				for x in range(-1, 2):
+					var c: Vector2i = tip[0] + Vector2i(x, y)
+					if (x == 0 and y == 0) or _heat.has(c) or not Rect2i(3, 3, 104, 84).has_point(c):
+						continue
+					var v := cos(Vector2(x, y).angle() - tip[1]) * 1.1 + randf() * 1.5 - 0.45 * _crowd(c)
+					if v > score:
+						score = v
+						best = Vector2i(x, y)
+			tip[2] -= 1
+			if best == Vector2i.ZERO or tip[2] <= 0:
+				_tips.erase(tip)
+				continue
+			tip[0] += best
+			tip[1] += randfn(0.0, 0.22)   # the heading wanders
+			_heat[tip[0]] = 0.7 if tip[3] else 0.45
+			if tip[3]:
+				_main.append(tip[0])
+			if randf() < (0.13 if tip[3] else 0.05):
+				_tips.append([tip[0], tip[1] + [-1.0, 1.0].pick_random() * randf_range(0.5, 1.2), randi_range(5, 22), false])
+
+	func _process(d: float) -> void:
+		_clock += d
+		if _clock < 0.016:
+			return
+		_clock = 0.0
+		if not _tips.is_empty():
+			for i in 7:
+				_grow()
+			if _tips.is_empty():
+				for c in _main:
+					_heat[c] = 1.0
+		else:
+			for c in _heat.keys():
+				_heat[c] -= randf_range(0.02, 0.07) + (0.05 if _crowd(c) < 2 else 0.0)
+				if _heat[c] <= 0.05:
+					_heat.erase(c)
+			if _flashes > 0 and randf() < 0.12:
+				_flashes -= 1
+				for c in _main:
+					if _heat.has(c):
+						_heat[c] = 1.0
+			if _heat.is_empty():
+				queue_free()
+		_img.fill(Color.BLACK)
+		for c in _heat:
+			_img.set_pixelv(c, Color(_heat[c], 0, 0))
+		_tex.update(_img)
+		queue_redraw()
+
+	func _draw() -> void:
+		draw_texture_rect(_tex, Rect2(Vector2.ZERO, GRID * 4.0), false)
 

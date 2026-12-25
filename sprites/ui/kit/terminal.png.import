@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cnnsf0bj758au"
-path="res://.godot/imported/ion.png-f69a2fcc9000dbf960c848b7aee3d49f.ctex"
+uid="uid://cekc71g373alk"
+path="res://.godot/imported/terminal.png-efef8addffea4027fde1e6c100899bd1.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://sprites/fx/ion.png"
-dest_files=["res://.godot/imported/ion.png-f69a2fcc9000dbf960c848b7aee3d49f.ctex"]
+source_file="res://sprites/ui/kit/terminal.png"
+dest_files=["res://.godot/imported/terminal.png-efef8addffea4027fde1e6c100899bd1.ctex"]
 
 [params]
 

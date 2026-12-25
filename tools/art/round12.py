@@ -22,14 +22,14 @@ class Cv:
         n=int(max(abs(x1-x0),abs(y1-y0),1))
         for i in range(n+1): s.r(round(x0+(x1-x0)*i/n),round(y0+(y1-y0)*i/n),t,t,c)
     def ball(s,cx,cy,rx,ry,ramp,bias=0.0):
-        n=len(ramp)
+        "Flat pixel-art blob: one body tone, a lit edge top-left, a shade edge bottom-right."
+        n=len(ramp); lo,md,hi=ramp[max(0,n//2-1)],ramp[n//2],ramp[min(n-1,n//2+1)]
         for y in range(int(cy-ry)-1,int(cy+ry)+2):
             for x in range(int(cx-rx)-1,int(cx+rx)+2):
                 dx,dy=(x+.5-cx)/rx,(y+.5-cy)/ry
-                d=dx*dx+dy*dy
-                if d<=1:
-                    l=.5-.38*dx-.5*dy-.18*d+bias
-                    s.p(x,y,ramp[max(0,min(n-1,int(l*n)))])
+                if dx*dx+dy*dy>1: continue
+                a,b=dx-1.6/rx,dy-1.6/ry; e,f=dx+1.3/rx,dy+1.3/ry
+                s.p(x,y,lo if a*a+b*b<=1 and (dx+1.8/rx)**2+(dy+1.8/ry)**2>1 else hi if e*e+f*f<=1 and a*a+b*b>1 else md)
     def outline(s,c=OUT):
         q=[(x,y) for y in range(s.h) for x in range(s.w) if s.a[x,y][3]==0 and any(s.g(x+i,y+j)[3]>200 and s.g(x+i,y+j)!=c for i,j in((1,0),(-1,0),(0,1),(0,-1)))]
         for x,y in q: s.a[x,y]=c
@@ -44,14 +44,17 @@ def sheet(fr,path):
 # ------------------------------------------------------------------ dust devil: 8 looping frames, 136 x 176
 def devil(k,N=8):
     c=Cv(136,176); T=2*math.pi; ph=k/N; base=164; top=38
-    mid=lambda u: 68+math.sin(T*(u*.9-ph))*(2+7*u)+math.sin(T*(u*.45+.1))*5*u
-    wid=lambda u: 5+31*u**1.45+1.2*math.sin(T*(u*6-ph))
-    def crown(front):
-        for j in range(16):
-            a=T*(j+2*ph)/16
-            if (math.sin(a)>0)!=front: continue
-            r=9+(3 if j%2 else 0)+2*math.sin(a)
-            c.ball(mid(1)+math.cos(a)*42,30+math.sin(a)*10,r*1.25,r,DUST[1:] if front else DUST[:5],.05 if front else -.08)
+    mid=lambda u: 68+math.sin(T*(min(u,1)*.9-ph))*(2+6*min(u,1))+math.sin(T*(min(u,1)*.45+.1))*5*min(u,1)
+    wid=lambda u: 5+31*u**1.45+1.2*math.sin(T*(u*6-ph)) if u<=1 else 36+1.2*math.sin(-T*ph)+(u-1)*70
+    def swoosh(cx,cy,rx,ry,a0,ln,th,ramp,front):         # one tapered brush stroke of dust around the funnel
+        n=int(rx*ln)+2
+        for i in range(n):
+            t=i/n; a=a0+ln*t
+            if (math.sin(a)>=0)!=front: continue
+            h=max(1,round(th*math.sin(math.pi*min(1,t*1.15+.02))**.6)) if t<.87 else 1
+            x=cx+math.cos(a)*rx*(1+.10*t); y=cy+math.sin(a)*ry-t*2
+            c.r(x,y-h//2,1,h,ramp[1]); c.p(x,y-h//2,ramp[2])
+            if h>2: c.p(x,y-h//2+h-1,ramp[0])
     def rocks(front):
         rr=random.Random(5)
         for j in range(20):
@@ -59,12 +62,24 @@ def devil(k,N=8):
             if (math.sin(a)>0)!=front: continue
             x,y=mid(u)+math.cos(a)*(wid(u)+7+4*a0),base-u*(base-top)+math.sin(a)*3
             c.r(x,y,s+1,s,OUT if s>1 else DUST[0]); c.r(x,y,s,max(1,s-1),STEEL[4] if front else DUST[1])
-    crown(False); rocks(False)
-    for y in range(top-8,base+3):
-        u=max(0,min(1,(base-y)/(base-top))); m,w=mid(u),wid(u)
+    def rings(front):
+        dk,lt=(DUST[2:5],DUST[3:6]) if front else (DUST[:3],DUST[1:4])
+        for q,(rx,ry,y,ln,th) in enumerate(((58,9,20,1.5,4),(50,8,30,1.2,3))):
+            for j in range(4): swoosh(mid(1),y,rx,ry,T*(j+ph)/4+q*.7,ln,th,lt if q else dk,front)
+        for q,(rx,ry,y,ln,th) in enumerate(((50,8,164,1.3,3),(36,6,162,1.4,5),(22,4,159,1.5,5))):
+            for j in range(4): swoosh(68,y,rx,ry,T*(j+ph)/4+q*.9,ln,th,(DUST[1:4],DUST[2:5],DUST[3:6])[q] if front else DUST[q//2:3+q//2],front)
+    rings(False); rocks(False)
+    ry0=16; m,w=mid(1.2),wid(1.2)
+    for y in range(ry0-9,ry0+9):                                 # looking into the mouth of the funnel
+        for x in range(int(m-w),int(m+w)+1):
+            dx,dy=(x+.5-m)/w,(y+.5-ry0)/8
+            d=dx*dx+dy*dy
+            if d<1: q=(math.atan2(dy,dx)/T*2+d*1.6-2*ph)%1; c.p(x,y,DUST[2] if q<.2 else DUST[1] if q<.55 else DUST[0])
+    for y in range(8,base+3):
+        u=max(0,min(1.2,(base-y)/(base-top))); m,w=mid(u),wid(u)
         for x in range(int(m-w)-1,int(m+w)+2):
             s=(x+.5-m)/w
-            if abs(s)>1: continue
+            if abs(s)>1 or (y<ry0+8 and y<ry0+8*math.sqrt(1-s*s)+(1 if (x//3+k)%3 else -1)): continue
             th=math.asin(s)/math.pi
             b=(th*1.0+u*5.5+.35*math.sin(u*9)-ph)%1; b2=(th*2+u*13-2*ph)%1
             l=.60-.42*s-.25*s*s
@@ -75,50 +90,41 @@ def devil(k,N=8):
             elif b2>.88: l-=.10
             if abs(s)>.86 and b>.55 and (x+y)%2: continue
             c.p(x,y,DUST[max(0,min(6,int(l*7)))])
-    rocks(True); crown(True)
-    for lay in range(2):                                     # boiling skirt at the foot
-        for j in range(14):
-            a=T*(j+2*ph)/14
-            if (math.sin(a)>0)!=bool(lay): continue
-            r=5+(2 if j%2 else 0)+1.5*math.sin(a)
-            c.ball(68+math.cos(a)*30,162+math.sin(a)*6,r*1.4,r,DUST[1:6] if lay else DUST[:4])
+    rocks(True); rings(True)
+    rr=random.Random(3)
+    for j in range(16):                                          # grit thrown up from the ground
+        a=rr.random(); h=(a+ph)%1; x=68+(rr.choice([-1,1]))*(20+rr.random()*30+h*10); c.r(x,166-h*26*rr.random()-2,2,1 if h>.5 else 2,DUST[3 if j%2 else 4])
     c.outline(DUST[0]); return c
 sheet([devil(k) for k in range(8)],'sprites/fx/devil.png')
 sh=Cv(120,34)
 for y in range(34):
     for x in range(120):
         d=((x-59.5)/60)**2+((y-16.5)/17)**2
-        if d<.45 or (d<.72 and (x+y)%2==0) or (d<1 and x%2==0 and y%2==0): sh.p(x,y,(20,8,10,130))
+        if d<1: sh.p(x,y,(40,14,18,120 if d<.5 else 60))
 sh.im.save('sprites/fx/devil_shadow.png')
 # ------------------------------------------------------------------ haze banks (3) and ion arcs (3 x 6 frames)
 fr=[]
-for v in range(3):
-    c=Cv(112,56); rr=random.Random(40+v)
-    pts=sorted([(56+rr.uniform(-38,38),30+rr.uniform(-9,9)) for _ in range(17)],key=lambda p:p[1])
-    for x,y in pts:
-        r=(13-abs(x-56)*.17)*rr.uniform(.85,1.2); c.ball(x,y,r*1.35,r,ACID)
-    for y in range(56):
+A=R('7d7a2c a39f3c c4bf56 dfdc84')
+# hand-placed humps: x, half width, height. Flat tones, lit rim on top, torn flat underside.
+for v,H in enumerate((((18,15,12),(38,17,24),(62,20,33),(84,15,20),(99,11,10)),((14,12,9),(32,18,28),(54,14,19),(77,20,30),(99,12,13)),((20,17,17),(45,13,13),(66,21,31),(90,17,22)))):
+    c=Cv(112,56); rr=random.Random(40+v); topy=[99]*112; own=[0]*112
+    for i,(hx,hw,hh) in enumerate(H):
         for x in range(112):
-            if c.g(x,y)[3] and y>40 and (x+y)%2==0: c.a[x,y]=(0,0,0,0)
-    c.outline(ACID[0]); fr.append(c)
+            t=abs(x+.5-hx)/hw
+            if t<1:
+                y=44-round(hh*(1-t**2.8))
+                if y<topy[x]: topy[x]=y; own[x]=i
+    foot=[44+((x//5)*7+v*3)%4 for x in range(112)]
+    for x in range(112):
+        if topy[x]>44: continue
+        hx,hw,hh=H[own[x]]; k=(x-hx)/hw
+        for y in range(topy[x],foot[x]):
+            d=y-topy[x]; c.p(x,y,A[3] if d<(3 if k<.2 else 1) else A[2] if d<(11 if k<.1 else 5) else A[1] if y<40-((x//4)%2) else A[0])
+        if x and own[x]!=own[x-1]:
+            for y in range(topy[x]+1,min(38,topy[x]+9)): c.p(x,y,A[1])
+    for _ in range(7): w=rr.randint(7,18); x=rr.randint(6,104-w); y=rr.randint(47,53); c.r(x,y,w,1,A[1]); c.r(x+3,y+1,w-6,1,A[0])
+    fr.append(c)
 sheet(fr,'sprites/fx/haze.png')
-ION=R('1b2a86 3a62e0 6fb4ff c8ecff ffffff'); im=Image.new('RGBA',(40*6,40*3))
-for v in range(3):
-    rr=random.Random(70+v); segs=[]
-    def grow(x,y,a,n,main):
-        for _ in range(n):
-            a2=a+rr.uniform(-.9,.9); l=rr.uniform(3,6); X,Y=x+math.cos(a2)*l,y+math.sin(a2)*l
-            segs.append((x,y,X,Y,main)); x,y=X,Y
-            if main and rr.random()<.45: grow(x,y,a+rr.choice([-1.1,1.1]),2,False)
-    a=rr.random()*6.28; grow(20,20,a,4,True); grow(20,20,a+math.pi,4,True)
-    for f in range(6):
-        c=Cv(40,40); keep=[.25,.6,1,1,.55,.2][f]
-        S=[s for i,s in enumerate(segs) if (math.hypot(s[0]-20,s[1]-20)<20*keep if f<4 else (i*7+f)%10<keep*10)]
-        for x,y,X,Y,m in S: c.line(x-1,y-1,X-1,Y-1,ION[0 if f>3 else 1],3 if m and f in(2,3) else 2)
-        for x,y,X,Y,m in S: c.line(x,y,X,Y,ION[[3,4,4,3,2,2][f]] if m else ION[3 if f<4 else 2])
-        if f in(1,2): c.ball(20,20,3,3,ION[3:])
-        im.paste(c.im,(f*40,v*40))
-im.save('sprites/fx/ion.png')
 # ------------------------------------------------------------------ soil (dry, wet) and crops (7 kinds x 4 stages, 28 x 36, feet at 14,35)
 fr=[]
 for wet in(0,1):
@@ -229,8 +235,7 @@ for y in range(132):
         l=2
         if x<9: l=1 if x not in(2,3) else 2
         n=math.sin(x*.21+math.sin(y*.13)*2)+math.sin(y*.17+x*.05)
-        if x>9 and n>1.55: l=3
-        if x>9 and n<-1.6: l=1
+        if x>9 and (x*31+y*17)%97==0: l=3
         c.p(x,y,L[l])
 c.r(9,0,1,132,L[0]); c.r(10,0,1,132,L[3]); c.r(0,0,100,1,L[3]); c.r(99,0,1,132,L[0]); c.r(0,131,100,1,L[0])
 for i in range(13,96,4): c.r(i,4,2,1,C('d8b48a')); c.r(i,127,2,1,C('d8b48a'))
@@ -245,86 +250,83 @@ for y in range(28):                                             # paper label
         if (x in(0,54) and y%3==0): continue
         c.p(20+x,16+y,C('e8d9b4') if (x*7+y*13)%29 else C('d4c294'))
 c.r(20,44,55,1,L[0]); c.r(75,17,1,28,L[0]); c.r(23,19,49,1,C('a8402e')); c.r(23,40,49,1,C('a8402e'))
-cx,cy=53,84                                                      # stamped emblem: Mars, its moon, a lander coming down
-for y in range(-29,30):
-    for x in range(-29,30):
-        d=math.hypot(x+.5,y+.5)
-        if 26<=d<28: c.p(cx+x,cy+y,BR[2 if x+y<0 else 1])
-        elif 25<=d<26: c.p(cx+x,cy+y,L[0])
-        elif d<25: c.p(cx+x,cy+y,C('1b1626') if (x*13+y*7)%61 else C('d8d0e8'))
-MARS=R('4e1a16 8a3420 c0562c e88a4a ffc484'); c.ball(cx-3,cy+7,16,16,MARS)
-for x,y,w in((-12,3,7),(-7,9,12),(-14,13,9),(2,14,8),(-3,1,6)): c.r(cx+x,cy+y,w,1,MARS[1]); c.r(cx+x+1,cy+y+1,w-3,1,MARS[1])
-c.r(cx-7,cy-8,8,2,C('fff0e4')); c.ball(cx-15,cy-14,3,3,STEEL[3:])
-c.art(cx+8,cy-19,["...k...","..kwk..",".kwbwk.",".kwwwk.","kwrwrwk","kk.y.kk","...o..."],dict(k=OUT,w=STEEL[6],b=C('58c4e8'),r=C('d8483a'),y=C('ffe07a'),o=C('ff8a2e')))
-for i in range(5): c.p(cx+11+(i%2),cy-11+i*2,C('c8b8a8'))
 c.r(80,0,6,132,OUT); c.r(81,0,4,132,C('2c2a34')); c.r(81,0,1,132,C('4a4856'))   # strap + clasp
 c.r(77,60,12,14,OUT); c.r(78,61,10,12,BR[2]); c.r(78,61,10,1,BR[3]); c.r(78,72,10,1,BR[0]); c.r(81,64,4,6,BR[0]); c.r(82,65,2,4,OUT)
 for _ in range(60): x,y=rr.randint(12,78),rr.choice([rr.randint(114,125),rr.randint(6,14)]); c.p(x,y,L[rr.choice([1,3])])
 c.im.save('sprites/ui/kit/journal_cover.png')
 # ------------------------------------------------------------------ facility roof seen from outside, 544 x 330 (airlock tunnel at 238..303)
-c=Cv(544,330); H=210; rr=random.Random(12)
-def slab(x,y,w,h,ramp,hi=5):
-    c.r(x,y,w,h,ramp[2]); c.r(x,y,w,2,ramp[hi-1]); c.r(x,y,2,h,ramp[3]); c.r(x+w-2,y,2,h,ramp[1]); c.r(x,y+h-3,w,3,ramp[1]); c.r(x,y+h-1,w,1,OUT)
-def roof(x0,y0,w,h):
-    slab(x0,y0,w,h,VIO)
-    for y in range(y0+6,y0+h-6,32):
-        for x in range(x0+6,x0+w-6,32):
-            ww,hh=min(31,x0+w-6-x),min(31,y0+h-6-y); t=VIO[2] if rr.random()<.72 else C('372c5c')
-            c.r(x,y,ww,hh,t); c.r(x,y,ww,1,VIO[3]); c.r(x,y,1,hh,VIO[3]); c.r(x,y+hh,ww,1,VIO[0]); c.r(x+ww,y,1,hh+1,VIO[0])
-            for a,b in((2,2),(ww-3,2),(2,hh-3),(ww-3,hh-3)): c.p(x+a,y+b,VIO[4])
-            if rr.random()<.2: c.line(x+5,y+9,x+16,y+20,VIO[1]); c.p(x+17,y+20,VIO[1])
-roof(0,0,544,H)
-c.r(0,H,544,14,VIO[1]); c.r(0,H,544,1,VIO[3])                     # front wall face
-for x in range(6,544,24): c.r(x,H+3,14,7,VIO[0]); c.r(x+1,H+4,12,5,C('e8a848') if rr.random()<.6 else C('2a2038')); c.r(x+1,H+4,12,1,C('ffdc8c') if c.g(x+3,H+6)==C('e8a848') else VIO[0])
-c.r(0,H+13,544,1,OUT)
-roof(236,H,70,104)                                                 # airlock tunnel
-c.r(236,310,70,9,VIO[1]); 
-for x in range(238,304): c.r(x,311,1,6,C('e8b43c') if ((x)//5)%2 else C('1c1824'))
-c.r(236,318,70,1,OUT); c.r(236,310,70,1,VIO[3])
-def panel(x,y,w,h):
-    c.r(x+3,y+4,w,h,VIO[0]); c.r(x-1,y-1,w+2,h+2,OUT); c.r(x,y,w,h,STEEL[4])
-    for j in range(y+2,y+h-3,9):
-        for i in range(x+2,x+w-5,11): c.r(i,j,10,8,C('1d3a7e')); c.r(i,j,10,1,C('4a7ad0')); c.r(i,j,1,8,C('2f58ac')); c.line(i+3,j+6,i+7,j+2,C('5c90e4'))
-for i in range(3): panel(24+i*62,22,57,39); panel(24+i*62,76,57,39)
-def dome(x,y,r):
-    c.ball(x+4,y+5,r+2,r+1,[VIO[0]]); c.ball(x,y,r+3,r+3,[OUT]); c.ball(x,y,r+2,r+2,STEEL[2:6]); c.ball(x,y,r-1,r-1,R('14304a 1e567a 3a8cb4 7cd0e8 d4faff'))
-    for a in range(0,180,45): t=math.radians(a); c.line(x-math.cos(t)*(r-2),y-math.sin(t)*(r-2),x+math.cos(t)*(r-2),y+math.sin(t)*(r-2),STEEL[2])
-dome(270,86,38); dome(214,166,15); dome(330,166,15)
-def fan(x,y):
-    c.r(x+2,y+3,34,34,VIO[0]); c.r(x-1,y-1,36,36,OUT); c.r(x,y,34,34,STEEL[3]); c.r(x,y,34,2,STEEL[5]); c.r(x,y+32,34,2,STEEL[1]); c.ball(x+17,y+17,14,14,[STEEL[0]])
-    for i in range(6): a=i*math.tau/6; leaf(c,x+17,y+17,math.cos(a)*12,math.sin(a)*12,2.2,STEEL)
-    c.ball(x+17,y+17,3.5,3.5,STEEL[3:])
-fan(352,24); fan(396,24); fan(352,70)
-c.ball(478,62,33,31,[VIO[0]]); c.ball(474,56,33,31,[OUT]); c.ball(474,56,32,30,STEEL[3:]); c.ball(478,60,24,22,STEEL[2:6]); c.line(474,56,494,34,OUT,4); c.line(475,57,494,35,STEEL[5],2); c.ball(496,34,4,4,R('8a2020 e84438 ffb0a0'))   # dish
-for y0,x0,x1 in((150,24,190),(158,24,190),(140,392,520),(148,392,520)): c.r(x0,y0,x1-x0,6,OUT); c.r(x0,y0+1,x1-x0,4,STEEL[4]); c.r(x0,y0+1,x1-x0,1,STEEL[6]); c.r(x0,y0+4,x1-x0,1,STEEL[2]); [c.r(x,y0-1,4,8,STEEL[2]) for x in range(x0+8,x1-6,40)]
-for x,y,w,h in((40,172,52,24),(108,174,34,22),(400,164,60,32),(474,166,34,28)):
-    c.r(x+3,y+4,w,h,VIO[0]); c.r(x-1,y-1,w+2,h+2,OUT); slab(x,y,w,h,STEEL)
-    for i in range(x+5,x+w-6,5): c.r(i,y+6,2,h-13,STEEL[0])
-    c.r(x+w-7,y+3,3,2,C('6cf08c'))
-for x,y in((8,8),(530,8),(8,198),(530,198)): c.r(x-1,y-1,8,8,OUT); c.ball(x+3,y+3,3,3,R('8a2020 e84438 ffb0a0'))
-for i in range(900):                                               # red dust drifted against the edges
-    e=rr.random()**2.4; x=rr.randint(0,543); y=int(e*26) if rr.random()<.5 else H-1-int(e*20)
-    if c.g(x,y)[3] and c.g(x,y)!=OUT: c.r(x,y,rr.choice([1,2,3]),1,C(rr.choice(['6e3424','854230','5a2a22'])))
-c.im.save('sprites/mars/facility.png')
+TS=Image.open('sprites/space station tileset/CosmicLegacy_PetricakeGamesPNG.png').convert('RGBA'); TS=TS.resize((TS.width//4,TS.height//4),0)
+im=Image.new('RGBA',(544,330)); rr=random.Random(4)
+def tile(tx,ty,x,y): im.alpha_composite(TS.crop((tx*16,ty*16,tx*16+16,ty*16+16)),(x,y))
+def frame(x0,y0,w,h,fill):                                          # w,h in tiles, wall ring + roof plates
+    for j in range(h):
+        for i in range(w):
+            ex=0 if i==0 else 3 if i==w-1 else None; ey=0 if j==0 else 3 if j==h-1 else None
+            if ex is None and ey is None: t=fill(i,j)
+            else: t=(ex if ex is not None else 1+i%2, ey if ey is not None else 1+j%2)
+            tile(t[0],t[1],x0+i*16,y0+j*16)
+def plates(i,j):
+    q=rr.random(); return (2,1) if q<.16 else (4,2) if q<.2 else (1,1)
+frame(240,192,4,8,lambda i,j:(1,1)); frame(0,0,34,14,plates)
+# open the seam where the airlock joins the hall
+for x in(256,272): tile(1,1,x,208); tile(1,1,x,192)
+# outside of the wall ring is see-through
+VOID=im.getpixel((0,0)); st=[(x,y) for x in range(544) for y in(0,223)]+[(x,y) for x in(0,543) for y in range(224)]+[(x,y) for x in(240,303) for y in range(224,320)]+[(x,319) for x in range(240,304)]; seen=set()
+while st:
+    x,y=st.pop()
+    if (x,y) in seen or not(0<=x<544 and 0<=y<330): continue
+    seen.add((x,y))
+    if im.getpixel((x,y))==VOID: im.putpixel((x,y),(0,0,0,0)); st+=[(x+1,y),(x-1,y),(x,y+1),(x,y-1)]
+bk=Image.new('RGBA',im.size)
+for q in((9,9,535,207),(249,200,295,311)): bk.paste(VOID,q)
+bk.alpha_composite(im); im.paste(bk)
+SH=C('33163f',120)
+def put(i,x,y): w=Image.new('RGBA',i.size); w.paste(SH,(0,0),i.split()[3].point(lambda a:255 if a>99 else 0)); im.alpha_composite(w,(x+3,y+4)); im.alpha_composite(i,(x,y))
+def module(n,w): m=Image.open('sprites/modules/pixel/%s.png'%n).convert('RGBA'); return m.crop((0,0,w,m.height))
+sol=module('solar',64)
+for x,y in((32,28),(104,28),(32,86),(104,86),(376,28),(448,28)): put(sol,x,y)
+put(module('comms',48),452,100)
+def vent(tx,ty,x,y): put(TS.crop((tx*16,ty*16,tx*16+16,ty*16+16)),x,y)
+for x in(208,224,304,320): vent(7,0,x,32)
+for x,y in((384,112),(400,112),(48,160),(64,160),(80,160)): vent(5,2,x,y)
+for x,y in((256,64),(272,64),(256,80),(272,80)): vent(11,0,x,y)
+for x,y in((176,176),(352,176),(480,176)): vent(6,0,x,y)
+c=Cv(544,330); c.im=im; c.a=im.load()
+for x0,y0,w,h in((0,212,240,5),(304,212,240,5)):                     # a hard strip of shade where the wall meets the ground
+    for y in range(y0,y0+h):
+        for x in range(x0+8,x0+w-8):
+            if c.g(x,y)[3]==0: c.p(x,y,C('33163f',150))
+for _ in range(34):                                                 # drifted sand, a few flat scoops along the walls
+    x=rr.randint(16,510); y=rr.choice([14,15,16,207,208,209]); w=rr.randint(5,18)
+    if 236<x+w and x<306 and y>200: continue
+    c.r(x,y,w,1,C('c8693f')); c.r(x+2,y+1 if y<100 else y-1,max(2,w-5),1,C('a34f33'))
+im.save('sprites/mars/facility.png')
+# ------------------------------------------------------------------ soil: a raked bed, three flat ridges, dry then wet
+fr=[]
+for P in(R('4a2118 7a3a24 a85a34 d08048'),R('2a1216 47201c 653024 8a4830')):
+    c=Cv(34,20); rr=random.Random(8)
+    for y in range(4,18): e=[4,2,1,0,0,0,0,0,0,0,0,1,2,4][y-4]; c.r(e,y,34-2*e,1,P[0])
+    for y,e in((5,4),(9,2),(13,3)):
+        c.r(e,y,34-2*e,3,P[1]); c.r(e+1,y,32-2*e,2,P[2])
+        x=e+2
+        while x<30-e: w=rr.randint(2,5); c.r(x,y,w,1,P[3]); x+=w+rr.randint(2,4)
+    for x,y in((1,3),(31,18),(6,18),(24,2)): c.r(x,y,2,1,P[2])
+    fr.append(c)
+sheet(fr,'sprites/garden/soil.png')
 # ------------------------------------------------------------------ gauges: frame (92 x 62) + liquids (4 x 10 x 26)
-c=Cv(92,62); c.r(2,3,90,59,(0,0,0,110)); c.r(0,0,90,59,OUT); c.r(1,1,88,57,STEEL[2]); c.r(1,1,88,1,STEEL[4]); c.r(1,1,1,57,STEEL[3]); c.r(1,57,88,1,STEEL[1]); c.r(88,1,1,57,STEEL[1])
-for x,y in((3,3),(84,3),(3,53),(84,53)): c.r(x,y,3,3,STEEL[0]); c.p(x,y,STEEL[5]); c.p(x+1,y+1,STEEL[4])
-for x,y,w in((20,1,9),(60,57,14),(1,20,1)): c.r(x,y,w,1,STEEL[5])
-for x,y in((31,48),(32,49),(33,49),(70,47),(71,48)): c.p(x,y,STEEL[1])
+c=Cv(72,62); c.r(2,3,70,59,(0,0,0,110)); c.r(0,0,70,59,OUT); c.r(1,1,68,57,STEEL[2]); c.r(1,1,68,1,STEEL[4]); c.r(1,1,1,57,STEEL[3]); c.r(1,57,68,1,STEEL[1]); c.r(68,1,1,57,STEEL[1])
+for x,y in((3,3),(65,3),(3,53),(65,53)): c.r(x,y,2,2,STEEL[0]); c.p(x,y,STEEL[5])
 IC=[["..www..",".w...w.","w.ww..w","w.w.w.w","w..w..w",".w...w.","..www.."],["...o...","..oo...","..oyo.o",".oyyooo","ooywyoo","oywwyo.",".oooo.."],[".rr.rr.","rprrrrr","rprrrrr","rrrrrrr",".rrrrr.","..rrr..","...r..."],["...ggg.","..ggg..",".ggg...",".gggggg","...ggg.","..gg...",".g....."]]
 PI=dict(w=C('8fdcff'),o=C('f07028'),y=C('ffc850'),r=C('e0404a'),p=C('ffb4b4'),g=C('8cf07a')); PI2=dict(PI,w=C('8fdcff'))
 for i in range(4):
-    x=8+i*20; c.r(x,5,14,30,OUT); c.r(x+1,6,12,28,STEEL[0]); c.r(x-1,4,16,2,STEEL[4]); c.r(x-1,33,16,3,STEEL[4]); c.r(x-1,35,16,1,STEEL[1]); c.r(x-1,4,16,1,STEEL[5])
-    for j in range(4): c.r(x+14,10+j*6,2 if j%2 else 3,1,STEEL[5])
+    x=7+i*15; c.r(x,5,11,30,OUT); c.r(x+1,6,9,28,STEEL[0]); c.r(x,4,11,1,STEEL[4]); c.r(x,35,11,1,STEEL[4]); c.r(x,36,11,1,STEEL[1])
     q=dict(PI); 
     if i==1: q['w']=C('fff2b0')
-    c.art(x+4,38,IC[i],dict(k=OUT,**q))
+    c.art(x+2,39,IC[i],dict(k=OUT,**q))
 c.im.save('sprites/ui/kit/gauges.png')
-im=Image.new('RGBA',(40,26))
-for i,P in enumerate([R('155a86 2492c4 5cd0f4 d0f8ff'),R('8a3010 d8601c ff9a3c ffe0a0'),R('6e1222 b82434 ee4c50 ffb8b0'),R('1e6a2c 3caa3c 84ea5c e0ffb8')]):
-    c=Cv(10,26); c.r(0,0,10,26,P[1]); c.r(1,0,3,26,P[2]); c.r(2,0,1,26,P[3]); c.r(8,0,2,26,P[0])
-    for y in range(3,26,7): c.p(6,y,P[2]); c.p(5,y+3,P[2])
-    im.paste(c.im,(i*10,0))
+im=Image.new('RGBA',(28,26))
+for i,P in enumerate([R('155a86 2492c4 5cd0f4'),R('8a3010 d8601c ff9a3c'),R('6e1222 b82434 ee4c50'),R('1e6a2c 3caa3c 84ea5c')]):
+    c=Cv(7,26); c.r(0,0,7,26,P[1]); c.r(1,0,1,26,P[2]); c.r(6,0,1,26,P[0]); im.paste(c.im,(i*7,0))
 im.save('sprites/ui/kit/gauge_fill.png')
 # ------------------------------------------------------------------ menu kit, nine-patch, saved at 3x
 def kit(n,w,h,f): c=Cv(w,h); f(c); c.im.resize((w*3,h*3),0).save('sprites/ui/kit/%s.png'%n)
@@ -338,3 +340,30 @@ def box(fill,hi,lo,riv=False,inset=False):
 kit('panel',24,24,box(STEEL[1],STEEL[3],C('10131d'),True)); kit('card',16,16,box(STEEL[2],STEEL[3],STEEL[1])); kit('card_on',16,16,box(C('4a4a5e'),C('f4c454'),C('a87824')))
 kit('slot',16,16,box(C('191d2b'),STEEL[3],C('0e111b'),inset=True)); kit('slot_on',16,16,box(C('39405a'),C('f4c454'),C('f4c454')))
 kit('btn',16,16,box(C('3e7a48'),C('74c070'),C('24502e'))); kit('btn_on',16,16,box(C('58a45c'),C('b4f09c'),C('2e6a3a'))); kit('btn_off',16,16,box(C('2c3144'),STEEL[3],C('1c202e'))); kit('tab',16,16,box(STEEL[3],STEEL[5],STEEL[2]))
+# ------------------------------------------------------------------ the supply terminal: an old beige CRT, 320 x 180, see-through screens
+P=R('4a2c4a 8a5f74 b58b92 d6b3a8 ecd3bd fdeacf'); c=Cv(320,180); rr=random.Random(2); CLR=(0,0,0,0)
+c.r(0,0,320,180,C('1c1230'))
+def soft(x,y,w,h,col,k=2):
+    for j in range(h):
+        e=max(0,k-min(j,h-1-j)); c.r(x+e,y+j,w-2*e,1,col)
+def hole(x,y,w,h):
+    soft(x-4,y-4,w+8,h+8,P[2],3); c.r(x-1,y+h+3,w+2,1,P[5]); c.r(x+w+3,y,1,h,P[4]); soft(x-2,y-2,w+4,h+4,P[0],3)
+    for j in range(h):
+        e=[5,3,2,1,1][min(j,h-1-j)] if min(j,h-1-j)<5 else 0
+        for i in range(x+e,x+w-e): c.a[i,y+j]=CLR
+soft(2,1,316,161,OUT,4); soft(3,2,314,159,P[3],4); c.r(7,3,306,2,P[5]); c.r(4,7,1,148,P[4]); c.r(315,7,1,148,P[2]); c.r(7,157,306,3,P[1])
+hole(14,12,216,140); hole(242,14,66,40)
+c.r(235,8,1,146,P[2]); c.r(236,8,1,146,P[5])
+for y in range(64,84,4): c.r(243,y,64,2,P[0]); c.r(243,y+2,64,1,P[5])          # speaker
+c.r(242,90,66,17,P[2]); c.r(243,91,64,15,P[4]); c.r(247,96,44,4,OUT); c.r(262,94,14,8,P[2]); c.r(263,97,12,2,OUT); c.r(296,96,6,4,P[1]); c.r(296,96,6,1,P[5]); c.r(247,102,4,2,C('78f0a0'))   # floppy drive
+KN=["..kkkk..",".khhhmk.","khmmmmdk","khmkkmdk","khmkkmdk","kmmkkddk",".kmddDk.","..kkkk.."]
+for x in(246,260): c.art(x,114,KN,dict(k=OUT,h=P[2],m=P[1],d=P[0],D=P[0]))
+c.r(274,113,32,34,P[1]); c.r(273,112,32,34,C('f6dc8c')); c.r(273,140,32,6,C('e0be68')); c.r(283,110,12,4,C('fff4d8'))         # taped note
+for y in(120,126,132): c.r(277,y+4,24,1,C('d8b460'))
+for y in(130,134,138,142): c.r(244,y,24,2,P[1]); c.r(244,y+2,24,1,P[5])
+for x,y,w in((60,4,9),(150,155,14),(300,58,5),(9,90,1)): c.r(x,y,w,1,P[2])
+c.r(0,162,320,18,OUT); c.r(12,164,296,16,P[2]); c.r(12,164,296,1,P[5])        # keyboard
+for j,y in enumerate((167,176)):
+    x=16+j*5
+    while x<300: w=rr.choice([10,10,10,10,14]); q=P[1] if x<30 or x>280 else P[4]; c.r(x,y,w,7,P[0]); c.r(x,y,w,5,q); c.r(x+1,y,w-2,1,P[5] if q==P[4] else P[2]); x+=w+2
+c.im.save('sprites/ui/kit/terminal.png')
