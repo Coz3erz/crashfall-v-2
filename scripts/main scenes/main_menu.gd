@@ -135,7 +135,7 @@ func _build_items() -> void:
 	var best := GameManager.best_endless() - GameManager.total_days
 	if not GameManager.endless_unlocked() and _endless_snap == null:
 		e["locked"] = true
-		e["note"] = "Survive all %d days to unlock" % GameManager.total_days
+		e["note"] = "" % GameManager.total_days
 	elif _endless_snap != null:
 		e["note"] = "Day %d%s" % [maxi(1, _endless_snap.day - GameManager.total_days), "   Best: day %d" % best if best > 0 else ""]
 	elif best > 0:
