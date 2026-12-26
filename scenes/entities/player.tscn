@@ -137,8 +137,6 @@ _data = {
 [node name="Player" type="CharacterBody2D" unique_id=1215049810]
 z_index = 2
 script = ExtResource("1_ucweq")
-plug_range = 30.0
-pickup_range = 26.0
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=1996678152]
 shape = SubResource("CircleShape2D_08t41")

@@ -185,11 +185,11 @@ var binding_mode: bool = false
 var controls_device := "Keyboard & Mouse"
 var _binding_message := ""
 var _mobile_layout := false
-const CONTROL_ACTIONS := ["ui_up", "ui_down", "ui_left", "ui_right", "interact", "build_mode", "cycle_module", "use_medkit", "pause_game"]
+const CONTROL_ACTIONS := ["ui_up", "ui_down", "ui_left", "ui_right", "interact", "cycle_module", "pause_game"]
 const CONTROL_NAMES := {
 	"ui_up": "Walk up", "ui_down": "Walk down", "ui_left": "Walk left", "ui_right": "Walk right",
-	"interact": "Use / repair / connect", "build_mode": "Start / stop building",
-	"cycle_module": "Next building", "use_medkit": "Use a medkit", "pause_game": "Pause"
+	"interact": "Use / repair / connect",
+	"cycle_module": "Next building", "pause_game": "Pause"
 }
 
 var confirming_exit: bool = false

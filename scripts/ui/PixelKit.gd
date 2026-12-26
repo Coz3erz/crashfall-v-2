@@ -66,3 +66,13 @@ static func arrow_down(ci: CanvasItem, tip: Vector2, col: Color) -> void:
 	ci.draw_rect(Rect2(t.x - PX * 1.5, t.y - PX * 10.0, PX * 3.0, PX * 5.0), col)
 	ci.draw_rect(Rect2(t.x - PX * 4.5, t.y - PX * 5.0, PX, PX), col.darkened(0.6))
 	ci.draw_rect(Rect2(t.x + PX * 3.5, t.y - PX * 5.0, PX, PX), col.darkened(0.6))
+
+## Segmented progress bar centred on `at` (its top edge), k = 0..1.
+static func bar(ci: CanvasItem, at: Vector2, w: float, k: float, col: Color) -> void:
+	var x := snappedf(at.x - w * 0.5, PX)
+	var y := snappedf(at.y, PX)
+	ci.draw_rect(Rect2(x - PX, y - PX, w + PX * 2.0, PX * 4.0), Color(0.047, 0.055, 0.094))
+	ci.draw_rect(Rect2(x, y, w, PX * 2.0), Color(0.16, 0.17, 0.24))
+	var n := int(w / (PX * 3.0))
+	for i in int(floorf(clampf(k, 0.0, 1.0) * n + 0.001)):
+		ci.draw_rect(Rect2(x + i * PX * 3.0 + 2.0, y, PX * 2.0, PX * 2.0), col)

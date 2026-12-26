@@ -98,7 +98,7 @@ func _ready() -> void:
 	_dev_button.pressed.connect(_open_dev)
 	_dev_button.visible = false
 	box.add_child(_dev_button)
-	dev_unlocked = OS.is_debug_build()   # release builds: re-enter the code every launch
+	dev_unlocked = false   # the code has to be entered again every launch, in the editor too
 	menu.hide()
 
 ## Cutscenes (day intro card, reveal, death) run on unpausable timers: never pause over them.

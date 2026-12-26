@@ -19,7 +19,6 @@ const BASE_REACTOR_POWER: float = EARTH_PANEL_RATING_KW * MarsData.SOLAR_EFFICIE
 var active_modules: Array = []
 var total_power: float = 0.0
 var current_power_draw: float = 0.0
-var reactor_energy: float = 100.0
 var oxygen_level: float = 100.0
 var temp_level: float = 100.0
 
@@ -27,8 +26,6 @@ var health: float = 100.0
 var health_drain: float = 4.0
 var o2_drain: float = 5.25
 var temp_drain: float = 2.5
-var reactor_drain_mult: float = 0.4
-var reactor_charge_mult: float = 0.6   ## how much spare solar output refills the reactor battery
 var hazard_interval: float = 75.0
 var outage := false
 var special_used := false
@@ -65,7 +62,7 @@ func modules_in(world: Node) -> Array:
 
 ## Power numbers are display/diagnostic only; authoritative power is recomputed after restore.
 func capture_vitals() -> Dictionary:
-	return {"energy": reactor_energy, "o2": oxygen_level, "warmth": temp_level, "health": health,
+	return {"o2": oxygen_level, "warmth": temp_level, "health": health,
 		"ls_commissioned": _life_support_commissioned, "th_commissioned": _thermal_commissioned,
 		"outage": outage, "special_used": special_used,
 		"draw": current_power_draw, "supply": total_power, "failure_timer": _failure_timer}
@@ -73,7 +70,6 @@ func capture_vitals() -> Dictionary:
 func restore_vitals(v: Dictionary) -> void:
 	outage = bool(v.get("outage", false))
 	special_used = outage or bool(v.get("special_used", false))
-	reactor_energy = clampf(float(v.get("energy", reactor_energy)), 0.0, 100.0)
 	oxygen_level = clampf(float(v.get("o2", oxygen_level)), 0.0, 100.0)
 	temp_level = clampf(float(v.get("warmth", temp_level)), 0.0, 100.0)
 	health = clampf(float(v.get("health", health)), 1.0, 100.0)
@@ -96,9 +92,11 @@ func _process(delta: float) -> void:
 	_tick_power_and_systems(delta)
 	_tick_random_failures(delta)
 
-## Workshop and Lab are hand tools: they run without a cable.
+## Plain furniture: no cable, no power, never fails on its own.
+const FURNITURE := ["Workshop", "Lab", "Chest"]
+
 func _needs_no_power(mod: BaseModule) -> bool:
-	return mod.module_name in ["Workshop", "Lab"] and not mod.is_broken and not mod.is_constructing
+	return mod.module_name in FURNITURE and not mod.is_broken and not mod.is_constructing
 
 func calculate_power() -> void:
 	if _batch_depth > 0:
@@ -129,12 +127,14 @@ func calculate_power() -> void:
 	for mod in active_modules:
 		if mod.module_name == "Reactor":
 			var solar_count: int = mod.get_connected_solar_count()
-			if not mod.is_broken and not mod.is_constructing and solar_count > 0 and reactor_energy > 0.0:
+			if not mod.is_broken and not mod.is_constructing and solar_count > 0:   # panels plugged in = on, otherwise off
 				mod.is_powered = true
 				total_power += BASE_REACTOR_POWER * float(solar_count) * solar_efficiency   # 1x / 2x / 3x
 				var field := get_node_or_null("/root/Field")
 				if field != null and field.overclock_left > 0.0:
 					total_power *= 1.5
+				if field != null:
+					total_power *= 1.0 + 0.25 * minf(field.k_of("SPARK"), 2.0)
 				if GameManager.has_cond("SOLAR MAX"):
 					total_power *= 1.25
 			else:
@@ -218,30 +218,7 @@ func _power_sfx(was: Dictionary) -> void:
 	elif off:
 		GameAudio.sfx("power_off", -10.0, 0.05, 0.25)
 
-func _solar_count() -> int:
-	for mod in active_modules:
-		if is_instance_valid(mod) and mod.module_name == "Reactor" and not mod.is_broken and not mod.is_constructing:
-			return mod.get_connected_solar_count()
-	return 0
-
 func _tick_power_and_systems(delta: float) -> void:
-	# The reactor battery always drains while it runs, but SPARE solar output (total - draw)
-	# flows back into it. More panels than the base needs keeps the charge topped up.
-	if not outage and reactor_energy > 0.0:
-		var drain_rate: float = (current_power_draw / 100.0) * reactor_drain_mult
-		var spare := maxf(0.0, total_power - current_power_draw)
-		var charge_rate: float = (spare / 100.0) * reactor_charge_mult
-		reactor_energy = clampf(reactor_energy + (charge_rate - drain_rate) * delta, 0.0, 100.0)
-		if reactor_energy <= 0.0:
-			calculate_power()
-	elif not outage and reactor_energy <= 0.0:
-		# Dead battery: the panels still trickle-charge it back up so a flat reactor isn't a dead end.
-		var sc := _solar_count()
-		if sc > 0:
-			reactor_energy = minf(100.0, reactor_energy + (BASE_REACTOR_POWER * float(sc) * solar_efficiency / 100.0) * reactor_charge_mult * delta)
-			if reactor_energy > 0.0:
-				calculate_power()
-
 	_life_support_commissioned = _life_support_commissioned or has_module("Life Support")
 	_thermal_commissioned = _thermal_commissioned or has_module("Thermal Control")
 	var life_support_active: bool = false
@@ -302,7 +279,7 @@ func _tick_random_failures(delta: float) -> void:
 			continue
 		if mod.is_broken or mod.is_constructing or not mod.is_powered:
 			continue
-		if mod.has_failure_immunity() or mod.module_name == "Workshop" or mod.module_name == "Lab":
+		if mod.has_failure_immunity():
 			continue
 		candidates.append(mod)
 
@@ -335,7 +312,6 @@ func apply_day(day: int) -> void:
 	hazard_interval = maxf(30.0, 100.0 * pow(0.78, k))      # d1 100s ... d7 30s
 	o2_drain = 2.6 * (1.0 + 0.16 * k)   # air is a real threat now: 2.6/s on day 1 up to ~5/s on day 7
 	temp_drain = 3.4 * (1.0 + 0.18 * k)
-	reactor_drain_mult = 0.32 + 0.10 * k
 	health_drain = 3.5 + 1.2 * k
 	# Endless after its first week: each knob keeps climbing with a hard ceiling so it stays playable.
 	var e := float(maxi(0, GameManager.depth() - 7))
@@ -345,7 +321,6 @@ func apply_day(day: int) -> void:
 		hazard_interval = maxf(16.0, hazard_interval * pow(0.95, e))
 		o2_drain *= minf(1.6, 1.0 + 0.025 * e)
 		temp_drain *= minf(1.6, 1.0 + 0.025 * e)
-		reactor_drain_mult = minf(1.6, reactor_drain_mult + 0.03 * e)
 		health_drain = minf(14.0, health_drain + 0.4 * e)
 	if GameManager.has_cond("COLD SNAP"):
 		temp_drain *= 1.4
@@ -360,7 +335,6 @@ func reset_for_day(day: int) -> void:
 	_thermal_commissioned = false
 	total_power = 0.0
 	current_power_draw = 0.0
-	reactor_energy = 100.0
 	oxygen_level = 100.0
 	temp_level = 100.0
 	health = 100.0

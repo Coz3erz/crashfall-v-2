@@ -76,9 +76,7 @@ class SaveIcon extends Control:
 		draw_rect(Rect2(o + Vector2(2, 5) * s, Vector2(4, 2) * s), Color(0.106, 0.114, 0.169, a))
 var time_lbl: Label
 var bar: ProgressBar
-var kit_lbl: Label
 var _t: float = 0.0
-var _shown_kits := -1
 var _shown_secs := -1
 
 func _ready() -> void:
@@ -202,10 +200,6 @@ func _build_panel() -> void:
 	bar.add_theme_stylebox_override("background", bg)
 	bar.add_theme_stylebox_override("fill", fill)
 	vb.add_child(bar)
-	kit_lbl = _lbl(16, Color(1.0, 0.55, 0.6))
-	kit_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	kit_lbl.visible = false
-	vb.add_child(kit_lbl)
 	if debug_mode:
 		var dbg := _lbl(16, Color(0.6, 1.0, 0.6))
 		dbg.text = "DEBUG  [N] SKIP DAY"
@@ -381,15 +375,9 @@ func _process(delta: float) -> void:
 	if _leaving:
 		return
 	_t += delta
-	if not is_instance_valid(kit_lbl) or not is_instance_valid(time_lbl) or not is_instance_valid(bar):
+	if not is_instance_valid(time_lbl) or not is_instance_valid(bar):
 		return
 	# Only touch Controls when the shown value changes (text/theme writes re-layout).
-	var kits := GameManager.get_item_count(_kit().id)
-	if kits != _shown_kits:
-		_shown_kits = kits
-		kit_lbl.visible = kits > 0
-		if kits > 0:
-			kit_lbl.text = "MED KITS %d  [H] USE" % kits
 	if not running or ended:
 		return
 	if not Hazards.dev_freeze_clock:
@@ -411,37 +399,6 @@ func _unhandled_input(event: InputEvent) -> void:
 	if debug_mode and running and not ended and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_N:
 		_end_day()
 		return
-	if ended or GameManager.current_phase != GameManager.Phase.SURVIVE:
-		return
-	if event.is_action_pressed("use_medkit") and not event.is_echo():
-		if GameManager.get_item_count(_kit().id) <= 0:
-			return
-		if BaseManager.health >= 99.0:
-			_popup("You are already healthy!", MUTED)
-			return
-		GameManager.remove_from_inventory(_kit().id)
-		if int(GameManager.equipped_loadout.get(_kit().id, 0)) > GameManager.get_item_count(_kit().id):
-			GameManager.equipped_loadout[_kit().id] = GameManager.get_item_count(_kit().id)   # spent kits never come back
-		var heal := _kit().effect_value + (15.0 if Journal.lesson("medic") else 0.0)
-		BaseManager.health = minf(100.0, BaseManager.health + heal)
-		SaveManager.request_checkpoint("medkit")
-		_popup("+%d health" % int(heal), Color(1.0, 0.5, 0.55))
-
-## The carried healing item (effect_type "heal") from the shop data.
-func _kit() -> ShopItem:
-	return ShopCatalog.first_of("heal")
-
-func _popup(msg: String, col: Color) -> void:
-	var l := _lbl(26, col)
-	l.text = msg
-	l.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	l.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	l.position.y = 140
-	add_child(l)
-	var tw := create_tween().set_parallel(true)
-	tw.tween_property(l, "position:y", 100.0, 1.0).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	tw.tween_property(l, "modulate:a", 0.0, 0.6).set_delay(0.6)
-	tw.chain().tween_callback(l.queue_free)
 
 func _end_day() -> void:
 	if ended:

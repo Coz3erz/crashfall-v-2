@@ -30,7 +30,6 @@ extends Node2D
 var shop_layer: CanvasLayer
 var day_loop: DayLoop
 var shop_terminal: SupplyShop
-var music_player: AudioStreamPlayer
 
 var outside_trigger: Area2D
 var outside_mars_area: Area2D
@@ -42,7 +41,6 @@ var _ignore_outside_trigger: bool = false
 var _ignore_mars_trigger: bool = false
 var crate: Node2D = null              ## the current SupplyCrate, if one is on the map
 var _rover_stable := false            ## true once the ROVER phase has a landed-crate checkpoint
-static var _music_cache: AudioStreamWAV   ## synthesized fallback music survives day reloads
 static var _wind_cache: AudioStreamWAV
 
 class SupplyCrate extends Node2D:
@@ -62,6 +60,7 @@ class SupplyCrate extends Node2D:
 	var is_landed: bool = false
 	var is_collected: bool = false
 	var player_in_range: bool = false
+	var _close := false
 	var time: float = 0.0
 
 	var z_height: float = 0.0
@@ -212,7 +211,9 @@ class SupplyCrate extends Node2D:
 			box_rot = lerpf(box_rot, 0.0, 1.0 - exp(-8.0 * delta))
 
 		if is_landed and not is_collected and player_ref != null and is_instance_valid(player_ref):
-			player_in_range = global_position.distance_to(player_ref.global_position) <= INTERACT_RADIUS
+			var dist := global_position.distance_to(player_ref.global_position)
+			_close = dist <= INTERACT_RADIUS
+			player_in_range = _close and Field.claim(self, dist)
 		else:
 			player_in_range = false
 
@@ -305,7 +306,7 @@ class SupplyCrate extends Node2D:
 			return
 
 		var pressed_e: bool = event.is_action_pressed("interact") or (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_E)
-		if pressed_e and global_position.distance_to(player_ref.global_position) <= INTERACT_RADIUS:
+		if pressed_e and player_in_range:
 			get_viewport().set_input_as_handled()
 			_collect()
 
@@ -385,7 +386,7 @@ class SupplyCrate extends Node2D:
 		_p(ox + 7, oy + 2, 1, 1, Color(0.4, 1.0, 0.5) if blink else Color(0.15, 0.4, 0.2))   # status LED
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		# prompt: pixel font on a hard-edged plate
-		if is_landed and not is_collected:
+		if is_landed and not is_collected and player_in_range == _close:
 			var msg := ("%s  GRAB CARGO" % InputSupport.label("interact")) if player_in_range else ("WALK HERE (%s)" % InputSupport.movement_label())
 			var col := Color(0.55, 1.0, 0.7) if player_in_range else Color(1.0, 0.72, 0.3)
 			PixelKit.plate(self, Vector2(0, -52.0 - (PX if blink else 0.0)), msg, col)
@@ -543,7 +544,7 @@ func _ready() -> void:
 	build_camera.enabled = true
 	if rover != null:
 		rover.visible = false
-	_setup_background_music()
+	GameAudio.play_game_music(background_music, music_volume_db)
 	_setup_mars_zones_and_walls()
 	_setup_wind_effects()
 	_spawn_breaker()
@@ -681,90 +682,6 @@ func _spawn_benches() -> void:
 			add_child(bench)
 			bench.global_position = tm.to_global(tm.map_to_local(c)) - Vector2(32.0, 32.0)
 			return
-
-func _setup_background_music() -> void:
-	music_player = AudioStreamPlayer.new()
-	music_player.bus = &"Music"
-	music_player.name = "BackgroundMusicPlayer"
-	music_player.volume_db = music_volume_db
-	if AudioServer.get_bus_index("Music") != -1:
-		music_player.bus = &"Music"
-
-	# ONLY two tracks in game, taking turns: the user's ambience + the original title track.
-	var tracks: Array = []
-	if background_music != null:
-		tracks.append(background_music)
-	if ResourceLoader.exists(OLD_TRACK):
-		tracks.append(load(OLD_TRACK))
-	if tracks.size() >= 2:
-		var i := [0]
-		music_player.stream = _no_loop(tracks[0])
-		music_player.finished.connect(func():
-			if is_instance_valid(music_player):
-				i[0] = (i[0] + 1) % tracks.size()
-				music_player.stream = _no_loop(tracks[i[0]])
-				music_player.play())
-		add_child(music_player)
-		music_player.play()
-		return
-	if background_music != null:
-		var st := background_music.duplicate()
-		if "loop" in st:
-			st.loop = true
-		elif st is AudioStreamWAV:
-			(st as AudioStreamWAV).loop_mode = AudioStreamWAV.LOOP_FORWARD
-		music_player.stream = st
-	else:
-		# Fallback is slow to generate (esp. on web). Assign background_music in the Inspector to skip it.
-		if _music_cache == null:
-			_music_cache = _generate_space_music_loop_wav()
-		music_player.stream = _music_cache
-
-	music_player.finished.connect(func():
-		if is_instance_valid(music_player):
-			music_player.play()
-	)
-	add_child(music_player)
-	music_player.play()
-
-const OLD_TRACK := "res://sounds/music/cozy-music-complete-lite/ogg/late-night-study.ogg"
-
-func _no_loop(s: AudioStream) -> AudioStream:
-	var st: AudioStream = s.duplicate()
-	if "loop" in st:
-		st.loop = false
-	return st
-
-func _generate_space_music_loop_wav() -> AudioStreamWAV:
-	var mix_rate: int = 22050
-	var duration: float = 8.0
-	var samples: int = int(mix_rate * duration)
-	var data := PackedByteArray()
-	data.resize(samples * 2)
-
-	var freqs := [110.0, 164.81, 220.0, 261.63, 329.63]
-	for i in range(samples):
-		var t: float = float(i) / float(mix_rate)
-		var pad: float = 0.0
-		for f_idx in range(freqs.size()):
-			var f: float = freqs[f_idx]
-			var lfo: float = 0.65 + 0.35 * sin(t * TAU * 0.25 + float(f_idx) * 1.3)
-			pad += sin(t * TAU * f) * lfo * (0.22 / float(f_idx + 1))
-		var pulse_arp: float = sin(t * TAU * (440.0 if int(t * 2.0) % 2 == 0 else 329.63)) * exp(-fmod(t * 2.0, 1.0) * 6.5) * 0.12
-		var sample: float = clampf(pad + pulse_arp, -1.0, 1.0)
-		var pcm: int = int(sample * 32767.0)
-		data[i * 2] = pcm & 0xFF
-		data[i * 2 + 1] = (pcm >> 8) & 0xFF
-
-	var wav := AudioStreamWAV.new()
-	wav.format = AudioStreamWAV.FORMAT_16_BITS
-	wav.mix_rate = mix_rate
-	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	wav.loop_begin = 0
-	wav.loop_end = samples
-	wav.stereo = false
-	wav.data = data
-	return wav
 
 func _build_shop_ui() -> void:
 	shop_layer = CanvasLayer.new()

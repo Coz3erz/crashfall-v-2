@@ -183,7 +183,7 @@ func _candidates(powered_only: bool) -> Array:
 			continue
 		if m.module_name == "Reactor" or m.module_name == "Solar Panel" or m.has_meta("magnetic") or m.has_meta("shielded"):
 			continue
-		if powered_only and not m.is_powered:
+		if powered_only and (not m.is_powered or m.module_name in BaseManager.FURNITURE):
 			continue
 		out.append(m)
 	return out
@@ -211,18 +211,17 @@ func _surge_hit() -> void:
 		Notify.push("THE ARRESTOR ATE THE SURGE", "Nothing fried. It's spent now.", "good")
 		Hazards.shake(6.0)
 		return
-	BaseManager.reactor_energy = maxf(0.0, BaseManager.reactor_energy - 35.0)
 	var c := _candidates(true)
 	c.shuffle()
 	var fried: Array = []
-	for i in mini(c.size(), 2 if randf() < 0.45 else 1):
+	for i in mini(c.size(), 3):
 		var m: BaseModule = c[i]
 		BaseManager.break_module_with_fx(m, true)
 		fried.append(m.module_name)
 	if fried.is_empty():
-		Notify.push("POWER SURGE", "Reactor lost 35%. Nothing else was running to fry.", "danger")
+		Notify.push("POWER SURGE", "Nothing was running, so nothing fried.", "danger")
 	else:
-		Notify.push("SURGE FRIED " + " + ".join(fried).to_upper(), "Reactor lost 35%. Magnetic or shielded machines were spared.", "danger")
+		Notify.push("SURGE FRIED " + " + ".join(fried).to_upper(), "Magnetic or shielded machines were spared.", "danger")
 	for p in get_tree().get_nodes_in_group("player"):
 		if "current_wire" in p and p.current_wire != null:
 			Hazards._damage(14.0, "ELECTROCUTED BY A POWER SURGE")
@@ -286,6 +285,7 @@ class Breach extends Node2D:
 		_t += d
 		var p := get_tree().get_first_node_in_group("player") as Node2D
 		_near = not sealed and p != null and not ("is_outside" in p and p.is_outside) and p.global_position.distance_to(global_position) < 80.0
+		_near = _near and not p.is_build_mode and Field.claim(self, p.global_position.distance_to(global_position) - 60.0)   # a leak beats whatever stands next to it
 		if _near and (Input.is_action_pressed("interact") or Input.is_physical_key_pressed(KEY_SPACE)):
 			weld += d
 			if Engine.get_process_frames() % 6 == 0:

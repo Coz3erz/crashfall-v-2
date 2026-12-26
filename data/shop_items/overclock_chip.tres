@@ -6,7 +6,7 @@
 script = ExtResource("1_si")
 id = "Overclock Chip"
 name = "Overclock Chip"
-description = "+{value}% reactor output for 30s. When it burns out, the reactor loses 30% charge."
+description = "+{value}% reactor output for 30s. When it burns out, one running machine breaks."
 cost = 400.0
 max_limit = 1
 effect_type = "carry"

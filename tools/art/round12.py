@@ -385,11 +385,11 @@ for P in(R('4a2118 7a3a24 a85a34 d08048'),R('2a1216 47201c 653024 8a4830')):
     fr.append(c)
 sheet(fr,'sprites/garden/soil.png')
 # ------------------------------------------------------------------ gauges: frame (92 x 62) + liquids (4 x 10 x 26)
-c=Cv(72,62); c.r(2,3,70,59,(0,0,0,110)); c.r(0,0,70,59,OUT); c.r(1,1,68,57,STEEL[2]); c.r(1,1,68,1,STEEL[4]); c.r(1,1,1,57,STEEL[3]); c.r(1,57,68,1,STEEL[1]); c.r(68,1,1,57,STEEL[1])
-for x,y in((3,3),(65,3),(3,53),(65,53)): c.r(x,y,2,2,STEEL[0]); c.p(x,y,STEEL[5])
+c=Cv(57,62); c.r(2,3,55,59,(0,0,0,110)); c.r(0,0,55,59,OUT); c.r(1,1,53,57,STEEL[2]); c.r(1,1,53,1,STEEL[4]); c.r(1,1,1,57,STEEL[3]); c.r(1,57,53,1,STEEL[1]); c.r(53,1,1,57,STEEL[1])
+for x,y in((3,3),(50,3),(3,53),(50,53)): c.r(x,y,2,2,STEEL[0]); c.p(x,y,STEEL[5])
 IC=[["..www..",".w...w.","w.ww..w","w.w.w.w","w..w..w",".w...w.","..www.."],["...o...","..oo...","..oyo.o",".oyyooo","ooywyoo","oywwyo.",".oooo.."],[".rr.rr.","rprrrrr","rprrrrr","rrrrrrr",".rrrrr.","..rrr..","...r..."],["...ggg.","..ggg..",".ggg...",".gggggg","...ggg.","..gg...",".g....."]]
 PI=dict(w=C('8fdcff'),o=C('f07028'),y=C('ffc850'),r=C('e0404a'),p=C('ffb4b4'),g=C('8cf07a')); PI2=dict(PI,w=C('8fdcff'))
-for i in range(4):
+for i in range(3):
     x=7+i*15; c.r(x,5,11,30,OUT); c.r(x+1,6,9,28,STEEL[0]); c.r(x,4,11,1,STEEL[4]); c.r(x,35,11,1,STEEL[4]); c.r(x,36,11,1,STEEL[1])
     q=dict(PI); 
     if i==1: q['w']=C('fff2b0')

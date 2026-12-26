@@ -11,7 +11,6 @@ extends Node2D
 const GAME_SCENE := "res://scenes/main scenes/game.tscn"
 const MENU_SCENE := "res://scenes/main scenes/main_menu.tscn"
 const CAPTAIN_FRAMES := "res://sprites/space station tileset/godot/spriteframes/captain.tres"
-const HUD_AREA := Rect2(0.0, 0.0, 0.3, 0.3)
 const GameScript := preload("res://scripts/main scenes/game.gd")
 
 signal _ev(kind: String)
@@ -20,6 +19,8 @@ var _pending_events: Array[String] = []
 var _saved_inventory: Dictionary
 var _saved_pending: Dictionary
 var _saved_phase: int
+var _saved_field: Dictionary
+var _saved_morning: Dictionary
 var _saved_mass: float
 var _speaker_texture: Texture2D
 var _objective_label: Label
@@ -29,7 +30,6 @@ var _poll: Timer
 var _reactor: BaseModule
 var _step := ""                 ## current hands-on step (for tests / debugging)
 var _shop_layer: CanvasLayer
-var _medkit_used := false
 var _done := false
 var _cancelled := false
 var _leaving := false
@@ -38,7 +38,6 @@ var _shop: SupplyShop
 var _objective_corner := "top"
 
 func _ready() -> void:
-	GameAudio.set_menu_music(false)
 	set_meta("show_hud", false)
 	_poll = Timer.new()
 	_poll.wait_time = 0.05
@@ -58,7 +57,13 @@ func _ready() -> void:
 	player.enable_player()
 	_speaker_texture = _find_portrait(player)
 	_reactor = $Reactor as BaseModule
+	GameManager._give_hammer()
+	_saved_field = Field._now()
+	_saved_morning = Field._morning.duplicate(true)
+	Field.reset()   # an empty bag and garden; the real ones come back on exit
+	Field.sel = 0
 	GameManager.mass_budget = GameManager.budget_for_day(1)
+	GameAudio.play_game_music()
 	_build_objective_panel()
 	_build_skip_button()
 	EventBus.player_moved.connect(_on_player_moved)
@@ -229,9 +234,9 @@ func _say(text: String, dim: bool = false, anchor: Variant = null, spot: Variant
 	if not is_instance_valid(_shop):
 		($Player as Node).call("set_input_locked", false)
 
-func _frac(r: Rect2) -> Rect2:
-	var v := get_viewport().get_visible_rect().size
-	return Rect2(r.position * v, r.size * v)
+## The status plate exactly as it is drawn right now, with a little air around it.
+func _bars_rect() -> Rect2:
+	return (Polish._hud_panel.get_global_transform() * Rect2(Vector2.ZERO, Polish._hud_panel.size)).grow(8.0)
 
 # ------------------------------------------------------------------ the briefing
 ## About 2-3 minutes, all hands-on: walk, order, build, wire, stack panels, read the bars,
@@ -308,8 +313,9 @@ func _chapter_order() -> void:
 func _chapter_build() -> void:
 	if _cancelled:
 		return
-	await _say("Press {build_mode} to open build mode. Aim, then press {interact} to place the Oxygen Maker. Keep some space from the reactor.")
-	_do("build_o2", "Place the Oxygen Maker  ({build_mode}, aim, {interact})")
+	Field.tutorial = true   # the hotbar shows up from here on
+	await _say("That's your hotbar, and the hammer in slot 1 is always yours. It puts machines up and takes them down. Press {interact} to take it out, aim, then press {interact} again to place the Oxygen Maker. Keep some space from the reactor.")
+	_do("build_o2", "Take out the hammer  ({interact}), aim, place the Oxygen Maker  ({interact})")
 	await _wait_until(func() -> bool: return _module("Life Support") != null)
 	if _cancelled:
 		return
@@ -318,7 +324,7 @@ func _chapter_build() -> void:
 	await _wait_until(func() -> bool: return _built("Life Support") > 0)
 	if _cancelled:
 		return
-	await _say("Now place a Solar Panel the same way, and stay with it until it's done.")
+	await _say("Now a Solar Panel, the same way. If you ever put something in the wrong spot, aim the hammer at it and hold {interact} for three seconds. It comes down and you get it back.")
 	_do("build_panel", "Build a Solar Panel")
 	await _wait_until(func() -> bool: return _built("Solar Panel") > 0)
 
@@ -349,7 +355,7 @@ func _chapter_bars() -> void:
 	if _cancelled:
 		return
 	set_meta("show_hud", true)
-	await _say("These bars keep you alive. A running Oxygen Maker fills AIR, a Space Heater fills WARMTH. If either hits zero, you start losing HEALTH.", true, Dialogue.SCREEN, _frac(HUD_AREA))
+	await _say("These bars keep you alive. A running Oxygen Maker fills AIR, a Space Heater fills WARMTH. If either hits zero, you start losing HEALTH.", true, Dialogue.SCREEN, _bars_rect())
 
 func _chapter_repair() -> void:
 	if _cancelled:
@@ -442,18 +448,11 @@ func _chapter_medkit() -> void:
 		return
 	_objective("")
 	GameManager.inventory["Med Kit"] = maxi(GameManager.get_item_count("Med Kit"), 1)
-	await _say("You took some hits. Health never comes back by itself. Press {use_medkit} to use a med kit. Each one heals 45.", true, Dialogue.SCREEN, _frac(HUD_AREA))
-	_do("medkit", "Use a med kit  ({use_medkit})")
-	await _wait_until(func() -> bool: return _medkit_used)
-
-func _unhandled_input(event: InputEvent) -> void:
-	if _step == "medkit" and not _medkit_used and event.is_action_pressed("use_medkit") and not event.is_echo():
-		_use_medkit()
-
-func _use_medkit() -> void:
-	if GameManager.remove_from_inventory("Med Kit"):
-		BaseManager.health = minf(100.0, BaseManager.health + 45.0)
-		_medkit_used = true
+	BaseManager.health = minf(BaseManager.health, 60.0)   # a kit does nothing at full health
+	await _say("You took some hits, and health never comes back by itself. There's a Med Kit on your hotbar. Pick it with the number keys or the scroll wheel, then press {field_use}. Each one heals 45.", true, Dialogue.SCREEN, _bars_rect())
+	_do("medkit", "Pick the Med Kit on your hotbar and use it  ({field_use})")
+	var had := GameManager.get_item_count("Med Kit")
+	await _wait_until(func() -> bool: return GameManager.get_item_count("Med Kit") < had)
 
 # ------------------------------------------------------------------ exit
 ## completed=true marks the tutorial done; skipping never does.
@@ -492,6 +491,11 @@ func _exit_tree() -> void:
 	cancel_tutorial()
 	Hazards.clear()
 	BaseManager._batch_depth = 0
+	Field.tutorial = false
+	Field.reset()
+	Field._apply(_saved_field)
+	Field._morning = _saved_morning
+	Field.sel = 0
 	GameManager.inventory = _saved_inventory
 	GameManager.pending_delivery = _saved_pending
 	GameManager.current_phase = _saved_phase

@@ -12,6 +12,14 @@ extends Node
 const ORIGINAL_TITLE_TRACK := "res://sounds/music/cozy-music-complete-lite/ogg/late-night-study.ogg"
 var music: AudioStreamPlayer
 var hum: AudioStreamPlayer
+## In-game music: the base's own pad and Crashfall Ambience 1, taking turns. It belongs to this autoload, so
+## it plays on through day changes, menus, books and the pause screen.
+const BASE_TRACK := "res://sounds/music/base_ambience.ogg"
+const EXTRA_TRACK := "res://sounds/music/crashfall_ambience_1.mp3"
+const GAMEPLAY := ["res://scenes/main scenes/game.tscn", "res://scenes/main scenes/tutorial.tscn"]
+var game_music: AudioStreamPlayer
+var _tracks: Array = []
+var _track := 0
 var alarm: AudioStreamPlayer
 var _plug: AudioStream
 var _unplug: AudioStream
@@ -28,6 +36,13 @@ func _ready() -> void:
 	music = _player("Music", -12.0)
 	hum = _player("Ambient", -27.0)
 	alarm = _player("SFX", -13.0)
+	game_music = _player("Music", -8.0)
+	game_music.process_mode = Node.PROCESS_MODE_ALWAYS
+	game_music.finished.connect(func() -> void:
+		if not _tracks.is_empty():
+			_track = (_track + 1) % _tracks.size()
+			game_music.stream = _tracks[_track]
+			game_music.play())
 	_plug = plug_sfx if plug_sfx != null else load("res://sounds/sfx/plug.wav")
 	_unplug = unplug_sfx if unplug_sfx != null else load("res://sounds/sfx/unplug.wav")
 	_flare = load("res://sounds/sfx/solar_flare.wav")
@@ -63,10 +78,32 @@ func set_menu_music(enabled: bool) -> void:
 	_menu_requested = enabled
 	if not _web_audio_unlocked:
 		return
+	if enabled:
+		stop_game_music()
 	if enabled and not music.playing:
 		music.play()
 	elif not enabled:
 		music.stop()
+
+## Does nothing if it's already playing, so a new day never restarts the song.
+func play_game_music(extra: AudioStream = null, db := -8.0) -> void:
+	set_menu_music(false)
+	if game_music.playing:
+		return
+	_tracks.clear()
+	for s in [load(BASE_TRACK), extra if extra != null else load(EXTRA_TRACK)]:
+		var st: AudioStream = s.duplicate()
+		if "loop" in st:
+			st.loop = false
+		_tracks.append(st)
+	_track = 0
+	game_music.volume_db = db
+	game_music.stream = _tracks[0]
+	game_music.play()
+
+func stop_game_music() -> void:
+	_tracks.clear()
+	game_music.stop()
 
 func _one_shot(stream: AudioStream, db: float = -10.0) -> void:
 	if stream == null:
@@ -116,7 +153,9 @@ func alarm_pitch(oxygen: float) -> float:
 
 func _process(_delta: float) -> void:
 	var scene := get_tree().current_scene
-	var gameplay := scene != null and scene.scene_file_path in ["res://scenes/main scenes/game.tscn", "res://scenes/main scenes/tutorial.tscn"]
+	var gameplay := scene != null and scene.scene_file_path in GAMEPLAY
+	if scene != null and not gameplay and game_music.playing and scene.scene_file_path != "":
+		stop_game_music()
 	var active := false
 	if gameplay:
 		for module in BaseManager.active_modules:
@@ -166,7 +205,7 @@ func _input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 func _exit_tree() -> void:
-	for player in [music, hum, alarm]:
+	for player in [music, hum, alarm, game_music]:
 		if is_instance_valid(player):
 			player.stop()
 			player.stream = null

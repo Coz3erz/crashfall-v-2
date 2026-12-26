@@ -7,7 +7,7 @@ class_name ShopItem
 ## Stable key used by saves and machines (module_name). Never rename after release.
 @export var id: String = ""
 @export var name: String = ""
-## Plain-language summary. "{value}" becomes effect_value; input tags like {use_medkit} work too.
+## Plain-language summary. "{value}" becomes effect_value; input tags like {field_use} work too.
 @export_multiline var description: String = ""
 ## Rover weight in kg.
 @export var cost: float = 100.0

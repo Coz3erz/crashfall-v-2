@@ -6,7 +6,7 @@
 script = ExtResource("1_si")
 id = "Repair Drone"
 name = "Repair Drone"
-description = "Repairs every broken machine within reach. Costs 15% reactor charge."
+description = "Repairs every broken machine within reach."
 cost = 200.0
 max_limit = 0
 effect_type = "carry"

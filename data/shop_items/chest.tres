@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="ShopItem" format=3]
+
+[ext_resource type="Script" path="res://scripts/inheritance/ShopItem.gd" id="1_si"]
+
+[resource]
+script = ExtResource("1_si")
+id = "Chest"
+name = "Chest"
+description = "Holds 24 stacks. What's inside is still there tomorrow, even though the chest has to be built again."
+cost = 100.0
+max_limit = 1
+effect_type = "machine"
+effect_value = 0.0
+category = "TOOL"
+rarity = 0
+in_shop = true
+unlock_day = 2
+sort_order = 42
+scene_path = "res://scenes/modules/chest.tscn"

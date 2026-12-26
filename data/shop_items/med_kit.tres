@@ -6,10 +6,10 @@
 script = ExtResource("1_im1lc")
 id = "Med Kit"
 name = "Med Kit"
-description = "Restores {value} health. Press {use_medkit} to use one once the rover has left. Weighs almost nothing."
+description = "Restores {value} health. Goes on your hotbar like everything else."
 cost = 150.0
 max_limit = 5
-effect_type = "heal"
+effect_type = "carry"
 effect_value = 45.0
 core = true
 category = "VITAL"

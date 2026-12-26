@@ -169,8 +169,8 @@ func _layout(size: Vector2) -> void:
 
 	_buttons = {
 		"interact":     Rect2(right - big, bottom - big, big, big),
-		"use_medkit":   Rect2(right - big, bottom - big - gap - sm, big, sm),
-		"build_mode":   Rect2(right - big - gap - sm, bottom - sm, sm, sm),
+		"field_use":    Rect2(right - big, bottom - big - gap - sm, big, sm),
+		"field_next":   Rect2(right - big - gap - sm, bottom - sm, sm, sm),
 		"cycle_module": Rect2(right - big - gap - sm, bottom - sm * 2.0 - gap, sm, sm),
 		"pause_game":   Rect2(right - 78.0 * _u, size.y * 0.18, 78.0 * _u, 68.0 * _u),
 		"n":            Rect2(right - 78.0 * _u, size.y * 0.18 + 68.0 * _u + gap, 78.0 * _u, 68.0 * _u)

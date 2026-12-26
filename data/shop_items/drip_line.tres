@@ -6,7 +6,7 @@
 script = ExtResource("1_si")
 id = "Drip Line"
 name = "Drip Line"
-description = "Waters every plot for the rest of the day. Unwatered crops grow at 40% speed."
+description = "Every plant grows twice as fast for the rest of the day."
 cost = 180.0
 max_limit = 1
 effect_type = "carry"

@@ -606,6 +606,23 @@ def splitter(t):
     return cv
 
 
+def chest(t):
+    cv = Cv(32, 24)
+    slab(cv, 0, 1, 32, 23, 9, top=K4, top_hi=K6, face=K3, lip=K5, face_lo=K2, cut=2)
+    # lid: two pressed panels and a hinge line
+    for x in (3, 17):
+        cv.r(x, 3, 12, 8, K3); cv.hl(x, 3, 12, K2); cv.vl(x, 3, 8, K2); cv.hl(x, 10, 12, K5)
+        cv.hl(x + 2, 6, 8, K4)
+    # orange straps run over the lid and down the front
+    for x in (6, 23):
+        cv.r(x, 1, 3, 22, OR[1]); cv.vl(x, 2, 20, OR[2]); cv.p(x + 1, 4, K8); cv.p(x + 1, 20, K8)
+    # latch with a small light that blinks
+    cv.r(13, 12, 6, 7, OUT); cv.r(14, 13, 4, 5, K6); cv.hl(14, 13, 4, K8)
+    cv.r(15, 15, 2, 2, GR[3] if t % 8 < 5 else GR[2], glow=True, off=GR[1])
+    rivet(cv, 2, 20); rivet(cv, 29, 20)
+    return cv
+
+
 # ------------------------------------------------------------------ overlays
 def damage(w, h, seed):
     """Scorch marks, cracks and a bent panel; drawn over the sprite while broken."""
@@ -674,7 +691,7 @@ if __name__ == '__main__':
     made = []
     for name, fn, seed in (('solar', solar, 1), ('reactor', reactor, 2), ('life', life, 3),
                            ('thermal', thermal, 4), ('shield', shield, 5), ('comms', comms, 6),
-                           ('workshop', workshop, 7), ('lab', lab, 8), ('splitter', splitter, 9)):
+                           ('workshop', workshop, 7), ('lab', lab, 8), ('splitter', splitter, 9), ('chest', chest, 10)):
         frames = [fn(t) for t in range(FRAMES)]
         base = sheet([frames], os.path.join(OUTDIR, name))
         dmg = damage(frames[0].w, frames[0].h, seed)

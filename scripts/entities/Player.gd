@@ -12,9 +12,9 @@ extends CharacterBody2D
 @export var all_idles: bool = false
 
 @export_group("Wires")
-@export var grab_range: float = 100.0
-@export var plug_range: float = 180.0
-@export var pickup_range: float = 200.0
+@export var grab_range: float = 120.0
+@export var plug_range: float = 64.0
+@export var pickup_range: float = 60.0
 
 @export_group("Build")
 @export var build_gap: float = 24.0
@@ -36,7 +36,8 @@ extends CharacterBody2D
 @export var footstep_interval: float = 0.34
 @export var footstep_volume_db: float = -8.0
 
-const BUILD_ACTION := &"build_mode"
+const TEAR_SECONDS := 3.0      ## holding the hammer on a machine this long takes it down
+const TEAR_REACH := 170.0
 const DIR_ACTIONS: Dictionary = {"up": "ui_up", "down": "ui_down", "left": "ui_left", "right": "ui_right"}
 const DIR_VECS: Dictionary = {"up": Vector2.UP, "down": Vector2.DOWN, "left": Vector2.LEFT, "right": Vector2.RIGHT}
 const C_CYAN := Color(0.3, 0.85, 1.0)
@@ -99,18 +100,22 @@ var _ghost_center_off := Vector2.ZERO
 var _ghost_test_shape: Shape2D = null
 var _ghost_flash := 0.0
 var _hud: CanvasLayer
-var _build_panel: PanelContainer
-var _build_title: Label
-var _build_hint: Label
+var build_bar: BuildBar
 var _toast: Label
-var _hud_key := ""
-var _panel_ok: StyleBoxFlat
 var _receiver_shape := CircleShape2D.new()
 var _receiver_query := PhysicsShapeQueryParameters2D.new()
 var _ghost_query := PhysicsShapeQueryParameters2D.new()
 var _outside_area: Area2D
 var _outside_checked := false
-var _panel_bad: StyleBoxFlat
+
+## The ONE thing E would act on out of what this script handles (broken machine, bench, cable). World objects
+## (journal, crate, plots...) compete for the same spot through Field.claim, so only one prompt ever shows.
+var focus := {}                ## {kind, node, d}
+var focus_node: Node = null    ## set only while this script holds the claim
+var tear_target: BaseModule = null
+var _tear := 0.0
+var _hold_armed := false       ## the key that opened the hammer has to be let go first
+var _hit_cd := 0.0
 
 # Build-mode stutter fix: cached scenes + pooled hidden ghosts.
 var _scene_cache: Dictionary = {}   # scene_path -> PackedScene
@@ -123,7 +128,6 @@ func _ready() -> void:
 	visible = false
 	set_physics_process(false)
 	_font = GameFont.get_font()
-	_ensure_build_action()
 	if sprite != null:
 		_sprite_base_scale = sprite.scale
 		_sprite_base_pos = sprite.position
@@ -148,14 +152,6 @@ func _exit_tree() -> void:
 	_free_ghost_pool()
 	if is_instance_valid(_hud):
 		_hud.queue_free()
-
-func _ensure_build_action() -> void:
-	if InputMap.has_action(BUILD_ACTION):
-		return
-	InputMap.add_action(BUILD_ACTION)
-	var ev := InputEventKey.new()
-	ev.physical_keycode = KEY_SPACE
-	InputMap.action_add_event(BUILD_ACTION, ev)
 
 ## `quiet` = save restore: no spawn burst / ring / squash.
 func enable_player(quiet := false) -> void:
@@ -346,7 +342,8 @@ func _process(delta: float) -> void:
 	_update_camera(d)
 	_update_hints()
 	if is_build_mode:
-		_update_hud_text()
+		if not Field.holding("Hammer"):
+			_exit_build_mode()   # picked another hotbar slot
 	elif is_active and not input_locked:
 		# Quietly warm up build assets (one ghost per tick) so pressing build never hitches.
 		_prewarm_timer -= delta
@@ -496,15 +493,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if InputSupport.device_kind == "touch" and event is InputEventMouseButton and event.device == -1:
 		return
-	if event.is_action_pressed(BUILD_ACTION):
-		_toggle_build_mode()
-		get_viewport().set_input_as_handled()
-		return
 	if event.is_action_pressed("interact"):
 		if is_build_mode:
-			_attempt_place()
+			if tear_target == null:
+				_attempt_place()
 		else:
 			_try_interact()
+		get_viewport().set_input_as_handled()
 		return
 	if is_build_mode:
 		if event.is_action_pressed("cycle_module"):
@@ -520,8 +515,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				_cycle_ghost(-1)
 			elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 				_cycle_ghost(1)
-			elif event.button_index == MOUSE_BUTTON_LEFT and WirePort.hover_count == 0:
+			elif event.button_index == MOUSE_BUTTON_LEFT and WirePort.hover_count == 0 and tear_target == null:
 				_attempt_place()
+			elif event.button_index == MOUSE_BUTTON_RIGHT and WirePort.hover_count == 0:
+				_exit_build_mode()
 
 # rotate function kept - called by rotate_port action and gamepad X
 func _rotate_aimed_port() -> void:
@@ -540,31 +537,108 @@ func _rotate_aimed_port() -> void:
 	if target != null:
 		target.rotate_side(1)
 
-func _toggle_build_mode() -> void:
+## Using the Hammer (Field._use_item): takes the plans out, or puts them away.
+func use_hammer() -> void:
 	if is_build_mode:
 		_exit_build_mode()
 		return
 	if is_outside:
-		_flash_hint("Can't build out on the Martian surface!", C_RED)
+		_flash_hint("Can't build out here. Go inside.", C_RED)
 		_pop(0.08)
 		return
+	if is_instance_valid(current_wire) and not current_wire.is_plugged:
+		current_wire.drop(global_position)
+	current_wire = null
 	_refresh_build_options()
-	if build_options.is_empty():
-		_flash_hint("You have nothing to build yet!", C_AMBER)
-		_pop(0.08)
-		return
 	is_build_mode = true
+	_hold_armed = false
+	_tear = 0.0
 	GameAudio.sfx("ui_select", -12.0)
 	_spawn_ghost()
-	_set_build_hud(true)
 	_pop(-0.12)
+
+func machine_title(id: String) -> String:
+	var it := ShopCatalog.by_id(id)
+	return it.name if it != null else id
+
+func _aim_point() -> Vector2:
+	if InputSupport.device_kind in ["gamepad", "touch"]:
+		return global_position + InputSupport.aim_direction * 170.0
+	return get_global_mouse_position()
+
+## Machine under the cursor, close enough to hit. The reactor is part of the building.
+func _find_tear_target() -> BaseModule:
+	var at := _aim_point()
+	for m in GameSettings.group_nodes("modules"):
+		if is_instance_valid(m) and m is BaseModule and m.module_name != "Reactor" and not m.is_queued_for_deletion() \
+				and m.get_footprint().has_point(at) and m.edge_distance(global_position) <= TEAR_REACH:
+			return m
+	return null
+
+func _tick_tear_down(delta: float) -> void:
+	# Once you're swinging the target is locked: the camera shake must not slide it out from under the cursor.
+	var locked: bool = _tear > 0.0 and is_instance_valid(tear_target) and Input.is_action_pressed("interact") and tear_target.edge_distance(global_position) <= TEAR_REACH
+	if not locked:
+		var was := tear_target
+		tear_target = _find_tear_target()
+		if tear_target != was:
+			_tear = 0.0
+	var holding: bool = Input.is_action_pressed("interact") or (InputSupport.device_kind == "keyboard" and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and WirePort.hover_count == 0)
+	if not holding:
+		_hold_armed = true
+	if tear_target == null or not holding or not _hold_armed:
+		_tear = maxf(0.0, _tear - delta * 4.0)
+		_hit_cd = 0.0
+		return
+	_tear += delta
+	_hit_cd -= delta
+	if _hit_cd <= 0.0:
+		_hit_cd = 0.42
+		var f := tear_target.get_footprint()
+		GameAudio.sfx("place", -7.0, 0.2, 0.1)
+		Fx.burst(get_parent(), global_position.clamp(f.position, f.end), Color(1.6, 1.1, 0.5, 1.0), 10, 80.0, 240.0, 0.4, 0.04, 0.09, true, Vector2(0, 420))
+		_pop(0.1)
+		shake(0.14)
+	if _tear >= TEAR_SECONDS:
+		_hold_armed = false
+		_tear = 0.0
+		tear_down(tear_target)
+
+## Takes a machine down: its cables come off, the machine goes back in your pocket.
+func tear_down(m: BaseModule) -> void:
+	var id := m.module_name
+	var at := m.get_center()
+	BaseManager.begin_batch()
+	for w in get_tree().get_nodes_in_group("wires"):
+		if w.source_module == m:
+			w.disconnect_wire(w.hand_pos)
+			w.queue_free()
+		elif w.target_module == m:
+			w.disconnect_wire(w.hand_pos)
+	BaseManager.active_modules.erase(m)
+	m.remove_from_group("modules")
+	m.queue_free()
+	GameSettings.invalidate_group_cache()
+	tear_target = null
+	BaseManager._batch_dirty = true
+	BaseManager.end_batch()
+	if not TestMode.infinite_on():
+		GameManager.add_to_inventory(id)
+	GameAudio.sfx("crate_land", -4.0)
+	Fx.burst(get_parent(), at, Color(0.75, 0.78, 0.85, 0.55), 24, 40.0, 170.0, 0.9, 0.3, 0.7)
+	shake(0.4)
+	_flash_hint("%s taken down" % machine_title(id), C_GREEN)
+	_refresh_build_options()
+	_spawn_ghost()
+	SaveManager.request_checkpoint("tear_down")
 
 func _exit_build_mode() -> void:
 	if is_build_mode:
 		GameAudio.sfx("ui_back", -12.0)
 	is_build_mode = false
+	tear_target = null
+	_tear = 0.0
 	_clear_ghost()
-	_set_build_hud(false)
 	_pop(0.06)
 	queue_redraw()
 
@@ -691,7 +765,6 @@ func _spawn_ghost() -> void:
 	ghost_module.visible = true
 	_update_build_ghost(0.0, true)
 	ghost_module.modulate.a = 0.0
-	_hud_key = ""
 
 func _neutralize_ghost(n: Node) -> void:
 	if n is WirePort or (n is CanvasItem and (n.has_method("can_spawn_wire") or n.has_method("get_receiver_position"))):
@@ -719,8 +792,11 @@ static func _snap_out(v: float, dir: float, grid: float) -> float:
 	return roundf(v / grid) * grid
 
 func _update_build_ghost(delta: float, snap_now: bool = false) -> void:
+	if delta > 0.0:
+		_tick_tear_down(delta)
 	if not is_instance_valid(ghost_module):
 		return
+	ghost_module.visible = tear_target == null
 	var to_mouse := get_global_mouse_position() - global_position
 	if InputSupport.device_kind in ["gamepad", "touch"]:
 		to_mouse = InputSupport.aim_direction * _ghost_reach()
@@ -833,7 +909,7 @@ func _attempt_place() -> void:
 	GameAudio.sfx("place", -6.0)
 	EventBus.module_placed.emit(m)
 	var fx := ConstructionFX.new()
-	fx.setup(m, self, _ghost_center_off, _ghost_half, _font)
+	fx.setup(m, self, _ghost_center_off, _ghost_half)
 	parent_node.add_child(fx)
 	var c := _ghost_origin + _ghost_center_off
 	Fx.burst(parent_node, c, Color(0.75, 0.78, 0.85, 0.55), 22, 40.0, 150.0, 0.9, 0.3, 0.7)
@@ -844,20 +920,6 @@ func _attempt_place() -> void:
 	_flash_hint("Building %s - stay inside the circle!" % item_name, C_GREEN)
 	_refresh_build_options()
 	_exit_build_mode()
-
-func _box(border: Color) -> StyleBoxFlat:
-	var s := StyleBoxFlat.new()
-	s.bg_color = Color(0.05, 0.08, 0.12, 0.92)
-	s.border_color = border
-	s.set_border_width_all(2)
-	s.set_corner_radius_all(6)
-	s.shadow_color = Color(border.r, border.g, border.b, 0.3)
-	s.shadow_size = 14
-	s.content_margin_left = 18
-	s.content_margin_right = 18
-	s.content_margin_top = 10
-	s.content_margin_bottom = 10
-	return s
 
 func _lbl(size: int, col: Color) -> Label:
 	var l := Label.new()
@@ -874,72 +936,24 @@ func _lbl(size: int, col: Color) -> Label:
 
 func _make_build_hud() -> void:
 	_hud = CanvasLayer.new()
-	_hud.layer = 15
-	_panel_ok = _box(Color(0.3, 0.85, 1.0, 0.85))
-	_panel_bad = _box(Color(1.0, 0.3, 0.25, 0.9))
-	_build_panel = PanelContainer.new()
-	_build_panel.add_theme_stylebox_override("panel", _panel_ok)
-	_build_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_build_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	_build_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_build_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_build_panel.offset_top = -40
-	_build_panel.offset_bottom = -40
-	_build_panel.visible = false
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 4)
-	_build_title = _lbl(20, C_CYAN)
-	_build_hint = _lbl(14, Color(0.75, 0.82, 0.88))
-	# rotate_port indicator removed from this line
-	_build_hint.text = "" if InputSupport.has_touch() else InputSupport.expand("{interact} place     {build_mode} stop     {cycle_module} swap")
-	vb.add_child(_build_title)
-	vb.add_child(_build_hint)
-	_build_panel.add_child(vb)
-	_hud.add_child(_build_panel)
+	_hud.layer = 30   # over the hotbar (29)
+	build_bar = BuildBar.new()
+	build_bar.p = self
+	_hud.add_child(build_bar)
 	_toast = _lbl(18, C_AMBER)
 	_toast.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	_toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_toast.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_toast.offset_top = -130
-	_toast.offset_bottom = -130
 	_toast.modulate.a = 0.0
 	_hud.add_child(_toast)
 	add_child.call_deferred(_hud)
-
-func _set_build_hud(on: bool) -> void:
-	if _build_panel == null:
-		return
-	_build_panel.visible = on
-	if on:
-		_build_panel.modulate.a = 0.0
-		create_tween().tween_property(_build_panel, "modulate:a", 1.0, 0.15)
-	_hud_key = ""
-
-func _update_hud_text() -> void:
-	if _build_hint != null:
-		if InputSupport.has_touch():
-			_build_hint.text = ""
-		else:
-			# rotate_port indicator removed here too
-			_build_hint.text = InputSupport.expand("{interact} place     {build_mode} stop     {cycle_module} swap")
-	if _build_title == null or build_options.is_empty() or selected_module_index >= build_options.size():
-		return
-	var id: String = build_options[selected_module_index]["id"]
-	var key := "%s|%d|%s" % [id, GameManager.get_item_count(id), str(can_place)]
-	if key == _hud_key:
-		return
-	_hud_key = key
-	var txt := "Placing: %s  (x%d left)" % [id, GameManager.get_item_count(id)]
-	if not can_place:
-		txt += "  -  can't go here"
-	_build_title.text = txt
-	(_build_title.label_settings as LabelSettings).font_color = C_CYAN if can_place else C_RED
-	_build_panel.add_theme_stylebox_override("panel", _panel_ok if can_place else _panel_bad)
 
 func _flash_hint(text: String, col: Color) -> void:
 	if _toast == null:
 		return
 	_toast.text = text
+	_toast.offset_bottom = -156.0 - (build_bar.lift() if is_build_mode else 0.0)
+	_toast.offset_top = _toast.offset_bottom
 	(_toast.label_settings as LabelSettings).font_color = col
 	_toast.modulate.a = 1.0
 	var tw := create_tween()
@@ -957,29 +971,55 @@ func _nearest_broken_module() -> BaseModule:
 				best = m
 	return best
 
-## A built Workshop / Lab you're standing at (but not right on its cable socket).
+## The closest built Workshop / Lab / Chest you're standing at.
 func _bench_in_reach() -> BaseModule:
 	if is_outside:
 		return null
+	var best: BaseModule = null
+	var bd := INF
 	for m in BaseManager.active_modules:
 		if not is_instance_valid(m) or m.is_constructing or m.is_broken:
 			continue
-		if m.module_name != "Workshop" and m.module_name != "Lab":
+		if not m.module_name in BaseManager.FURNITURE:
 			continue
 		if m.get_footprint().grow(44.0).has_point(global_position):
-			var r := m.get_node_or_null("WireReciever") as Node2D
-			if r != null and r.global_position.distance_to(global_position) < 60.0:
-				continue
-			return m
-	return null
+			var d: float = m.edge_distance(global_position)
+			if d < bd:
+				bd = d
+				best = m
+	return best
 
-func _broken_module_in_reach() -> bool:
-	return _nearest_broken_module() != null
+func _closest_of(best: Dictionary, kind: String, node: Node, d: float) -> Dictionary:
+	if node == null or (not best.is_empty() and float(best["d"]) <= d):
+		return best
+	return {"kind": kind, "node": node, "d": d}
+
+## Everything E could do here that this script handles; the nearest one wins. A broken machine counts as a bit
+## closer than it is, a cable that's plugged in as a bit further (pulling it is rarely what you want).
+func _find_focus() -> Dictionary:
+	if is_build_mode:
+		return {}
+	if is_instance_valid(current_wire):
+		return {"kind": "carry", "node": current_wire, "d": -1000.0}   # hands full: nothing else gets a prompt
+	var best := {}
+	var m := _nearest_broken_module()
+	if m != null:
+		best = _closest_of(best, "fix", m, m.edge_distance(global_position) - 40.0)
+	m = _bench_in_reach()
+	if m != null:
+		best = _closest_of(best, "bench", m, m.edge_distance(global_position))
+	var w := _find_closest_dropped_wire()
+	if w != null:
+		best = _closest_of(best, "grab", w, global_position.distance_to(w.hand_pos))
+	w = _find_closest_plugged_wire()
+	if w != null:
+		best = _closest_of(best, "unplug", w, global_position.distance_to(w.hand_pos) + 14.0)
+	w = _find_closest_wire_source()
+	if w != null:
+		best = _closest_of(best, "source", w, global_position.distance_to(w.global_position) + 4.0)
+	return best
 
 func _try_interact() -> void:
-	if current_wire == null and _broken_module_in_reach():
-		RepairKit.open_for(self)
-		return
 	if current_wire != null:
 		var receiver: Node2D = _find_nearby_receiver(current_wire)
 		if receiver != null and _reactor_full(current_wire, receiver):
@@ -1013,33 +1053,34 @@ func _try_interact() -> void:
 			current_wire = null
 			_pop(0.08)
 		return
-	var bench := _bench_in_reach()
-	if bench != null:
-		Field.open_bench(bench)
+	if focus_node == null or not is_instance_valid(focus_node):
+		for b in get_tree().get_nodes_in_group("hull_breach"):
+			if b._near:
+				return   # E is welding
+		Field.use_selected(self)   # nothing in reach: E uses what you're holding
 		return
-	var dropped_wire: Node2D = _find_closest_dropped_wire()
-	if dropped_wire != null:
-		current_wire = dropped_wire
-		current_wire.pick_up(global_position)
-		_grab_fx()
-		return
-	var plugged_wire: Node2D = _find_closest_plugged_wire()
-	if plugged_wire != null:
-		if is_instance_valid(plugged_wire.plugged_receiver) and plugged_wire.plugged_receiver.has_method("remove_wire"):
-			plugged_wire.plugged_receiver.remove_wire(plugged_wire)
-		current_wire = plugged_wire
-		current_wire.pick_up(global_position)
-		_grab_fx()
-		return
-	var source: Node2D = _find_closest_wire_source()
-	if source != null:
-		var new_wire: Node2D = source.spawn_wire()
-		if new_wire != null:
-			current_wire = new_wire
+	match str(focus.get("kind", "")):
+		"fix":
+			RepairKit.open_for(self)
+		"bench":
+			Field.open_bench(focus_node)
+		"grab":
+			current_wire = focus_node
 			current_wire.pick_up(global_position)
 			_grab_fx()
-		return
-	Field.use_selected(self)   # nothing in focus: E uses the item in the selected belt slot
+		"unplug":
+			var w := focus_node as Node2D
+			if is_instance_valid(w.plugged_receiver) and w.plugged_receiver.has_method("remove_wire"):
+				w.plugged_receiver.remove_wire(w)
+			current_wire = w
+			current_wire.pick_up(global_position)
+			_grab_fx()
+		"source":
+			var new_wire: Node2D = focus_node.spawn_wire()
+			if new_wire != null:
+				current_wire = new_wire
+				current_wire.pick_up(global_position)
+				_grab_fx()
 
 func _grab_fx() -> void:
 	_pop(-0.14)
@@ -1217,11 +1258,14 @@ func _set_hint_rows(rows: Array) -> void:
 func _compute_hint_rows() -> Array:
 	var rows: Array = []
 	if is_build_mode:
-		rows.append([InputSupport.label("interact"), "Place it"])
+		if tear_target != null:
+			rows.append(["Hold " + InputSupport.label("interact"), "Take it down"])
+		else:
+			rows.append([InputSupport.label("interact"), "Place it"])
 		if build_options.size() > 1:
 			rows.append([InputSupport.label("cycle_module"), "Pick another"])
 		# rotate_port row removed - rotate is no longer advertised
-		rows.append([InputSupport.label("build_mode"), "Stop building"])
+		rows.append([InputSupport.label("field_use"), "Put the hammer away"])
 		return rows
 	rows.append([InputSupport.movement_label(), "Walk"])
 	var e_text := "Grab a wire"
@@ -1234,9 +1278,9 @@ func _compute_hint_rows() -> Array:
 			e_text = "Repair it"
 		"grab":
 			e_text = "Grab the wire"
+	if _hint_kind == "" and Field.holding("Hammer"):
+		e_text = "Take out the hammer"
 	rows.append([InputSupport.label("interact"), e_text])
-	if _has_buildables() and not is_outside:
-		rows.append([InputSupport.label("build_mode"), "Build stuff"])
 	return rows
 
 func _update_hints() -> void:
@@ -1246,9 +1290,12 @@ func _update_hints() -> void:
 		if _hint_panel != null:
 			_hint_panel.hide()
 		_hint_marks.clear()
+		focus_node = null
 		return
 	_hint_marks.clear()
 	_hint_kind = ""
+	focus = _find_focus()
+	focus_node = focus["node"] if not focus.is_empty() and Field.claim(self, float(focus["d"])) else null
 	if not is_build_mode:
 		if current_wire != null and is_instance_valid(current_wire):
 			var r: Node2D = _find_nearby_receiver(current_wire)
@@ -1262,32 +1309,21 @@ func _update_hints() -> void:
 				if bad != null:
 					var bp: Vector2 = bad.get_receiver_position() if bad.has_method("get_receiver_position") else bad.global_position
 					_hint_marks.append({"pos": bp, "col": C_RED, "text": "doesn't fit"})
-		else:
-			var broken := _nearest_broken_module()
-			if broken != null:
-				_hint_kind = "fix"
-				pass   # the machine's own repair bar already shows the HOLD E  FIX plate
-			elif _bench_in_reach() != null:
-				var bm := _bench_in_reach()
-				_hint_kind = "bench"
-				var nm := "workshop" if bm.module_name == "Workshop" else "lab"
-				_hint_marks.append({"pos": bm.get_center() + Vector2(0, -30), "col": C_GREEN,
-					"text": InputSupport.label("interact") + "  use " + nm})
-			else:
-				var dw := _find_closest_dropped_wire()
-				if dw != null:
+		elif focus_node != null:
+			var key := InputSupport.label("interact")
+			match str(focus["kind"]):
+				"fix":
+					_hint_kind = "fix"   # the machine's own repair bar shows the prompt
+				"bench":
+					_hint_kind = "bench"
+					var bm := focus_node as BaseModule
+					_hint_marks.append({"pos": bm.get_center() + Vector2(0, -30), "col": C_GREEN, "text": key + "  open " + bm.module_name})
+				"grab", "unplug":
 					_hint_kind = "grab"
-					_hint_marks.append({"pos": dw.hand_pos, "col": C_CYAN, "ring": true, "text": InputSupport.label("interact") + "  grab"})
-				else:
-					var pw := _find_closest_plugged_wire()
-					if pw != null:
-						_hint_kind = "grab"
-						_hint_marks.append({"pos": pw.hand_pos, "col": C_CYAN, "ring": true, "text": InputSupport.label("interact") + "  unplug"})
-					else:
-						var src := _find_closest_wire_source()
-						if src != null:
-							_hint_kind = "grab"
-							_hint_marks.append({"pos": src.global_position, "col": C_CYAN, "ring": true, "text": InputSupport.label("interact") + "  grab wire"})
+					_hint_marks.append({"pos": focus_node.hand_pos, "col": C_CYAN, "ring": true, "text": key + ("  grab" if focus["kind"] == "grab" else "  unplug")})
+				"source":
+					_hint_kind = "grab"
+					_hint_marks.append({"pos": focus_node.global_position, "col": C_CYAN, "ring": true, "text": key + "  grab wire"})
 	if InputSupport.has_touch():
 		if _hint_panel != null:
 			_hint_panel.hide()
@@ -1296,36 +1332,36 @@ func _update_hints() -> void:
 	# The bottom-left controls list is tutorial-only; in the real run the journal covers controls.
 	var tut: bool = get_tree().current_scene != null and get_tree().current_scene.scene_file_path.get_file() == "tutorial.tscn"
 	_hint_panel.visible = tut and (show_build or _hint_kind != "" or is_build_mode)
-	var row_state: Array = [is_build_mode, _hint_kind, build_options.size(), _has_buildables(), is_outside, InputSupport.device_kind, InputSupport.labels_revision]
+	var row_state: Array = [is_build_mode, tear_target != null, Field.sel, _hint_kind, build_options.size(), _has_buildables(), is_outside, InputSupport.device_kind, InputSupport.labels_revision]
 	if row_state != _hint_row_state or not GameSettings.baseline_enabled():
 		_hint_row_state = row_state
 		_set_hint_rows(_compute_hint_rows())
 
 func _overlay_draw(c: Node2D) -> void:
-	if not is_build_mode or not is_instance_valid(ghost_module):
+	if not is_build_mode:
 		return
-	var pulse := 0.5 + 0.5 * sin(_t * 3.0)
-	var col := Color(0.45, 1.0, 0.6) if can_place else Color(1.0, 0.4, 0.35)
+	if is_instance_valid(tear_target):
+		var f := tear_target.get_footprint().grow(8.0)
+		for q in [Rect2(f.position, Vector2(f.size.x, 4)), Rect2(f.position.x, f.end.y - 4, f.size.x, 4), Rect2(f.position, Vector2(4, f.size.y)), Rect2(f.end.x - 4, f.position.y, 4, f.size.y)]:
+			c.draw_rect(q, C_RED)
+		var top := Vector2(f.get_center().x, f.position.y - 36.0)
+		PixelKit.plate(c, top, "HOLD %s  TAKE DOWN" % InputSupport.label("interact").to_upper(), C_RED)
+		if _tear > 0.0:
+			PixelKit.bar(c, top + Vector2(0, -20), 120.0, _tear / TEAR_SECONDS, C_AMBER)
+		return
+	if not is_instance_valid(ghost_module):
+		return
+	var col := C_GREEN if can_place else C_RED
+	var keep_out := Color(1.0, 0.35, 0.3, 0.75)
 	var rx := _reactor_node()
 	if rx != null:
-		c.draw_circle(rx.get_center(), reactor_block_radius, Color(1.0, 0.3, 0.25, 0.07))
-		c.draw_arc(rx.get_center(), reactor_block_radius, 0.0, TAU, 96, Color(1.0, 0.35, 0.3, 0.55 + 0.2 * pulse), 3.0, true)
+		PixelKit.ring(c, rx.get_center(), reactor_block_radius, keep_out, _t * 6.0, true)
 	var ex := _exit_rect()
 	if ex.size != Vector2.ZERO:
 		var eg := ex.grow(exit_block_margin)
-		c.draw_rect(eg, Color(1.0, 0.3, 0.25, 0.07))
-		c.draw_rect(eg, Color(1.0, 0.35, 0.3, 0.55 + 0.2 * pulse), false, 3.0)
-	var ctr := _ghost_origin + _ghost_center_off
-	c.draw_circle(ctr, _ghost_zone, Color(col.r, col.g, col.b, 0.05))
-	var n := 40
-	for i in n:
-		if i % 2 == 0:
-			var a := TAU * i / n + _t * 0.2
-			c.draw_arc(ctr, _ghost_zone, a, a + TAU / n * 0.8, 6, Color(col.r, col.g, col.b, 0.8), 3.0, true)
-	var f := ThemeDB.fallback_font
-	var msg := "Stay inside the circle while it builds"
-	var w := f.get_string_size(msg, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
-	c.draw_string(f, ctr + Vector2(-w * 0.5, -_ghost_zone - 14.0), msg, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(col.r, col.g, col.b, 0.95))
+		c.draw_rect(eg, Color(1.0, 0.3, 0.25, 0.08))
+		c.draw_rect(eg, keep_out, false, 4.0)
+	PixelKit.ring(c, _ghost_origin + _ghost_center_off, _ghost_zone, Color(col, 0.8), _t * 8.0, true)
 
 class Hints extends Node2D:
 	var _had_content := false
@@ -1438,32 +1474,19 @@ class ConstructionFX extends Node2D:
 	var player: Node2D
 	var half := Vector2(64, 64)
 	var center := Vector2.ZERO
-	var font: Font
 	var smoke: CPUParticles2D
 	var sparks: CPUParticles2D
 	var shown := 0.0
 	var near := true
 	var t := 0.0
-	var bg_style: StyleBoxFlat
-	var fill_style: StyleBoxFlat
 
-	func setup(m: Node, p: Node2D, center_off: Vector2, half_size: Vector2, f: Font) -> void:
+	func setup(m: Node, p: Node2D, center_off: Vector2, half_size: Vector2) -> void:
 		target = m
 		player = p
 		center = center_off
 		half = half_size
-		font = f
 		z_index = 90
 		global_position = m.global_position + center
-		bg_style = StyleBoxFlat.new()
-		bg_style.bg_color = Color(0.04, 0.06, 0.09, 0.92)
-		bg_style.border_color = Color(0.3, 0.85, 1.0, 0.8)
-		bg_style.set_border_width_all(1)
-		bg_style.set_corner_radius_all(4)
-		bg_style.shadow_color = Color(0.3, 0.85, 1.0, 0.25)
-		bg_style.shadow_size = 8
-		fill_style = StyleBoxFlat.new()
-		fill_style.set_corner_radius_all(3)
 		smoke = CPUParticles2D.new()
 		smoke.texture = Fx.tex()
 		smoke.amount = 26
@@ -1550,24 +1573,7 @@ class ConstructionFX extends Node2D:
 		zone *= 1.0 - pow(1.0 - clampf(t * 4.0, 0.0, 1.0), 3.0)
 		var pulse := 0.5 + 0.5 * sin(t * 5.0)
 		var ring_col := Color(0.45, 1.0, 0.6, 0.7) if near else Color(1.0, 0.35, 0.3, 0.6 + 0.35 * pulse)
-		draw_circle(Vector2.ZERO, zone, Color(ring_col.r, ring_col.g, ring_col.b, 0.05 if near else 0.10))
-		var n := 40
-		for i in n:
-			if i % 2 == 0:
-				var a := TAU * i / n + t * 0.2
-				draw_arc(Vector2.ZERO, zone, a, a + TAU / n * 0.8, 6, ring_col, 3.0 if near else 5.0, true)
-		var w := clampf(half.x * 1.6, 110.0, 220.0)
-		var h := 14.0
-		var pos := Vector2(-w * 0.5, -half.y - 36.0)
-		draw_style_box(bg_style, Rect2(pos - Vector2(3, 3), Vector2(w + 6, h + 6)))
-		var col := Color(0.4, 1.15, 0.55) if near else Color(1.1, 0.3, 0.25)
-		fill_style.bg_color = col
-		var fw := w * shown
-		if fw > 1.0:
-			draw_style_box(fill_style, Rect2(pos, Vector2(maxf(fw, 6.0), h)))
-			var bx := pos.x + fposmod(t * 120.0, maxf(fw, 1.0))
-			draw_rect(Rect2(bx, pos.y, minf(14.0, pos.x + fw - bx), h), Color(1, 1, 1, 0.3))
-			draw_rect(Rect2(pos.x + fw - 2.0, pos.y, 2.0, h), Color(1, 1, 1, 0.9))
-		var label := "Building...  %d%%" % int(shown * 100.0) if near else "Come back inside the circle!"
-		var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
-		draw_string(font, Vector2(-lw * 0.5, pos.y - 10.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(col.r, col.g, col.b, 1.0))
+		PixelKit.ring(self, Vector2.ZERO, zone, ring_col, t * 8.0, true)
+		var at := Vector2(0.0, -half.y - 60.0)
+		PixelKit.plate(self, at, "BUILDING %d%%" % int(shown * 100.0) if near else "COME BACK INTO THE RING", C_GREEN if near else C_RED)
+		PixelKit.bar(self, at + Vector2(0, 30), 120.0, shown, C_GREEN if near else C_RED)

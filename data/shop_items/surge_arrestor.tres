@@ -6,7 +6,7 @@
 script = ExtResource("1_si")
 id = "Surge Arrestor"
 name = "Surge Arrestor"
-description = "Eats the next power surge completely. Installing it drains 10% reactor charge."
+description = "Eats the next power surge completely."
 cost = 350.0
 max_limit = 1
 effect_type = "carry"

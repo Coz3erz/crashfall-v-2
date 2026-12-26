@@ -318,7 +318,7 @@ func _update_lighting(delta: float) -> void:
 			light.color = light.color.lerp(Color(1.0, 0.2, 0.12), delta * 6.0)
 			light.energy = 0.45 + (0.25 if GameSettings.settings.get("reduce_flashing", false) else 0.6) * pulse
 			vis2.modulate = Color(1.0 + 0.3 * pulse, 1.0, 1.0)
-		elif m.is_powered or (m.module_name == "Reactor" and not BaseManager.outage):
+		elif m.is_powered:
 			light.color = light.color.lerp(ModuleArt.light_color(m.module_name), delta * 4.0)
 			light.energy = lerpf(light.energy, 0.85 + 0.06 * sin(_t * 1.7 + m.get_instance_id() % 7), delta * 3.0)
 			vis2.modulate = Color(GLOW, GLOW, GLOW)
@@ -326,8 +326,8 @@ func _update_lighting(delta: float) -> void:
 			light.energy = lerpf(light.energy, 0.12, delta * 4.0)
 			vis2.modulate = Color(1, 1, 1)
 	if _reactor_light != null and is_instance_valid(_reactor_light):
-		var e := clampf(BaseManager.reactor_energy / 100.0, 0.0, 1.0)
-		_reactor_light.energy = 0.08 if BaseManager.outage else (0.4 + 1.1 * e) * (0.94 + 0.06 * sin(_t * 5.0))
+		var e := 1.0 if BaseManager.total_power > 0.0 else 0.0
+		_reactor_light.energy = (0.08 + 1.42 * e) * (0.94 + 0.06 * sin(_t * 5.0))
 	if _player_light != null:
 		_player_light.energy = 1.15 + 0.06 * sin(_t * 2.3)
 	# critical ambient: tint the whole base red when a system is nearly dead
@@ -432,7 +432,7 @@ func _setup_particles() -> void:
 
 func _update_particles() -> void:
 	if _sparks != null and is_instance_valid(_sparks):
-		_sparks.emitting = BaseManager.reactor_energy > 0.0 and GameSettings.particles_enabled()
+		_sparks.emitting = BaseManager.total_power > 0.0 and GameSettings.particles_enabled()
 
 # - post-process -
 const POST_SHADER := """
@@ -898,15 +898,15 @@ func _px_label(text: String, fs: int, col: Color) -> Label:
 	l.add_theme_constant_override("shadow_offset_y", 1)
 	return l
 
-## The base status plate: four glass tubes of liquid (air, heat, health, reactor charge) on a bolted metal
+## The base status plate: three glass tubes of liquid (air, heat, health) on a bolted metal
 ## panel. Sprites from tools/art/round12.py at 3x. Click it to fold it away.
 class Gauges extends Control:
 	const FRAME := preload("res://sprites/ui/kit/gauges.png")
 	const FILL := preload("res://sprites/ui/kit/gauge_fill.png")
 	const K := 3.0
 	var font: Font
-	var vals: Array = [100.0, 100.0, 100.0, 100.0]
-	var shown: Array = [100.0, 100.0, 100.0, 100.0]
+	var vals: Array = [100.0, 100.0, 100.0]
+	var shown: Array = [100.0, 100.0, 100.0]
 	var power := ""
 	var power_bad := false
 	var t := 0.0
@@ -924,7 +924,7 @@ class Gauges extends Control:
 			accept_event()
 	func _process(d: float) -> void:
 		t += d
-		for i in 4:
+		for i in 3:
 			shown[i] = move_toward(shown[i], vals[i], d * 60.0)
 		queue_redraw()
 	func _draw() -> void:
@@ -935,7 +935,7 @@ class Gauges extends Control:
 			draw_string(font, Vector2(0, 24), "BASE", HORIZONTAL_ALIGNMENT_CENTER, 90, 14, Color(1.0, 0.45, 0.38) if low and not blink else Color(0.96, 0.92, 0.82))
 			return
 		draw_texture_rect(FRAME, Rect2(Vector2.ZERO, Vector2(FRAME.get_size()) * K), false)
-		for i in 4:
+		for i in 3:
 			var h := ceilf(clampf(shown[i], 0.0, 100.0) * 0.26)
 			var x := 9.0 + 15.0 * i
 			var low: bool = vals[i] < 25.0
@@ -946,7 +946,7 @@ class Gauges extends Control:
 			var at := Vector2(x * K - 10, 31 * K)
 			draw_string(font, at + Vector2(2, 2), s, HORIZONTAL_ALIGNMENT_CENTER, 42, 13, Color(0, 0, 0, 0.8))
 			draw_string(font, at, s, HORIZONTAL_ALIGNMENT_CENTER, 42, 13, Color(1.0, 0.5, 0.42) if low else Color.WHITE)
-		draw_string(font, Vector2(24, 164), power, HORIZONTAL_ALIGNMENT_CENTER, 162, 12, Color(1.0, 0.55, 0.42) if power_bad else Color(0.78, 0.82, 0.92))
+		draw_string(font, Vector2(10, 164), power, HORIZONTAL_ALIGNMENT_CENTER, 145, 12, Color(1.0, 0.55, 0.42) if power_bad else Color(0.78, 0.82, 0.92))
 
 func _update_hud(delta: float) -> void:
 	if _hud == null or not is_instance_valid(_hud):
@@ -956,9 +956,9 @@ func _update_hud(delta: float) -> void:
 	_hud_panel.modulate.a = _hud_fade * hud_opacity()
 	if not live:
 		return
-	_hud_panel.vals = [BaseManager.oxygen_level, BaseManager.temp_level, BaseManager.health, BaseManager.reactor_energy]
+	_hud_panel.vals = [BaseManager.oxygen_level, BaseManager.temp_level, BaseManager.health]
 	_hud_panel.power_bad = BaseManager.total_power <= 0.0 or BaseManager.current_power_draw >= BaseManager.total_power
-	_hud_panel.power = "no power" if BaseManager.total_power <= 0.0 else "%d of %d kW used" % [int(BaseManager.current_power_draw), int(BaseManager.total_power)]
+	_hud_panel.power = "reactor off" if BaseManager.total_power <= 0.0 else "%d of %d kW" % [int(BaseManager.current_power_draw), int(BaseManager.total_power)]
 	# danger overlay + post-fx
 	var danger := _danger_level()
 	if _post_mat != null:

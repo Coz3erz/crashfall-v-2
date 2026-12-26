@@ -108,7 +108,7 @@ func _weighted(pool: Array, n: int, r: RandomNumberGenerator) -> Array[String]:
 ## Campaign: day 1 is just the 4 base items. Each later day adds a couple more to the SAME list
 ## (no rotating / brewing / special slots, no reroll). Endless keeps the rotating sheet.
 const CAMPAIGN_UNLOCKS := {
-	2: ["Workshop", "Sticks", "Iron Nodule", "Seed Pack"],
+	2: ["Workshop", "Chest", "Sticks", "Iron Nodule", "Seed Pack"],
 	3: ["Comms", "Water Flask"],
 	4: ["Lab", "Heat Pack", "Magnetic Cables"],
 	5: ["Patch Kit", "O2 Canister"],
@@ -397,6 +397,7 @@ func begin_day() -> void:
 		inventory[k] = 0
 	for k in pending_delivery.keys():
 		pending_delivery[k] = 0
+	_give_hammer()
 	rerolls = 0
 	special_id = ""
 	_roll_forecast()
@@ -407,6 +408,11 @@ func begin_day() -> void:
 	roll_offer()
 	current_phase = Phase.BUILD
 	BaseManager.reset_for_day(current_sol)
+
+## The hammer is part of you: never bought, dropped, stolen or lost.
+func _give_hammer() -> void:
+	inventory["Hammer"] = 1
+	equipped_loadout["Hammer"] = 1
 
 func advance_day() -> void:
 	current_sol += 1
@@ -425,6 +431,7 @@ func restart_day(loadout: Dictionary = {}) -> void:
 			inventory[k] = maxi(0, int(loadout[k]))
 			if inventory[k] > 0:
 				equipped_loadout[k] = inventory[k]
+	_give_hammer()
 
 ## Rebuild run state from a validated snapshot (phase is decided by the game scene).
 func apply_snapshot(snap: RunSnapshot) -> void:
@@ -443,6 +450,9 @@ func apply_snapshot(snap: RunSnapshot) -> void:
 	for k in snap.equipped_loadout.keys():
 		if inventory.has(k):
 			equipped_loadout[k] = int(snap.equipped_loadout[k])
+	if field != null and snap.inventory.is_empty():
+		field.restore_kit()   # a fresh morning: what you kept overnight lives in the field state
+	_give_hammer()
 	mass_budget = clampf(snap.mass_remaining, 0.0, budget_for_day(current_sol))
 	roll_offer()   # include restored cart items on the sheet
 

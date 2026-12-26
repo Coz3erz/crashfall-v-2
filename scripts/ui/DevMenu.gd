@@ -292,8 +292,6 @@ func _page_base(g: GridContainer) -> void:
 		for c in get_tree().get_nodes_in_group("wires"):
 			c.disconnect_wire(c.hand_pos)
 		BaseManager.end_batch()))
-	_btn(g, "REFILL REACTOR", _still(_set_core.bind(100.0)))
-	_btn(g, "DRAIN REACTOR", _still(_set_core.bind(0.0)))
 	_btn(g, "REPAIR ALL", _still(_repair.bind("")))
 	_btn(g, "BREAK ALL", _live(_break.bind("")))
 	var b := _section(g, "break one kind of machine")
@@ -367,6 +365,7 @@ func _page_journal(g: GridContainer) -> void:
 	_btn(b, "ITEM LIST", _live(Field.open_book.bind(2)))
 	_btn(b, "WORKSHOP BENCH", _live(_bench.bind("Workshop")))
 	_btn(b, "LAB BENCH", _live(_bench.bind("Lab")))
+	_btn(b, "CHEST", _live(Field.open_chest))
 	_btn(b, "BACKPACK", _live(Field.open_inventory))
 	var p := _section(g, "make one thing happen (writes its page)")
 	for e in JournalEntries.ENTRIES:
@@ -417,7 +416,7 @@ func _give(id: String, n: int) -> String:
 	if not TestMode.infinite:
 		for i in n:
 			GameManager.add_to_inventory(id)
-	return "%s: %s" % [it.name, "press %s to use it" % InputSupport.label("use_medkit") if it.effect_type == "heal" else "press %s inside to place it" % InputSupport.label("build_mode")]
+	return "%s: %s" % [it.name, "take out the hammer inside to place it"]
 
 func _give_gene(kind: String, gene: String) -> String:
 	if not _in_day():
@@ -440,10 +439,6 @@ func _end_hazard() -> void:
 	if BaseManager.outage:
 		Hazards._restore_grid()
 	Hazards.clear()
-
-func _set_core(v: float) -> void:
-	BaseManager.reactor_energy = clampf(v, 0.0, 100.0)
-	BaseManager.calculate_power()
 
 func _set_vital(key: String, v: float) -> String:
 	if v < 100.0 and Hazards.dev_god:
@@ -548,14 +543,9 @@ func _build_commands() -> void:
 			return "base built").call(), "base", "place and plug in every machine"],
 		"break": [func(a: Array) -> Variant: return _machine(a, _live, _break), "break <machine|all>", ""],
 		"repair": [func(a: Array) -> Variant: return _machine(a, _still, _repair), "repair <machine|all>", ""],
-		"hp": [_cmd_vital.bind("health"), "hp <0-100>", "also: air, heat, core"],
+		"hp": [_cmd_vital.bind("health"), "hp <0-100>", "also: air, heat"],
 		"air": [_cmd_vital.bind("oxygen_level"), "air <0-100>", ""],
 		"heat": [_cmd_vital.bind("temp_level"), "heat <0-100>", ""],
-		"core": [func(a: Array) -> Variant:
-			var v := _num(a, 0, 100.0)
-			return _still(func() -> String:
-				_set_core(v)
-				return "core %d" % int(v)).call(), "core <0-100>", ""],
 		"time": [func(a: Array) -> Variant:
 			var v := clampf(_num(a, 0, 60.0), 1.0, GameManager.day_length)
 			return _still(func() -> String:
@@ -720,8 +710,8 @@ func _refresh() -> void:
 		return
 	var next := "-" if Hazards._next_at < 0.0 or Hazards._state != Hazards.S.IDLE else "%ds" % ceili(maxf(0.0, Hazards._next_at - Hazards._timer))
 	var p: Vector2 = w.player.global_position
-	_stats.text = "%s   f2 or esc closes\n%sday %d  %s   clock %d   health %d  air %d  heat %d  core %d   power %d/%d kw\nhazard %s  next %s   speed x%s   x %d y %d   %d fps" % [
+	_stats.text = "%s   f2 or esc closes\n%sday %d  %s   clock %d   health %d  air %d  heat %d   power %d/%d kw\nhazard %s  next %s   speed x%s   x %d y %d   %d fps" % [
 		head, "endless " if GameManager.endless else "", GameManager.shown_day(), GameManager.Phase.keys()[GameManager.current_phase].to_lower(),
-		ceili(w.day_loop.time_left), BaseManager.health, BaseManager.oxygen_level, BaseManager.temp_level, BaseManager.reactor_energy,
+		ceili(w.day_loop.time_left), BaseManager.health, BaseManager.oxygen_level, BaseManager.temp_level,
 		BaseManager.current_power_draw, BaseManager.total_power, Hazards.S.keys()[Hazards._state].to_lower(), next,
 		str(Engine.time_scale), p.x, p.y, Engine.get_frames_per_second()]

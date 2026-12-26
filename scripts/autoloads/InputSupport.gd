@@ -65,10 +65,8 @@ func desktop_window_controls() -> bool:
 	return not is_web() and not is_native_mobile()
 
 func _enter_tree() -> void:
-	_ensure_action("build_mode", KEY_SPACE, JOY_BUTTON_Y)
 	_ensure_action("cycle_module", KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
 	_ensure_action("rotate_port", KEY_R, JOY_BUTTON_X)
-	_ensure_action("use_medkit", KEY_H, JOY_BUTTON_LEFT_SHOULDER)
 	_ensure_action("pause_game", KEY_ESCAPE, JOY_BUTTON_START)
 	if not InputMap.has_action("interact"):
 		InputMap.add_action("interact", 0.2)
@@ -185,7 +183,7 @@ func label(action: StringName) -> String:
 
 func _uncached_label(action: StringName) -> String:
 	if device_kind == "touch":
-		return {"interact": "Use", "build_mode": "Build", "cycle_module": "Next", "rotate_port": "Rotate", "ui_accept": "Tap", "pause_game": "Pause", "use_medkit": "Heal"}.get(str(action), "Touch")
+		return {"interact": "Use", "cycle_module": "Next", "rotate_port": "Rotate", "ui_accept": "Tap", "pause_game": "Pause", "field_use": "Use item", "field_next": "Next item"}.get(str(action), "Touch")
 	if not InputMap.has_action(action):
 		return "Unbound"
 	var events := InputMap.action_get_events(action)
@@ -223,7 +221,7 @@ func movement_label() -> String:
 	return "%s/%s/%s/%s" % [label("ui_up"), label("ui_left"), label("ui_down"), label("ui_right")]
 
 func expand(text: String) -> String:
-	for action in ["interact", "build_mode", "cycle_module", "rotate_port", "ui_accept", "use_medkit", "pause_game", "field_next", "field_use", "field_brew", "field_drop"]:
+	for action in ["interact", "cycle_module", "rotate_port", "ui_accept", "pause_game", "field_next", "field_use", "field_brew", "field_drop"]:
 		text = text.replace("{" + action + "}", label(action))
 	return text.replace("{move}", movement_label())
 

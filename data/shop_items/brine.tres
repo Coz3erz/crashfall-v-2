@@ -6,7 +6,7 @@
 script = ExtResource("1_si")
 id = "Brine"
 name = "Brine"
-description = "Salty water from the puddles out on the plain. Waters plants, and makes a brew last longer."
+description = "Salty water from the puddles out on the plain. Makes a brew last longer."
 cost = 60.0
 max_limit = 0
 effect_type = "carry"

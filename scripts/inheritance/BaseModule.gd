@@ -72,6 +72,11 @@ func get_footprint() -> Rect2:
 	var half := get_half_size()
 	return Rect2(get_center() - half, half * 2.0)
 
+## How far a point is from the edge of the machine (0 = touching it).
+func edge_distance(p: Vector2) -> float:
+	var f := get_footprint()
+	return p.distance_to(p.clamp(f.position, f.end))
+
 func interact_radius() -> float:
 	return get_half_size().length() + ZONE_PAD
 
@@ -178,7 +183,7 @@ func is_fed_by_reactor() -> bool:
 	return false
 
 func has_failure_immunity() -> bool:
-	if module_name == "Reactor" or module_name == "Solar Panel":
+	if module_name == "Reactor" or module_name == "Solar Panel" or module_name in BaseManager.FURNITURE:
 		return true
 	return is_fed_by_solar()
 
@@ -450,6 +455,9 @@ class RepairBar extends Node2D:
 			draw_rect(Rect2(sx, -h * 0.5 + u * 0.5, 2.0 * u, h - u), Color(c.r, c.g, c.b, a))
 			if i < lit:
 				draw_rect(Rect2(sx, -h * 0.5 + u * 0.5, 2.0 * u, u * 0.5), Color(1, 1, 1, 0.35 * a))
+		var p := get_tree().get_first_node_in_group("player")
+		if not holding and (p == null or p.get("focus_node") != host):
+			return   # only the thing E would act on gets a prompt
 		var txt := "REPAIRING %d%%" % int(shown * 100.0) if holding else "%s  REPAIR" % InputSupport.label("interact")
 		var pc := Color(0.55, 1.0, 0.7) if holding else Color(1.0, 0.72, 0.3)
 		PixelKit.plate(self, Vector2(0, -h * 0.5 - 9.0 * u), txt, Color(pc, a))

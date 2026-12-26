@@ -37,6 +37,7 @@ const SHEETS := {
 	"Workshop": ["workshop", 6.0],
 	"Lab": ["lab", 5.0],
 	"Solar Splitter": ["splitter", 4.0],
+	"Chest": ["chest", 4.0],
 }
 ## Light colour per machine, also used by Polish for the coloured floor light.
 const LIGHT := {
@@ -48,9 +49,9 @@ const LIGHT := {
 	"Workshop": Color(1.0, 0.62, 0.3),
 	"Lab": Color(0.4, 1.0, 0.8),
 	"Solar Splitter": Color(1.0, 0.85, 0.4),
+	"Chest": Color(1.0, 0.7, 0.4),
 }
 const CYAN := Color(0.37, 0.92, 1.0)
-const HOT := Color(1.0, 0.42, 0.16)
 
 static var _ghost_shader: Shader
 static var _tex_cache: Dictionary = {}
@@ -139,8 +140,6 @@ func _is_active() -> bool:
 		return false
 	if kind == "Solar Panel":
 		return true
-	if kind == "Reactor":
-		return BaseManager.reactor_energy > 0.0
 	return host.is_powered
 
 func _process(delta: float) -> void:
@@ -280,27 +279,21 @@ func _flicker_mul() -> float:
 
 func _tint_color(on: float) -> Color:
 	if kind == "Reactor":
-		var e := clampf(BaseManager.reactor_energy / 100.0, 0.0, 1.0)
-		var c := CYAN.lerp(HOT, clampf(1.0 - e * 1.6, 0.0, 1.0))
 		var k := 1.0 + 0.45 * on
-		return Color(c.r * k, c.g * k, c.b * k, on)
+		return Color(CYAN.r * k, CYAN.g * k, CYAN.b * k, on)
 	return Color(1, 1, 1, on)
 
 func _draw_gauges(on: float) -> void:
 	match kind:
 		"Reactor":
-			var e := clampf(BaseManager.reactor_energy / 100.0, 0.0, 1.0)
-			var c := CYAN.lerp(HOT, clampf(1.0 - e * 1.6, 0.0, 1.0))
-			var n := int(round(21.0 * e))
+			var c := CYAN
+			var n := int(round(21.0 * power_k))   # full when it's on, dark when it's off
 			for x in [5.0, 22.0]:
 				for i in n:
 					var y := 41.0 - i
 					var seg := 1.0 if i % 3 != 2 else 0.55
 					var lit := seg * (0.55 + 0.75 * on)
 					_px_rect(x, y, 1, 1, Color(c.r * lit, c.g * lit, c.b * lit))
-			if e < 0.25 and fmod(t, 0.6) < 0.3:
-				_px_rect(4, 20, 3, 23, Color(1, 0.3, 0.2, 0.25))
-				_px_rect(21, 20, 3, 23, Color(1, 0.3, 0.2, 0.25))
 		"Thermal Control":
 			var g := clampf(BaseManager.temp_level / 100.0, 0.0, 1.0)
 			var w := int(round(24.0 * g))
@@ -312,10 +305,8 @@ func _draw_gauges(on: float) -> void:
 func _draw_state() -> void:
 	if host.is_broken:
 		_icon(0 if fmod(t, 0.5) < 0.25 else 1, 0.0)
-	elif power_k < 0.5 and kind != "Solar Panel" and kind != "Reactor":
+	elif power_k < 0.5 and kind != "Solar Panel":
 		_icon(2 if fmod(t, 0.9) < 0.6 else 3, 0.0, Color(1, 1, 1, 1.0 - power_k * 2.0))
-	elif kind == "Reactor" and (BaseManager.reactor_energy <= 0.0 or BaseManager.outage):
-		_icon(2 if fmod(t, 0.9) < 0.6 else 3, 0.0)
 
 func _brackets(pad: float, arm: float, col: Color) -> void:
 	var x0 := -_fw * 0.5 - pad

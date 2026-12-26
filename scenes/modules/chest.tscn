@@ -1,0 +1,27 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/inheritance/BaseModule.gd" id="1_base"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_body"]
+size = Vector2(128, 96)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_area"]
+size = Vector2(112, 80)
+
+[node name="Chest" type="StaticBody2D"]
+script = ExtResource("1_base")
+module_name = "Chest"
+mass_cost = 300.0
+power_draw = 0.0
+can_accept_wires = false
+build_time = 4.0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+position = Vector2(64.0, 48.0)
+shape = SubResource("RectangleShape2D_body")
+
+[node name="InteractArea" type="Area2D" parent="."]
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="InteractArea"]
+position = Vector2(64.0, 48.0)
+shape = SubResource("RectangleShape2D_area")

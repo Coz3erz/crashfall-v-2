@@ -14,7 +14,7 @@ const LAYOUT := [
 	["Solar Panel", Vector2(-250, 340)], ["Solar Panel", Vector2(-250, 580)], ["Solar Panel", Vector2(60, 640)],
 	["Solar Panel", Vector2(760, 730)], ["Life Support", Vector2(980, 180)], ["Thermal Control", Vector2(-60, 130)],
 	["Solar Splitter", Vector2(860, 480)], ["Workshop", Vector2(1150, 440)], ["Lab", Vector2(1150, 600)],
-	["Comms", Vector2(1100, 755)]]
+	["Comms", Vector2(1100, 755)], ["Chest", Vector2(-30, 350)]]
 ## [from, output socket, to]. Numbers index LAYOUT, -1 is the reactor.
 const CABLES := [
 	[0, "WireSource", -1], [1, "WireSource", -1], [2, "WireSource", -1], [3, "WireSource", 9],
@@ -109,8 +109,8 @@ func start(day := START_DAY, endless := false, skip := true) -> bool:
 	return true
 
 func stock() -> void:
-	Field.test_belt = [Field.make_entry("item", "Hoe", PLENTY), Field.make_entry("seeds", ["MEND"], PLENTY), Field.make_entry("item", "Water Flask", PLENTY),
-		Field.make_entry("item", "Fertilizer", PLENTY), Field.make_entry("item", "Patch Kit", PLENTY), Field.make_entry("item", "Speed Potion", PLENTY)]
+	Field.test_belt = [Field.make_entry("item", "Hammer", PLENTY), Field.make_entry("item", "Hoe", PLENTY), Field.make_entry("seeds", ["MEND"], PLENTY),
+		Field.make_entry("item", "Fertilizer", PLENTY), Field.make_entry("item", "Patch Kit", PLENTY), Field.make_entry("item", "Med Kit", PLENTY)]
 	Field._morning = Field._now()   # a death goes back to this
 
 func unlock_journal() -> void:
@@ -187,7 +187,6 @@ func build_base(w: Node) -> void:
 		var from: BaseModule = reactor if c[0] < 0 else placed[c[0]]
 		var to: BaseModule = reactor if c[2] < 0 else placed[c[2]]
 		_receiver(to).restore_wire(from.get_node(c[1]).spawn_wire())
-	BaseManager.reactor_energy = 100.0
 	BaseManager.end_batch()
 
 func teleport(pos: Vector2, outside: bool) -> void:
