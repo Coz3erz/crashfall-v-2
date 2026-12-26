@@ -33,18 +33,22 @@ static func px(ci: CanvasItem, p: Vector2, col: Color, size: float = PX) -> void
 	ci.draw_rect(Rect2((p - Vector2(size, size) * 0.5).snapped(Vector2(PX, PX)), Vector2(size, size)), col)
 
 ## Filled disc built from 4px rows (no smooth edges).
-static func disc(ci: CanvasItem, c: Vector2, r: float, col: Color) -> void:
+static func disc(ci: CanvasItem, c: Vector2, r: float, col: Color, clip := Rect2()) -> void:
 	var cs := c.snapped(Vector2(PX, PX))
 	var y := -snappedf(r, PX)
 	while y < r:
 		var yy := y + PX * 0.5
 		var w := snappedf(sqrt(maxf(0.0, r * r - yy * yy)), PX)
 		if w > 0.0:
-			ci.draw_rect(Rect2(cs.x - w, cs.y + y, w * 2.0, PX), col)
+			var row := Rect2(cs.x - w, cs.y + y, w * 2.0, PX)
+			if clip.size != Vector2.ZERO:
+				row = row.intersection(clip)
+			if row.size.x > 0.0 and row.size.y > 0.0:
+				ci.draw_rect(row, col)
 		y += PX
 
 ## Ring of 4px squares. dash > 0 leaves gaps (pairs of squares on, pairs off) that crawl with `phase`.
-static func ring(ci: CanvasItem, c: Vector2, r: float, col: Color, phase: float = 0.0, dashed: bool = false) -> void:
+static func ring(ci: CanvasItem, c: Vector2, r: float, col: Color, phase: float = 0.0, dashed: bool = false, clip := Rect2()) -> void:
 	var n := maxi(12, int(TAU * r / PX))
 	var seen := {}
 	for i in n:
@@ -52,7 +56,7 @@ static func ring(ci: CanvasItem, c: Vector2, r: float, col: Color, phase: float 
 			continue
 		var a := TAU * float(i) / float(n)
 		var q := (c + Vector2(cos(a), sin(a)) * r - Vector2(PX, PX) * 0.5).snapped(Vector2(PX, PX))
-		if seen.has(q):
+		if seen.has(q) or (clip.size != Vector2.ZERO and not clip.has_point(q)):
 			continue
 		seen[q] = true
 		ci.draw_rect(Rect2(q, Vector2(PX, PX)), col)

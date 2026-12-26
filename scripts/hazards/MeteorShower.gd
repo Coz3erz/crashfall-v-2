@@ -27,6 +27,9 @@ const TRAIL := 18
 const ROCK_PX := RADIUS * 0.7       ## rock sprite size on impact (scaled to the danger ring)
 const CRATER := Vector2(RADIUS * 1.6, RADIUS * 0.92)   ## crater footprint matches the ring
 
+const WALL_GAP := Vector2(112.0, 100.0)   ## impacts keep this far off the walls; the ring still reaches the corners
+const OUTSIDE_X := 10000.0      ## the plain is a separate place far to the east of the room
+
 const RED := Color(1.0, 0.28, 0.2)
 const AMBER := Color(1.0, 0.78, 0.3)
 const HOT := Color(1.0, 0.55, 0.2)
@@ -41,7 +44,7 @@ var _rocks: Array[Dictionary] = []     # falling: {pos, t, frame_off}
 var _spots: Array[Dictionary] = []     # landed: {pos, age, light, flames:[Vector2]}
 var _bits: Array[Dictionary] = []      # debris / dust / embers: {pos, vel, life, age, kind}
 var _t := 0.0
-var _floor: Array[Vector2] = []
+var _room := Rect2()          ## the inside of the base; nothing lands or gets drawn past it
 var _ground: Node2D
 var _fire_audio: AudioStreamPlayer
 var _recent: Array[Vector2] = []
@@ -65,7 +68,7 @@ func _ready() -> void:
 		_fire_audio.stream = st
 	_fire_audio.volume_db = -60.0
 	add_child(_fire_audio)
-	_floor = _floor_points()
+	_room = BaseRoom.rect(get_tree())
 
 func finished() -> bool:
 	return remaining <= 0 and _rocks.is_empty() and _spots.is_empty()
@@ -88,7 +91,7 @@ func _process(delta: float) -> void:
 		r.t += delta
 		if r.t >= FALL:
 			_rocks.remove_at(i)
-			_impact(r.pos, player)
+			_impact(r.pos, player, r.clip)
 		elif GameSettings.particles_enabled() and randf() < delta * 30.0:
 			var p: Vector2 = _rock_pos(r)
 			_bits.append({"pos": p, "vel": Vector2(randf_range(-20, 20), randf_range(-30, 10)), "life": randf_range(0.25, 0.5), "age": 0.0, "kind": "ember"})
@@ -141,10 +144,11 @@ func _process(delta: float) -> void:
 		queue_free()
 
 func _launch(pos: Vector2) -> void:
-	_rocks.append({"pos": pos.snapped(Vector2(PX, PX)), "t": 0.0, "frame_off": randi() % 4})
+	pos = _keep_in(pos)
+	_rocks.append({"pos": pos.snapped(Vector2(PX, PX)), "t": 0.0, "frame_off": randi() % 4, "clip": _room if _room.has_point(pos) else Rect2()})
 	GameAudio.sfx("meteor_fall", -9.0, 0.08, 0.0)
 
-func _impact(pos: Vector2, player: Node2D) -> void:
+func _impact(pos: Vector2, player: Node2D, clip := Rect2()) -> void:
 	GameAudio.sfx("meteor_impact", -3.0, 0.1, 0.0)
 	for m in BaseManager.active_modules.duplicate():
 		if is_instance_valid(m) and not m.is_broken and not m.is_constructing and m.get_footprint().grow(8.0).has_point(pos):
@@ -189,15 +193,15 @@ func _impact(pos: Vector2, player: Node2D) -> void:
 		add_child(sf)
 		sf.fade_in(0.25 + randf() * 0.15)
 		fires.append(sf)
-	_spots.append({"pos": pos, "age": 0.0, "light": light, "flames": flames, "fires": fires, "out": false})
+	_spots.append({"pos": pos, "age": 0.0, "light": light, "flames": flames, "fires": fires, "out": false, "clip": clip})
 	if GameSettings.particles_enabled():
 		for k in 14:
 			var a := randf() * TAU
 			var sp := randf_range(120, 300)
-			_bits.append({"pos": pos, "vel": Vector2(cos(a) * sp, sin(a) * sp * 0.55 - 160.0), "life": randf_range(0.45, 0.8), "age": 0.0, "kind": "rock"})
+			_bits.append({"pos": pos, "vel": Vector2(cos(a) * sp, sin(a) * sp * 0.55 - 160.0), "life": randf_range(0.45, 0.8), "age": 0.0, "kind": "rock", "clip": clip})
 		for k in 10:
 			var a := TAU * k / 10.0
-			_bits.append({"pos": pos, "vel": Vector2(cos(a), sin(a) * 0.55) * randf_range(90, 150), "life": randf_range(0.5, 0.8), "age": 0.0, "kind": "dust"})
+			_bits.append({"pos": pos, "vel": Vector2(cos(a), sin(a) * 0.55) * randf_range(90, 150), "life": randf_range(0.5, 0.8), "age": 0.0, "kind": "dust", "clip": clip})
 
 ## Rocks alternate: every other one hunts the player, most of the rest go for machines (never aimed at
 ## the reactor). Candidates near the last few impacts are rerolled so the shower spreads over the base.
@@ -212,40 +216,40 @@ func _target(player: Node2D) -> Vector2:
 		if ok:
 			break
 		best = _pick(player)
-	if not _out_pick:
-		best = _snap_inside(best)
+	best = _keep_in(best)
 	_recent.append(best)
 	if _recent.size() > 6:
 		_recent.pop_front()
 	return best
 
 ## Rocks only ever land on walkable station floor: anything off the floor snaps to the nearest floor cell.
-func _snap_inside(p: Vector2) -> Vector2:
-	if _floor.is_empty():
+## The only two places a rock can land: on the floor inside the hull, or on open ground outside. A target inside is
+## pulled in from the walls, one that would hit the roof of the base is moved to the ground in front of it.
+func _keep_in(p: Vector2) -> Vector2:
+	if _room.size == Vector2.ZERO:
 		return p
-	var best: Vector2 = _floor[0]
-	var bd := INF
-	for f in _floor:
-		var d := f.distance_squared_to(p)
-		if d < bd:
-			bd = d
-			best = f
-	return p if bd < 40.0 * 40.0 else best
-
-var _out_pick := false
+	var world := get_tree().current_scene
+	if p.x < OUTSIDE_X:
+		var inner := _room.grow_individual(-WALL_GAP.x, -WALL_GAP.y, -WALL_GAP.x, -WALL_GAP.y)
+		return p.clamp(inner.position, inner.end)
+	if "FACILITY_SOLID" in world:
+		for r: Rect2 in world.FACILITY_SOLID:
+			var roof := Rect2(world.FACILITY_AT + r.position * 4.0, r.size * 4.0).grow(CRATER.y * 0.5)
+			if roof.has_point(p):
+				p.y = roof.end.y
+	return p
 
 func _pick(player: Node2D) -> Vector2:
-	_out_pick = false
 	if player != null and player.is_outside:
 		# out on the surface the sky isn't safe either: rocks hunt you and the garden
 		var roll := remaining % 3
 		if roll == 1:
-			_out_pick = true
 			var pv: Vector2 = player.velocity if "velocity" in player else Vector2.ZERO
 			return player.global_position + pv * 0.4 + Vector2(randf_range(-40, 40), randf_range(-40, 40))
 		var plots := get_tree().get_nodes_in_group("garden_plot")
-		if roll == 2 and not plots.is_empty() and randf() < 0.5:
-			_out_pick = true
+		if roll == 2 and (plots.is_empty() or randf() < 0.6):
+			return player.global_position + Vector2.from_angle(randf() * TAU) * randf_range(120.0, 460.0)
+		if roll == 2:
 			return (plots.pick_random() as Node2D).call("center") + Vector2(randf_range(-20, 20), randf_range(-14, 14))
 	if player != null and not player.is_outside and remaining % 3 == 1:
 		var v: Vector2 = player.velocity if "velocity" in player else Vector2.ZERO
@@ -256,32 +260,11 @@ func _pick(player: Node2D) -> Vector2:
 		var m: BaseModule = mods.pick_random()
 		var half := m.get_half_size() * 0.6
 		return m.get_center() + Vector2(randf_range(-half.x, half.x), randf_range(-half.y, half.y))
-	if not _floor.is_empty():
-		return _floor.pick_random() + Vector2(randf_range(-24, 24), randf_range(-24, 24))
+	if _room.size != Vector2.ZERO:
+		return _room.position + _room.size * Vector2(randf(), randf())
 	return Vector2(560, 380) + Vector2.RIGHT.rotated(randf() * TAU) * randf_range(60, 300)
 
 ## Walkable station floor cells around the reactor (so rocks never land in walls or outside).
-func _floor_points() -> Array[Vector2]:
-	var out: Array[Vector2] = []
-	var world := get_tree().current_scene
-	var tm := world.get_node_or_null("spacestation") as TileMapLayer if world != null else null
-	var anchor := Vector2(560, 380)
-	var reactor := world.get_node_or_null("Reactor") as Node2D if world != null else null
-	if reactor != null:
-		anchor = reactor.global_position
-	if tm == null:
-		return out
-	for c in tm.get_used_cells():
-		if tm.get_cell_source_id(c) != 2:
-			continue
-		var td := tm.get_cell_tile_data(c)
-		if td == null or td.get_collision_polygons_count(0) > 0:
-			continue
-		var p := tm.to_global(tm.map_to_local(c))
-		if p.distance_to(anchor) < 1100.0:
-			out.append(p)
-	return out
-
 func _rock_pos(r: Dictionary) -> Vector2:
 	var k: float = clampf(r.t / FALL, 0.0, 1.0)
 	return (r.pos as Vector2) + FROM * (1.0 - k * k)
@@ -309,6 +292,8 @@ func _draw() -> void:
 				i += 1
 	# debris, dust and embers
 	for b in _bits:
+		if b.has("clip") and b.clip.size != Vector2.ZERO and not b.clip.has_point(b.pos):
+			continue
 		var a: float = 1.0 - b.age / b.life
 		match str(b.kind):
 			"rock":
@@ -338,10 +323,10 @@ func _draw() -> void:
 	# impact flash + shockwave
 	for s in _spots:
 		if s.age < 0.12:
-			PixelKit.disc(self, s.pos, RADIUS * (0.6 + s.age * 4.0), Color(1.9, 1.6, 1.1, 1.0 - s.age / 0.12))
+			PixelKit.disc(self, s.pos, RADIUS * (0.6 + s.age * 4.0), Color(1.9, 1.6, 1.1, 1.0 - s.age / 0.12), s.clip)
 		if s.age < 0.45:
 			var k: float = s.age / 0.45
-			PixelKit.ring(self, s.pos, RADIUS * (0.6 + 1.3 * k), Color(1.6, 1.2, 0.8, (1.0 - k) * 0.9))
+			PixelKit.ring(self, s.pos, RADIUS * (0.6 + 1.3 * k), Color(1.6, 1.2, 0.8, (1.0 - k) * 0.9), 0.0, false, s.clip)
 
 ## Ground layer: target rings, fall shadows, craters. Sits just above the floor tiles,
 ## under machines and the astronaut.
@@ -373,10 +358,10 @@ class Ground extends Node2D:
 			var p: Vector2 = rk.pos
 			var blink := 0.65 + 0.35 * (1.0 if fmod(t, 0.24) < 0.12 else 0.0)
 			# danger zone fill, then the exact damage radius, then the shrinking timer ring
-			PixelKit.disc(self, p, RADIUS, Color(1.0, 0.12, 0.05, 0.10 + 0.12 * k))
-			PixelKit.ring(self, p, RADIUS, Color(RED.r, RED.g, RED.b, blink), t * 10.0, true)
-			PixelKit.ring(self, p, RADIUS - PX, Color(0.35, 0.05, 0.05, 0.6))
-			PixelKit.ring(self, p, maxf(PX * 2.0, RADIUS * (1.0 - k)), Color(AMBER.r * 1.3, AMBER.g * 1.3, AMBER.b * 1.3, 0.9))
+			PixelKit.disc(self, p, RADIUS, Color(1.0, 0.12, 0.05, 0.10 + 0.12 * k), rk.clip)
+			PixelKit.ring(self, p, RADIUS, Color(RED.r, RED.g, RED.b, blink), t * 10.0, true, rk.clip)
+			PixelKit.ring(self, p, RADIUS - PX, Color(0.35, 0.05, 0.05, 0.6), 0.0, false, rk.clip)
+			PixelKit.ring(self, p, maxf(PX * 2.0, RADIUS * (1.0 - k)), Color(AMBER.r * 1.3, AMBER.g * 1.3, AMBER.b * 1.3, 0.9), 0.0, false, rk.clip)
 			# shadow of the incoming rock grows as it gets closer
 			PixelKit.disc(self, p + Vector2(0, 8), RADIUS * (0.08 + 0.3 * k), Color(0, 0, 0, 0.25 + 0.35 * k))
 			PixelKit.px(self, p, Color(1.5, 0.6, 0.3, blink), PX * 2.0)

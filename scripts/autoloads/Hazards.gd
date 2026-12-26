@@ -17,8 +17,11 @@ extends Node
 signal demo_finished
 
 const FLARE_WARNING_SECONDS := 8.0
-const FLARE_DAMAGE := 20.0
-const STORM_DAMAGE := 26.0
+const FLARE_DAMAGE := 28.0           ## behind the hull
+const FLARE_DAMAGE_OUT := 55.0       ## caught outside
+const STORM_DAMAGE := 28.0
+const STORM_DAMAGE_OUT := 45.0
+const STORM_SCOUR := 6.0             ## per second, for as long as you stay out in it
 const STORM_SOLAR_FACTOR := 0.5
 const STORM_SECONDS := 24.0
 const FLARE_RISE_SECONDS := 1.75
@@ -29,11 +32,11 @@ const COMMS := "Comms"
 const SPECIAL_FROM_DAY := 5                    ## meteorites / outages only after day 4
 const SPECIAL_CHANCE := [0.4, 0.6, 0.8, 1.0]   ## per hazard roll of the day, until one happens
 const METEOR_LEAD_IN := 2.6
-const METEOR_DAMAGE := 20.0
+const METEOR_DAMAGE := 45.0
 const SLOW_SECONDS := 2.5
-const BURN_DAMAGE := 10.0
+const BURN_DAMAGE := 24.0
 const BURN_SECONDS := 4.0
-const SHOCK_DAMAGE := 4.0
+const SHOCK_DAMAGE := 12.0
 
 const AMBER := Color(1.0, 0.82, 0.35)
 const ORANGE := Color(1.0, 0.55, 0.25)
@@ -59,12 +62,15 @@ var _warn_left := 0.0
 var _storm_left := 0.0
 var _gen := 0
 var _fx: HazardFX
+var hurt_fx: HurtFx
 
 var disasters: Disasters
 
 func _ready() -> void:
 	_fx = HazardFX.new()
 	add_child(_fx)
+	hurt_fx = HurtFx.new()
+	add_child(hurt_fx)
 	disasters = Disasters.new()
 	add_child(disasters)
 	_build_burn_fx()
@@ -171,6 +177,8 @@ func _process(delta: float) -> void:
 				_flare_hit()
 		S.STORM:
 			_storm_left -= delta
+			if _player_outside():
+				_hurt(STORM_SCOUR * delta, "SCOURED BY THE DUST STORM", false)
 			if _storm_left <= 0.0:
 				_end_storm()
 
@@ -196,6 +204,8 @@ func clear() -> void:
 	BaseManager.calculate_power()
 	if _fx != null:
 		_fx.stop_all()
+	if hurt_fx != null:
+		hurt_fx.clear()
 
 ## Effects only, nothing breaks and nobody gets hurt. Used by the tutorial.
 func demo(kind: String) -> void:
@@ -220,10 +230,14 @@ func demo(kind: String) -> void:
 ## can also stack on top of a primary one.
 func _secondary_pool() -> Array:
 	var pool: Array = Disasters.KINDS.duplicate()
-	if not GameManager.endless:   # campaign keeps it small: quake + frost, surges from day 4
-		pool = ["Marsquake", "Frost Front"]
+	if not GameManager.endless:   # the campaign brings them in a few at a time
+		pool = ["Marsquake", "Frost Front", "Hull Breach"]
 		if GameManager.current_sol >= 4:
-			pool.append("Power Surge")
+			pool.append_array(["Power Surge", "Perchlorate Haze"])
+		if GameManager.current_sol >= 5:
+			pool.append("Ion Static")
+	if BaseRoom.rect(get_tree()).size == Vector2.ZERO:
+		pool.erase("Hull Breach")
 	if not BaseManager.has_module("Reactor"):
 		pool.erase("Power Surge")
 	if get_tree().get_nodes_in_group("wires").is_empty():
@@ -259,7 +273,7 @@ func _stack_secondary() -> void:
 
 func _launch() -> void:
 	_hazard_count += 1
-	if GameManager.current_sol >= 3 and randf() < (0.35 if GameManager.endless else 0.2):
+	if GameManager.current_sol >= 3 and randf() < (0.4 if GameManager.endless else 0.35):
 		_start_disaster()
 		return
 	_launch_primary()
@@ -374,7 +388,7 @@ func _start_meteors() -> void:
 	world.add_child(_shower)
 	EventBus.hazard_started.emit("Meteorites")
 	_fx.meteor_warning(METEOR_LEAD_IN)
-	_fx.toast("Meteor shower! Get out of the red rings. Craters burn for 4 seconds.", ORANGE)
+	_fx.toast("Meteor shower! Get out of the red rings. Two hits will kill you.", ORANGE)
 
 ## Dev console: one rock on the player, outside any shower.
 func drop_meteor_on_player() -> void:
@@ -400,7 +414,7 @@ func ignite(reason := "BURNED IN METEORITE FIRE") -> void:
 	burn_reason = reason
 	burn_left = BURN_SECONDS
 	GameAudio.sfx("burn", -5.0, 0.08, 0.0)
-	_fx.hurt_flash(Color(1.0, 0.45, 0.05))
+	hurt_fx.flash(0.6, Color(1.0, 0.4, 0.05))
 	_attach_player_fx()
 
 func shake(amount: float) -> void:
@@ -435,7 +449,7 @@ func _flare_hit() -> void:
 		return
 	GameAudio.play_flare(solar_flare_sfx, solar_flare_volume_db)
 	var broke := _break_modules(true)
-	var dmg := FLARE_DAMAGE * (0.5 if Journal.lesson("flare_shield") else 1.0)
+	var dmg := (FLARE_DAMAGE_OUT if _player_outside() else FLARE_DAMAGE) * (0.5 if Journal.lesson("flare_shield") else 1.0)
 	_damage(dmg, "SOLAR FLARE RADIATION")
 	if broke > 0:
 		_fx.toast("Solar flare! -%d health and %d system(s) failed." % [int(dmg), broke], RED)
@@ -470,8 +484,8 @@ func _start_storm() -> void:
 		player.current_wire = null
 	BaseManager.end_batch()
 	BaseManager.calculate_power()
-	_damage(STORM_DAMAGE * (0.6 if Journal.lesson("storm_brace") else 1.0), "CAUGHT IN THE DUST STORM")
-	_fx.toast("Dust storm! All cables disconnected. Solar output is halved for the storm. Reconnect manually.", ORANGE)
+	_damage((STORM_DAMAGE_OUT if _player_outside() else STORM_DAMAGE) * (0.6 if Journal.lesson("storm_brace") else 1.0), "CAUGHT IN THE DUST STORM")
+	_fx.toast("Dust storm! All cables disconnected and the panels make half. Stay inside, the sand strips the suit.", ORANGE)
 
 func _end_storm() -> void:
 	BaseManager.solar_efficiency = 1.0
@@ -510,16 +524,25 @@ func _break_modules(only_running: bool) -> int:
 		count += 1
 	return count
 
+func _player_outside() -> bool:
+	var p := get_tree().get_first_node_in_group("player")
+	return p != null and "is_outside" in p and p.is_outside
+
 func _damage(amount: float, reason: String) -> void:
 	_hurt(amount, reason, true)
 
+## flash = one hit; otherwise it's damage per frame. With CAN'T DIE on you still see and hear it.
 func _hurt(amount: float, reason: String, flash: bool) -> void:
-	if dev_god or GameManager.current_phase != GameManager.Phase.SURVIVE:
+	if GameManager.current_phase != GameManager.Phase.SURVIVE or BaseManager.day_failed_sent:
 		return
 	amount *= Field.damage_mult()   # STEADY crops/brews
-	BaseManager.health = maxf(0.0, BaseManager.health - amount)
 	if flash:
-		_fx.hurt_flash()
+		hurt_fx.hit(amount)
+	else:
+		hurt_fx.drip(amount)
+	if dev_god:
+		return
+	BaseManager.health = maxf(0.0, BaseManager.health - amount)
 	if BaseManager.health <= 0.0 and not BaseManager.day_failed_sent:
 		BaseManager.day_failed_sent = true
 		GameManager.day_failed.emit(reason)
@@ -847,9 +870,6 @@ void fragment(){
 			_last_beep = s
 			beep.pitch_scale = 1.0 + (8 - s) * 0.05
 			beep.play()
-
-	func hurt_flash(col: Color = Color(1.0, 0.15, 0.05)) -> void:
-		hurt.color = Color(col.r, col.g, col.b, 0.45)
 
 	## Lights die: a short dark dip over the whole screen.
 	func blackout() -> void:

@@ -628,6 +628,10 @@ func _exit_hoe_mode() -> void:
 	till_fill = -1
 	_pop(0.06)
 
+## Sparks anywhere in the world, for scripts that can't reach Fx.
+func sparks(at: Vector2, col: Color, n: int, power := 220.0) -> void:
+	Fx.burst(get_parent(), at, col, n, power * 0.3, power, 0.45, 0.04, 0.09, true, Vector2(0, 420))
+
 func _dirt_burst(at: Vector2, n: int) -> void:
 	if not GameSettings.particles_enabled():
 		return

@@ -137,6 +137,11 @@ func sfx(name: String, db: float = -6.0, pitch_jitter: float = 0.05, min_gap: fl
 	player.finished.connect(player.queue_free)
 	player.play()
 
+## A generated sound set up to loop, for players that live in the world. Null if the file isn't there.
+func looped(name: String) -> AudioStream:
+	var path := "res://sounds/sfx/gen/%s.wav" % name
+	return _loop(load(path)) if ResourceLoader.exists(path) else null
+
 func play_plug() -> void:
 	_one_shot(_plug)
 

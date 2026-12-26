@@ -113,27 +113,6 @@ def field(nx,ny,seed,N=512):
         out+=amp*((q(0,0)*(1-fx)+q(0,1)*fx)*(1-fy)+(q(1,0)*(1-fx)+q(1,1)*fx)*fy); amp*=.5
     return (out.ravel().argsort().argsort().reshape(N,N)*255/(N*N-1)).astype('uint8')
 Image.fromarray(np.dstack([field(5,9,3),field(7,13,8),field(4,8,21)])).save('sprites/fx/haze_noise.png')
-# ------------------------------------------------------------------ sinkhole: 4 frames, 52 x 30
-HW=[5,10,14,16,17,18,18,19,19,18,19,18,17,16,14,12,8,4]; HX=[2,1,0,-1,0,0,1,0,0,1,0,-1,0,0,1,0,-1,-1]; fr=[]
-for f in range(4):
-    c=Cv(52,30); inside={(26+HX[j]+i,6+j) for j,w in enumerate(HW) for i in range(-w,w)}
-    for x0,y0,pts in((8,12,((-3,-1),(-2,1),(-2,0))),(44,11,((3,-2),(3,1),(1,1))),(20,24,((-2,2),(-3,1))),(35,23,((2,2),(3,0),(1,1))),(24,5,((-1,-2),(-2,-2))),(36,7,((3,-2),(1,-2)))):
-        x,y=x0,y0
-        for dx,dy in pts: c.line(x,y,x+dx,y+dy,C('3a1a18')); x+=dx; y+=dy
-    top={}
-    for x,y in inside: top[x]=min(top.get(x,99),y)
-    for x,y in inside:
-        d=y-top[x]+(x*7//3)%2; c.p(x,y,C('8e4830' if d<2 else '64302a' if d<4 else '401c20' if d<7 else '1c0c16'))
-    for x,y in inside:
-        if (x,y-1) not in inside: c.p(x,y-1,C('4e221c'))
-        if (x,y+1) not in inside: c.p(x,y+1,C('f0a468')); c.p(x,y+2,C('b8643e'))
-        for i in(-1,1):
-            if (x+i,y) not in inside: c.p(x+i,y,C('d98a58') if y>12 else C('7a3a28'))
-    for x,y,w in((5,18,3),(11,25,2),(41,22,3),(46,16,2),(17,3,2),(33,2,3)): c.r(x,y,w,2,C('8a4630')); c.r(x,y,w,1,C('d98a58')); c.r(x,y+2,w,1,C('3a1a18'))
-    for x,o,n in((17,0,5),(27,2,7),(36,1,5)):                       # sand trickling over the far edge
-        for q in range(2): y=top[x]+(f*2+o*2+q*4)%8; c.p(x+(q and y%2),y,C('e09a62'))
-    fr.append(c)
-sheet(fr,'sprites/world/sinkhole.png')
 # ------------------------------------------------------------------ soil (dry, wet) and crops (7 kinds x 4 stages, 28 x 36, feet at 14,35)
 fr=[]
 for wet in(0,1):

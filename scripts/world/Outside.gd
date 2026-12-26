@@ -260,7 +260,9 @@ class Hazard extends Node2D:
 	var phase := 0.0
 	var _t := 0.0
 	var _cd := 0.0
-	var _erupt := 0.0
+	var _stage := 0            ## geyser: 0 quiet, 1 about to blow, 2 erupting
+	const GEYSER := preload("res://sprites/world/geyser.png")
+	const BLAST := 90.0
 
 	func _ready() -> void:
 		# The chunk it hangs from sits far below the ground tiles, so the depth here has to be absolute.
@@ -283,17 +285,22 @@ class Hazard extends Node2D:
 				# the pit itself, not a circle around it
 				if dist < 80.0 and ((p.global_position - global_position) / Vector2(66, 36)).length() < 1.0 and _cd <= 0.0 and live:
 					_cd = 3.0
-					Hazards._damage(10.0, "SWALLOWED BY A SINKHOLE")
+					Hazards._damage(35.0, "SWALLOWED BY A SINKHOLE")
 					Hazards.slow_left = maxf(Hazards.slow_left, 1.5)
 					Hazards.shake(10.0)
-					GameAudio.sfx("meteor_impact", -10.0, 0.2, 0.0)
+					GameAudio.sfx("sinkhole", -2.0, 0.1, 0.0)
 					Field._say("SINKHOLE!", "The ground gave way under me.", "danger")
 			"geyser":
 				var cyc := fmod(_t, 7.0)
-				_erupt = 1.0 if cyc > 5.8 else 0.0
-				if _erupt > 0.0 and dist < 90.0 and _cd <= 0.0 and live:
+				var was := _stage
+				_stage = 2 if cyc > 5.8 else (1 if cyc > 4.2 else 0)
+				if _stage != was and _stage > 0 and dist < 900.0:
+					GameAudio.sfx("geyser_warn" if _stage == 1 else "geyser", -3.0 - dist / 60.0, 0.06, 0.0)
+				if p != null:
+					z_index = 3 if p.global_position.y < global_position.y else 1   # you walk behind the column
+				if _stage == 2 and dist < BLAST and _cd <= 0.0 and live:
 					_cd = 1.5
-					Hazards._damage(12.0, "BLASTED BY A CO2 GEYSER")
+					Hazards._damage(40.0, "BLASTED BY A CO2 GEYSER")
 					Hazards.shake(14.0)
 					if "_move_vel" in p:
 						p._move_vel += (p.global_position - global_position).normalized() * 700.0
@@ -301,31 +308,20 @@ class Hazard extends Node2D:
 		if dist < 1000.0:
 			queue_redraw()
 
-	func _px(x: float, y: float, w: float, h: float, c: Color) -> void:
-		draw_rect(Rect2(x * 4.0, y * 4.0, w * 4.0, h * 4.0), c)
-
 	func _draw() -> void:
-		var o := Color(0.047, 0.055, 0.094)
-		match kind:
-			"sinkhole":
-				draw_texture_rect_region(SINKHOLE, Rect2(-104, -60, 208, 120), Rect2(int(_t * 7.0) % 4 * 52, 0, 52, 30))
-			"geyser":
-				var cyc := fmod(_t, 7.0)
-				var warn := cyc > 4.2 and cyc <= 5.8
-				var jit := (randf() - 0.5) * 2.0 if warn else 0.0
-				_px(-5 + jit * 0.25, -1, 10, 3, o)
-				_px(-4 + jit * 0.25, -1, 8, 2, Color(0.45, 0.32, 0.28))
-				_px(-2, -1, 4, 1, Color(0.08, 0.05, 0.04))
-				if warn:
-					for i in 3:
-						_px(-3 + i * 2 + jit, -2 - fmod(_t * 6.0 + i, 2.0), 1, 1, Color(0.9, 0.9, 0.95, 0.6))
-				if cyc > 5.8:
-					var k := (cyc - 5.8) / 1.2
-					for i in 14:
-						var y := -2.0 - float(i) * 3.0 * (0.6 + 0.4 * sin(k * PI))
-						var w := 2.0 + float(i) * 0.45
-						_px(-w * 0.5 + sin(_t * 20.0 + i) * 0.6, y, w, 3, Color(0.92, 0.94, 1.0, 0.75 - float(i) * 0.04))
-					draw_circle(Vector2.ZERO, 90.0, Color(1, 1, 1, 0.05))
+		if kind == "sinkhole":
+			draw_texture_rect(SINKHOLE, Rect2(-104, -60, 208, 120), false)
+			return
+		var cyc := fmod(_t, 7.0)
+		var f := int(_t * 5.0) % 4
+		if _stage == 1:
+			f = 4 + int(_t * 12.0) % 4
+		elif _stage == 2:
+			var k := (cyc - 5.8) / 1.2
+			f = 8 if k < 0.08 else 9 if k < 0.16 else 10 + int(_t * 14.0) % 4 if k < 0.8 else 14 if k < 0.9 else 15
+		if _stage > 0:
+			PixelKit.ring(self, Vector2.ZERO, BLAST, Color(1.0, 0.45, 0.35, 0.8 if _stage == 2 or fmod(_t, 0.3) < 0.18 else 0.35), _t * 8.0, true)
+		draw_texture_rect_region(GEYSER, Rect2(-80, -224, 160, 256), Rect2(f * 40, 0, 40, 64))
 
 # ================================================================ the dust devil
 class Devil extends Node2D:
@@ -394,7 +390,7 @@ class Devil extends Node2D:
 			if dist < CORE:
 				if _hurt_cd <= 0.0:
 					_hurt_cd = 0.5
-					Hazards._damage(9.0 if not _storm() else 13.0, "SHREDDED BY THE DUST DEVIL")
+					Hazards._damage(14.0 if not _storm() else 20.0, "SHREDDED BY THE DUST DEVIL")
 					Hazards.shake(6.0)
 				if Field.k_of("ANCHOR") <= 0.0:
 					_steal_cd -= d

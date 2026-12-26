@@ -258,6 +258,7 @@ func _tick_power_and_systems(delta: float) -> void:
 		reason = "TOO COLD!"
 	if reason != "":
 		health = maxf(0.0, health - health_drain * delta)
+		Hazards.hurt_fx.drip(health_drain * delta)
 		if get_node_or_null("/root/EventBus") != null:
 			EventBus.game_over.emit(reason)
 		if health <= 0.0 and not day_failed_sent:
