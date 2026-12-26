@@ -585,7 +585,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_select(int(event.physical_keycode - KEY_1))
 		get_viewport().set_input_as_handled()
 		return
-	if event is InputEventMouseButton and event.pressed and not ("is_build_mode" in p and p.is_build_mode):
+	if event is InputEventMouseButton and event.pressed and not ("is_build_mode" in p and p.is_build_mode):   # with the hoe out, scrolling switches slot and puts it away
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP or event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			var dir := 1 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1
 			_select(posmod(sel + dir, KIT_SLOTS))
@@ -639,6 +639,9 @@ var _cl_d := INF
 var _cl_owner: Object = null
 
 func claim(n: Object, d: float) -> bool:
+	var who := _player()
+	if who != null and who.get("hoe_mode") == true:
+		return false   # E is digging
 	var f := Engine.get_process_frames()
 	if f != _cl_frame:
 		_cl_owner = _cl_best
@@ -822,7 +825,7 @@ func _use_item(id: String, p: Node2D) -> void:
 			drip_today = true
 			_say("DRIP LINE LAID", "Everything grows twice as fast today.", "good")
 		"Hoe":
-			hoe_till(p)
+			p.use_hoe()
 			return
 		"Sticks":
 			_say("MATERIAL", "Sticks + Iron at the workshop = a Hoe.", "info")
@@ -1273,27 +1276,61 @@ func _sync_garden() -> void:
 		(_garden_nodes[i] as Node2D).global_position = plot_pos(i) - GardenPlot.SIZE * 0.5
 
 ## Minecraft-style: the Hoe digs a dirt pile on the spot you're facing, anywhere outside.
-func hoe_till(p: Node2D) -> void:
-	if not ("is_outside" in p and p.is_outside):
-		_say("NOT ON METAL", "Till the ground outside.", "warn")
-		return
-	var fv: Vector2 = p.facing_vec if "facing_vec" in p else Vector2.DOWN
-	var at := (p.global_position + fv * 70.0).snapped(Vector2(16, 16))
-	if at.distance_to(garden_origin) < 110.0:
-		_say("NOT IN THE DOORWAY", "Dig a bit further out.", "warn")
-		return
-	for i in plots.size():
-		if plot_pos(i).distance_to(at) < 140.0:
-			return   # there's a pile right there already
+## Everything the hoe asks before it digs. "" = fine, otherwise the short reason shown over the spot.
+func till_block(at: Vector2, bed: int, p: Node2D) -> String:
+	if bed >= 0:
+		return "" if plots[bed]["genes"].is_empty() else "SOMETHING GROWS HERE"
 	if plots.size() >= MAX_PLOTS:
-		_say("ONLY 3 DIRT PILES", "Harvest one first.", "warn")
-		return
+		return "%d BEDS IS THE LIMIT" % MAX_PLOTS
+	if at.distance_to(garden_origin) < 120.0:
+		return "TOO CLOSE TO THE DOOR"
+	for i in plots.size():
+		var d := (plot_pos(i) - at).abs()
+		if d.x < 148.0 and d.y < 96.0:
+			return "TOO CLOSE TO THE OTHER BED"
+	for h in get_tree().get_nodes_in_group("ground_hazard"):
+		if h.global_position.distance_to(at) < 170.0:
+			return "THE GROUND IS BAD HERE"
+	var q := PhysicsShapeQueryParameters2D.new()
+	var box := RectangleShape2D.new()
+	box.size = Vector2(128, 64)
+	q.shape = box
+	q.transform = Transform2D(0.0, at + Vector2(0, 12))
+	q.exclude = [p.get_rid()]
+	if not p.get_world_2d().direct_space_state.intersect_shape(q, 1).is_empty():
+		return "SOMETHING IS IN THE WAY"
+	return ""
+
+## The bed under this point, or -1.
+func bed_at(at: Vector2) -> int:
+	for i in plots.size():
+		var d := (plot_pos(i) + Vector2(0, 12) - at).abs()
+		if d.x < 68.0 and d.y < 40.0:
+			return i
+	return -1
+
+func add_plot(at: Vector2) -> void:
 	plots.append({"genes": [], "stage": 0, "grow": 0.0, "soil": 1, "cover": 0, "pos": [at.x, at.y]})
 	_sync_garden()
-	GameAudio.sfx("ui_move", -4.0, 0.2, 0.0)
-	Hazards.shake(2.0)
 	Journal.trigger("event:garden")
 	SaveManager.request_checkpoint("till")
+
+func remove_plot(i: int) -> void:
+	for n in plots.size():   # old saves have beds without a position: pin them before the numbering shifts
+		var at := plot_pos(n)
+		plots[n]["pos"] = [at.x, at.y]
+	plots.remove_at(i)
+	_sync_garden()
+	for g in _garden_nodes:
+		if is_instance_valid(g):
+			g.gone = 0
+	SaveManager.request_checkpoint("till")
+
+## A bed being filled in again: `n` of its nine pieces are gone.
+func fill_step(i: int, n: int) -> void:
+	for g in _garden_nodes:
+		if is_instance_valid(g):
+			g.gone = n if g.index == i else 0
 
 # ================================================================ pixel icons (8x8, tools 12x12, shared by hotbar, pickups, books)
 ## Palette keys: o outline, w white, g grey, d dark, r red, y yellow, b blue, c cyan, n green, p pink, m mauve, k brown, s sand, a amber.
@@ -1476,6 +1513,8 @@ func _draw_hud() -> void:
 	var label := str(list[sel]["name"]).to_upper()
 	if holding("Hammer") and _player() != null and not _player().is_outside and not claimed():
 		label += "   %s  BUILD" % InputSupport.label("interact").to_upper()
+	elif holding("Hoe") and _player() != null and _player().is_outside and not claimed():
+		label += "   %s  TILL" % InputSupport.label("interact").to_upper()
 	var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 	c.draw_string(font, Vector2(vs.x * 0.5 - lw * 0.5 + 2, y0 - 22), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, out)
 	c.draw_string(font, Vector2(vs.x * 0.5 - lw * 0.5, y0 - 24), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1.0, 0.95, 0.84))
@@ -1850,6 +1889,7 @@ class GardenPlot extends Node2D:
 	const SOIL := preload("res://sprites/garden/soil.png")
 	const COVER := preload("res://sprites/garden/cover.png")
 	var index := 0
+	var gone := 0       ## pieces already filled in by the hoe (0-9)
 	var _near := false
 
 	func _ready() -> void:
@@ -1880,7 +1920,10 @@ class GardenPlot extends Node2D:
 		var pl: Dictionary = Field.plots[index]
 		var genes: Array = pl["genes"]
 		var stage := int(pl["stage"])
-		draw_texture_rect_region(SOIL, Rect2(-20, 8, 136, 80), Rect2(0 if genes.is_empty() else 34, 0, 34, 20))
+		if gone <= 0:
+			draw_texture_rect_region(SOIL, Rect2(-20, 8, 136, 80), Rect2(0 if genes.is_empty() else 34, 0, 34, 20))
+		elif gone < TillSpot.STEPS:
+			draw_texture_rect_region(TillSpot.DIG, Rect2(-20, 8, 136, 80), Rect2((TillSpot.STEPS - gone - 1) * 34, 0, 34, 20))
 		if not genes.is_empty():
 			draw_texture_rect_region(Field.CROPS, Rect2(-8, -92, 112, 144), Rect2(stage * 28, Field.GOOD.find(genes[0]) * 36, 28, 36))
 		if int(pl.get("cover", 0)) > 0:

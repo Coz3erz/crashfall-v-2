@@ -217,6 +217,11 @@ func _input(event: InputEvent) -> void:
 	if opened and _menu_tw != null and _menu_tw.is_running() and event is InputEventKey:
 		get_viewport().set_input_as_handled()   # mid-transition: swallow keys
 		return
+	if not opened and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE and not get_tree().paused:
+		var who := get_tree().get_first_node_in_group("player")
+		if who != null and who.has_method("cancel_tool") and who.cancel_tool():
+			get_viewport().set_input_as_handled()   # Esc puts the hammer / hoe away first; press it again to pause
+			return
 	if event.is_action_pressed("pause_game") and not event.is_echo():
 		if opened:
 			if is_instance_valid(_book):

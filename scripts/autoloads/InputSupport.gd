@@ -266,7 +266,7 @@ func _process(delta: float) -> void:
 	elif device_kind == "touch" and touch_aim.length() > 0.2:
 		aim_direction = touch_aim.normalized()
 	var player := get_tree().get_first_node_in_group("player") as Node2D
-	if player != null and device_kind == "gamepad" and not get_tree().paused and player.get("is_build_mode") == true:
+	if player != null and device_kind == "gamepad" and not get_tree().paused and player.get("tool_out") == true:
 		var point := player.get_global_transform_with_canvas() * (aim_direction * 230.0)
 		var motion := InputEventMouseMotion.new()
 		motion.position = point

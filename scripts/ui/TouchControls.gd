@@ -104,7 +104,7 @@ func _process(delta: float) -> void:
 	if not _enabled:
 		return
 	var player := get_tree().get_first_node_in_group("player")
-	var build: bool = player != null and player.get("is_build_mode") == true
+	var build: bool = player != null and player.get("tool_out") == true
 	if build != _build_mode:
 		_build_mode = build
 		if build:
@@ -434,7 +434,7 @@ func _draw_controls() -> void:
 			var width := font.get_string_size("N", HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 			_surface.draw_string(font, c + Vector2(-width * 0.5, 9.0), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
 		else:
-			var text := InputSupport.label(action)
+			var text := InputSupport.label(action) if action != "field_use" or not _build_mode else "Cancel"
 			var fs := 13
 			var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 			_surface.draw_string(font, c + Vector2(-width * 0.5, 5.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)

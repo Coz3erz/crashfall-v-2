@@ -438,3 +438,19 @@ for j,y in enumerate((167,176)):
     x=16+j*5
     while x<300: w=rr.choice([10,10,10,10,14]); q=P[1] if x<30 or x>280 else P[4]; c.r(x,y,w,7,P[0]); c.r(x,y,w,5,q); c.r(x+1,y,w-2,1,P[5] if q==P[4] else P[2]); x+=w+2
 c.im.save('sprites/ui/kit/terminal.png')
+# ------------------------------------------------------------------ soil_dig: the same bed being dug, 9 swings, one row at a time
+src=Image.open('sprites/garden/soil.png').convert('RGBA').crop((0,0,34,20)); im=Image.new('RGBA',(34*9,20)); rr=random.Random(4)
+BANDS=[(0,8),(8,12),(12,20)]
+for n in range(9):
+    f=Cv(34,20)
+    for b,(y0,y1) in enumerate(BANDS):
+        done=max(0,min(3,n+1-b*3)); edge=[0,12,23,34][done]
+        for y in range(y0,y1):
+            e=edge if done in(0,3) else edge+[0,1,2,1,0,-1,0,1][y%8]
+            for x in range(min(34,e)):
+                c=src.getpixel((x,y))
+                if c[3]: f.p(x,y,c)
+        if done in(1,2):                                  # loose clods where the blade just bit
+            for q in range(5): x=edge+rr.randint(0,3); y=rr.randint(max(2,y0),min(17,y1)-1); f.r(x,y,2,1,C('d08048')); f.r(x,y+1,2,1,C('5e2c1e'))
+    im.paste(f.im,(n*34,0))
+im.save('sprites/garden/soil_dig.png')

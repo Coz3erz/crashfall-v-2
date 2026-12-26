@@ -264,6 +264,7 @@ class Hazard extends Node2D:
 
 	func _ready() -> void:
 		# The chunk it hangs from sits far below the ground tiles, so the depth here has to be absolute.
+		add_to_group("ground_hazard")
 		z_as_relative = false
 		z_index = 1 if kind != "sinkhole" else -1
 		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST

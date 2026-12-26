@@ -38,6 +38,8 @@ extends CharacterBody2D
 
 const TEAR_SECONDS := 3.0      ## holding the hammer on a machine this long takes it down
 const TEAR_REACH := 170.0
+const DIG_SWING := 0.27         ## seconds per swing of the hoe; TillSpot.STEPS swings make a bed
+const DIG_REACH := 170.0
 const DIR_ACTIONS: Dictionary = {"up": "ui_up", "down": "ui_down", "left": "ui_left", "right": "ui_right"}
 const DIR_VECS: Dictionary = {"up": Vector2.UP, "down": Vector2.DOWN, "left": Vector2.LEFT, "right": Vector2.RIGHT}
 const C_CYAN := Color(0.3, 0.85, 1.0)
@@ -62,6 +64,16 @@ var facing_dir: String = "down"
 var facing_vec: Vector2 = Vector2.DOWN
 var held_dirs: Array[String] = []
 var is_build_mode: bool = false
+var hoe_mode: bool = false       ## the hoe is out: aim, hold to dig
+var tool_out: bool:              ## either tool: aiming controls are on, Esc / right click puts it away
+	get: return is_build_mode or hoe_mode
+var till_spot: TillSpot = null
+var till_why := ""               ## why you can't dig where you're aiming ("" = you can)
+var till_fill := -1              ## aiming at this (empty) bed: digging fills it in again
+var _dig := 0.0                  ## seconds dug at till_at
+var _dig_swing := 0
+var _digging := false
+var _till_at := Vector2.ZERO
 var build_options: Array[Dictionary] = []
 var selected_module_index: int = 0
 var ghost_module: Node2D = null
@@ -177,8 +189,7 @@ func set_input_locked(locked: bool) -> void:
 		velocity = Vector2.ZERO
 		_move_vel = Vector2.ZERO
 		held_dirs.clear()
-		if is_build_mode:
-			_exit_build_mode()
+		cancel_tool()
 		if current_wire != null and is_instance_valid(current_wire):
 			if not current_wire.is_plugged:
 				current_wire.drop(global_position)
@@ -187,8 +198,8 @@ func set_input_locked(locked: bool) -> void:
 
 func set_outside_mode(outside: bool, bounds: Rect2) -> void:
 	is_outside = outside
-	if outside and is_build_mode:
-		_exit_build_mode()
+	if outside != hoe_mode:
+		cancel_tool()   # the hammer only works inside, the hoe only outside
 	if _dust != null:
 		_dust.color = Color(0.92, 0.55, 0.35, 0.65) if outside else Color(0.85, 0.82, 0.75, 0.55)
 	if player_camera == null:
@@ -299,6 +310,8 @@ func _physics_process(delta: float) -> void:
 		return
 	var input_dir: Vector2 = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
 	_update_facing()
+	if _digging:
+		input_dir = Vector2.ZERO   # both hands on the hoe
 	var rate := acceleration if input_dir != Vector2.ZERO else friction
 	_move_vel = _move_vel.move_toward(input_dir * speed * Field.speed_mult() * (0.5 if Hazards.slow_left > 0.0 else 1.0), rate * delta)
 	velocity = _move_vel
@@ -330,6 +343,8 @@ func _physics_process(delta: float) -> void:
 	_update_footsteps(delta, input_dir)
 	if is_build_mode:
 		_update_build_ghost(delta)
+	elif hoe_mode:
+		_tick_hoe(delta)
 
 func _process(delta: float) -> void:
 	_t += delta
@@ -344,6 +359,9 @@ func _process(delta: float) -> void:
 	if is_build_mode:
 		if not Field.holding("Hammer"):
 			_exit_build_mode()   # picked another hotbar slot
+	elif hoe_mode:
+		if not Field.holding("Hoe"):
+			_exit_hoe_mode()
 	elif is_active and not input_locked:
 		# Quietly warm up build assets (one ghost per tick) so pressing build never hitches.
 		_prewarm_timer -= delta
@@ -493,6 +511,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if InputSupport.device_kind == "touch" and event is InputEventMouseButton and event.device == -1:
 		return
+	if tool_out and event is InputEventJoypadButton and event.is_action_pressed("ui_cancel"):
+		cancel_tool()
+		get_viewport().set_input_as_handled()
+		return
+	if hoe_mode:
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+			cancel_tool()
+			get_viewport().set_input_as_handled()
+		elif event.is_action("interact"):
+			get_viewport().set_input_as_handled()   # holding it is read in _tick_hoe
+		return
 	if event.is_action_pressed("interact"):
 		if is_build_mode:
 			if tear_target == null:
@@ -553,9 +582,117 @@ func use_hammer() -> void:
 	is_build_mode = true
 	_hold_armed = false
 	_tear = 0.0
-	GameAudio.sfx("ui_select", -12.0)
+	GameAudio.sfx("tool_out", -9.0)
 	_spawn_ghost()
 	_pop(-0.12)
+
+## Puts away whichever tool is out. False if there was nothing to put away (PauseMenu asks this on Esc).
+func cancel_tool() -> bool:
+	if is_build_mode:
+		_exit_build_mode()
+		return true
+	if hoe_mode:
+		_exit_hoe_mode()
+		return true
+	return false
+
+# ---------------------------------------------------------------- the hoe
+## Using the Hoe (Field._use_item): out, or away again.
+func use_hoe() -> void:
+	if hoe_mode:
+		_exit_hoe_mode()
+		return
+	if not is_outside:
+		_flash_hint("Nothing to dig in here. Go outside.", C_RED)
+		_pop(0.08)
+		return
+	hoe_mode = true
+	_hold_armed = false
+	_dig = 0.0
+	_dig_swing = 0
+	till_spot = TillSpot.new()
+	get_parent().add_child(till_spot)
+	_tick_hoe(0.0)
+	GameAudio.sfx("tool_out", -9.0)
+	_pop(-0.12)
+
+func _exit_hoe_mode() -> void:
+	GameAudio.sfx("tool_away", -10.0)
+	hoe_mode = false
+	_digging = false
+	if is_instance_valid(till_spot):
+		if _dig_swing > 0 and till_fill < 0:
+			_dirt_burst(_till_at, 12)   # a half-dug bed just falls in again
+		till_spot.queue_free()
+	till_spot = null
+	till_fill = -1
+	_pop(0.06)
+
+func _dirt_burst(at: Vector2, n: int) -> void:
+	if not GameSettings.particles_enabled():
+		return
+	var d := DirtBurst.new()
+	d.amount = n
+	get_parent().add_child(d)
+	d.global_position = at
+
+func _tick_hoe(delta: float) -> void:
+	var holding: bool = Input.is_action_pressed("interact") or (InputSupport.device_kind == "keyboard" and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT))
+	if not holding:
+		_hold_armed = true
+	var aim := global_position + (_aim_point() - global_position).limit_length(DIG_REACH)
+	# Once you've started, the spot stays put. Let go and aim somewhere else to leave it.
+	if _dig > 0.0 and not holding and aim.distance_to(_till_at) > 90.0:
+		if till_fill < 0:
+			_dirt_burst(_till_at, 8)
+		_dig = 0.0
+		_dig_swing = 0
+	if _dig <= 0.0:
+		till_fill = Field.bed_at(aim)
+		_till_at = Field.plot_pos(till_fill) if till_fill >= 0 else aim.snapped(Vector2(8, 8))
+		till_why = Field.till_block(_till_at, till_fill, self)
+	_digging = holding and _hold_armed and till_why == ""
+	if holding and _hold_armed and till_why != "":
+		_hold_armed = false
+		GameAudio.sfx("unpowered", -10.0, 0.03, 0.2)
+		_sq_vel.x += 3.0
+	if _digging:
+		var to := _till_at - global_position
+		if to.length() > 8.0:
+			facing_dir = ("right" if to.x > 0.0 else "left") if absf(to.x) > absf(to.y) else ("down" if to.y > 0.0 else "up")
+			facing_vec = DIR_VECS[facing_dir]
+		_dig += delta
+		if int(_dig / DIG_SWING) > _dig_swing:
+			_dig_swing += 1
+			# the blade works along each furrow, left to right, back row first
+			var i := (_dig_swing - 1) % TillSpot.STEPS
+			var bite := _till_at + Vector2(-40.0 + (i % 3) * 40.0, -12.0 + (i / 3) * 18.0 + 12.0)
+			GameAudio.sfx("till", -4.0, 0.12, 0.05)
+			_dirt_burst(bite, 7)
+			_pop(0.08)
+			shake(0.08)
+			if _dig_swing >= TillSpot.STEPS:
+				_finish_dig()
+	if is_instance_valid(till_spot):
+		till_spot.show_as(_till_at, _dig_swing, till_why != "", till_fill >= 0, true)
+		if till_fill >= 0:
+			Field.fill_step(till_fill, _dig_swing)
+
+func _finish_dig() -> void:
+	var at := _till_at
+	if till_fill >= 0:
+		Field.remove_plot(till_fill)
+	else:
+		Field.add_plot(at)
+	_dirt_burst(at, 18)
+	GameAudio.sfx("till_done", -4.0)
+	shake(0.2)
+	_dig = 0.0
+	_dig_swing = 0
+	till_fill = -1
+	_digging = false
+	_hold_armed = false
+	_exit_hoe_mode()
 
 func machine_title(id: String) -> String:
 	var it := ShopCatalog.by_id(id)
@@ -634,7 +771,7 @@ func tear_down(m: BaseModule) -> void:
 
 func _exit_build_mode() -> void:
 	if is_build_mode:
-		GameAudio.sfx("ui_back", -12.0)
+		GameAudio.sfx("tool_away", -10.0)
 	is_build_mode = false
 	tear_target = null
 	_tear = 0.0
@@ -952,7 +1089,7 @@ func _flash_hint(text: String, col: Color) -> void:
 	if _toast == null:
 		return
 	_toast.text = text
-	_toast.offset_bottom = -156.0 - (build_bar.lift() if is_build_mode else 0.0)
+	_toast.offset_bottom = -156.0 - (build_bar.lift() if tool_out else 0.0)
 	_toast.offset_top = _toast.offset_bottom
 	(_toast.label_settings as LabelSettings).font_color = col
 	_toast.modulate.a = 1.0
@@ -997,7 +1134,7 @@ func _closest_of(best: Dictionary, kind: String, node: Node, d: float) -> Dictio
 ## Everything E could do here that this script handles; the nearest one wins. A broken machine counts as a bit
 ## closer than it is, a cable that's plugged in as a bit further (pulling it is rarely what you want).
 func _find_focus() -> Dictionary:
-	if is_build_mode:
+	if tool_out:
 		return {}
 	if is_instance_valid(current_wire):
 		return {"kind": "carry", "node": current_wire, "d": -1000.0}   # hands full: nothing else gets a prompt
@@ -1255,6 +1392,12 @@ func _set_hint_rows(rows: Array) -> void:
 		row.add_child(tl)
 		_hint_box.add_child(row)
 
+func cancel_label() -> String:
+	match InputSupport.device_kind:
+		"gamepad": return "B"
+		"touch": return "Cancel"
+	return "Esc"
+
 func _compute_hint_rows() -> Array:
 	var rows: Array = []
 	if is_build_mode:
@@ -1265,7 +1408,11 @@ func _compute_hint_rows() -> Array:
 		if build_options.size() > 1:
 			rows.append([InputSupport.label("cycle_module"), "Pick another"])
 		# rotate_port row removed - rotate is no longer advertised
-		rows.append([InputSupport.label("field_use"), "Put the hammer away"])
+		rows.append([cancel_label(), "Put the hammer away"])
+		return rows
+	if hoe_mode:
+		rows.append(["Hold " + InputSupport.label("interact"), "Dig"])
+		rows.append([cancel_label(), "Put the hoe away"])
 		return rows
 	rows.append([InputSupport.movement_label(), "Walk"])
 	var e_text := "Grab a wire"
@@ -1296,7 +1443,7 @@ func _update_hints() -> void:
 	_hint_kind = ""
 	focus = _find_focus()
 	focus_node = focus["node"] if not focus.is_empty() and Field.claim(self, float(focus["d"])) else null
-	if not is_build_mode:
+	if not tool_out:
 		if current_wire != null and is_instance_valid(current_wire):
 			var r: Node2D = _find_nearby_receiver(current_wire)
 			if r != null:
@@ -1331,13 +1478,31 @@ func _update_hints() -> void:
 	var show_build := _has_buildables() and not is_outside and not input_locked and (GameManager.current_phase in [GameManager.Phase.BUILD, GameManager.Phase.SURVIVE])
 	# The bottom-left controls list is tutorial-only; in the real run the journal covers controls.
 	var tut: bool = get_tree().current_scene != null and get_tree().current_scene.scene_file_path.get_file() == "tutorial.tscn"
-	_hint_panel.visible = tut and (show_build or _hint_kind != "" or is_build_mode)
-	var row_state: Array = [is_build_mode, tear_target != null, Field.sel, _hint_kind, build_options.size(), _has_buildables(), is_outside, InputSupport.device_kind, InputSupport.labels_revision]
+	_hint_panel.visible = tut and (show_build or _hint_kind != "" or tool_out)
+	var row_state: Array = [is_build_mode, hoe_mode, tear_target != null, Field.sel, _hint_kind, build_options.size(), _has_buildables(), is_outside, InputSupport.device_kind, InputSupport.labels_revision]
 	if row_state != _hint_row_state or not GameSettings.baseline_enabled():
 		_hint_row_state = row_state
 		_set_hint_rows(_compute_hint_rows())
 
 func _overlay_draw(c: Node2D) -> void:
+	if hoe_mode:
+		var key := InputSupport.label("interact").to_upper()
+		var tip := _till_at + Vector2(0, -72)
+		if _digging:
+			# two poses, up and down, so the tool stays on the pixel grid
+			var side := -1.0 if _till_at.x < global_position.x else 1.0
+			var down := fmod(_dig, DIG_SWING) < DIG_SWING * 0.4
+			var hand := (global_position + Vector2(side * 30.0, 2.0 if down else -30.0)).snapped(Vector2(4, 4))
+			c.draw_set_transform(hand, 0.0, Vector2(side, 1.0 if not down else -1.0))
+			Field.draw_icon(c, "Hoe", Rect2(-24, -24, 48, 48), Color.WHITE, Color.WHITE, 0.0)
+			c.draw_set_transform(Vector2.ZERO)
+		if _dig > 0.0:
+			PixelKit.bar(c, tip + Vector2(0, 8), 96.0, _dig / (DIG_SWING * TillSpot.STEPS), C_AMBER)
+		elif till_why != "":
+			PixelKit.plate(c, tip, till_why, C_RED)
+		else:
+			PixelKit.plate(c, tip, "HOLD %s  %s" % [key, "FILL IN" if till_fill >= 0 else "DIG"], C_AMBER if till_fill >= 0 else C_GREEN)
+		return
 	if not is_build_mode:
 		return
 	if is_instance_valid(tear_target):
@@ -1374,7 +1539,7 @@ class Hints extends Node2D:
 		z_index = 300
 	func _process(d: float) -> void:
 		t += d
-		var has_content: bool = is_instance_valid(p) and (p.is_build_mode or not p._hint_marks.is_empty())
+		var has_content: bool = is_instance_valid(p) and (p.tool_out or not p._hint_marks.is_empty())
 		if has_content or _had_content or not GameSettings.baseline_enabled():
 			queue_redraw()
 		_had_content = has_content
@@ -1394,6 +1559,30 @@ class Hints extends Node2D:
 				PixelKit.ring(self, pos, pr + 4.0, Color(0, 0, 0, 0.45))
 				PixelKit.ring(self, pos, pr, col, t * 10.0, true)
 			PixelKit.plate(self, pos + Vector2(0, -60.0 - bob), str(m["text"]).to_upper(), col)
+
+## Clods of dirt thrown up by the hoe: square 4 px pixels that fall back down, no blur.
+class DirtBurst extends Node2D:
+	const COLS := [Color("d08048"), Color("a85a34"), Color("7a3a24"), Color("5e2c1e")]
+	var amount := 8
+	var _b: Array = []
+	var _t := 0.0
+	func _ready() -> void:
+		z_index = 3
+		for i in amount:
+			_b.append([Vector2(randf_range(-16, 16), randf_range(-6, 6)), Vector2(randf_range(-110, 110), randf_range(-210, -80)), COLS.pick_random(), [4.0, 4.0, 8.0].pick_random(), randf_range(-4, 14)])
+	func _process(d: float) -> void:
+		_t += d
+		for q in _b:
+			if q[0].y < q[4] or q[1].y < 0.0:
+				q[1].y += 620.0 * d
+				q[0] += q[1] * d
+		if _t > 0.75:
+			queue_free()
+		queue_redraw()
+	func _draw() -> void:
+		for q in _b:
+			var s: float = q[3] if _t < 0.55 else 4.0
+			draw_rect(Rect2(q[0].snapped(Vector2(4, 4)), Vector2(s, s)), q[2])
 
 class Fx:
 	static var _soft: GradientTexture2D = null
