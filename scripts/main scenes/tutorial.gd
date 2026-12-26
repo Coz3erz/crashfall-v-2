@@ -315,7 +315,7 @@ func _chapter_build() -> void:
 		return
 	Field.tutorial = true   # the hotbar shows up from here on
 	await _say("That's your hotbar, and the hammer in slot 1 is always yours. It puts machines up and takes them down. Press {interact} to take it out, aim, then press {interact} again to place the Oxygen Maker. Keep some space from the reactor.")
-	_do("build_o2", "Take out the hammer  ({interact}), aim, place the Oxygen Maker  ({interact})")
+	_do("build_o2", "Hammer out  ({interact}), then place the Oxygen Maker")
 	await _wait_until(func() -> bool: return _module("Life Support") != null)
 	if _cancelled:
 		return
