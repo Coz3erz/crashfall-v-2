@@ -31,7 +31,7 @@ var _beat := 0.0
 var _stopping := false
 
 func _ready() -> void:
-	layer = 61
+	layer = 19   # over the world, under the gauges, clock and hotbar: you still have to read those
 	_rect = ColorRect.new()
 	_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE

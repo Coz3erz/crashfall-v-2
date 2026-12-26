@@ -606,6 +606,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					test_belt.remove_at(sel)
 				else:
 					_take(list[sel])
+				GameAudio.sfx("drop", -5.0, 0.08)
 				_say("DROPPED " + str(list[sel]["name"]).to_upper(), "Gone. Mars keeps it.", "info")
 			else:
 				_drop_armed = 1.2
@@ -687,17 +688,26 @@ func _use(e: Dictionary, p: Node2D) -> void:
 				return
 			_take(e)
 			consume({e["genes"][0]: 1.0})
+			GameAudio.sfx("eat", -4.0, 0.08)
 			_say("ATE A " + str(e["name"]).to_upper(), "", "good")
 		"brews":
 			if not surviving:
 				return
 			_take(e)
 			consume(e["data"])
-			GameAudio.sfx("repair_done", -10.0)
+			GameAudio.sfx("drink", -5.0, 0.06)
 			_say("DRANK " + str(e["name"]).to_upper(), "", "good")
 		"item":
 			if surviving or e["id"] == "Seed Pack":
 				_use_item(e["id"], p)
+
+## What each item sounds like when it's used up. Anything not listed gets the plain "use_item".
+const USE_SFX := {"Med Kit": "heal", "Speed Potion": "drink", "Water Flask": "drink", "Ice Shard": "eat", "Stim Gum": "eat", "Ration Pack": "eat",
+	"O2 Canister": "use_air", "Filter Mask": "use_air", "Oxy Candle": "use_air", "Adrenaline Shot": "use_inject", "Heat Pack": "use_wrap",
+	"Thermal Blanket": "use_wrap", "Storm Shroud": "use_wrap", "Hazard Scanner": "use_scan", "Repair Drone": "use_scan", "Fertilizer": "use_soil",
+	"Rich Compost": "use_soil", "Regolith": "use_soil", "Drip Line": "use_fit", "Crop Cover": "use_fit", "Spare Parts": "use_fit", "Patch Kit": "use_fit",
+	"Magnetic Cables": "use_fit", "Cable Clamps": "use_fit", "Reinforced Plate": "use_fit", "Surge Arrestor": "use_fit", "Grapple Line": "use_fit",
+	"Thermite Charge": "burn", "Overclock Chip": "power_on", "Signal Flare": "use_flare", "Seed Pack": "use_soil"}
 
 func _use_item(id: String, p: Node2D) -> void:
 	match id:
@@ -710,7 +720,6 @@ func _use_item(id: String, p: Node2D) -> void:
 				return
 			var heal := ShopCatalog.by_id(id).effect_value + (15.0 if Journal.lesson("medic") else 0.0)
 			BaseManager.health = minf(100.0, BaseManager.health + heal)
-			GameAudio.sfx("repair_done", -8.0)
 			p._flash_hint("+%d HEALTH" % int(heal), Color(1.0, 0.5, 0.55))
 		"Speed Potion":
 			if effects.has("SWIFT"):
@@ -747,6 +756,7 @@ func _use_item(id: String, p: Node2D) -> void:
 		"Seed Pack":
 			if not _commit(_item("Seed Pack"), [{"kind": "seeds", "data": _rand_seed()}, {"kind": "seeds", "data": _rand_seed()}]):
 				return
+			GameAudio.sfx(USE_SFX[id], -5.0, 0.06)
 			_say("SEED PACK", "Two seeds.", "good")
 			return
 		"Fertilizer", "Rich Compost", "Regolith":
@@ -907,6 +917,7 @@ func _use_item(id: String, p: Node2D) -> void:
 			return
 		_:
 			return
+	GameAudio.sfx(USE_SFX.get(id, "use_item"), -4.0, 0.05)
 	_spend(id)
 
 func _magnetize(m: BaseModule) -> void:
@@ -954,7 +965,7 @@ func station_put(st, e: Dictionary) -> void:
 	else:
 		st.slots.append(e.duplicate(true))
 		st.bump = 1.0
-		GameAudio.sfx("ui_move", -6.0, 0.05, 0.1)
+		GameAudio.sfx("table_put", -4.0, 0.08)
 
 ## Every recipe of a bench, for the picture list: [ingredients, result, how many, short note].
 func bench_recipes(kind: String) -> Array:
@@ -1026,7 +1037,7 @@ func station_work(st) -> void:
 		return
 	if not TestMode.infinite_on():
 		owed += float(pv["cost"])
-	GameAudio.sfx("repair_done", -6.0)
+	GameAudio.sfx("brew" if st.kind == "lab" else "craft", -3.0, 0.03)
 	st.slots.clear()
 	st.bump = 1.0
 	_say("MADE %s" % str(pv["label"]).to_upper(), "", "good")
@@ -1110,7 +1121,7 @@ func plant(i: int, seed_e: Dictionary) -> void:
 	_take(seed_e)
 	var keep: Dictionary = plots[i]
 	plots[i] = {"genes": seed_e["data"].duplicate(), "stage": 0, "grow": 0.0, "soil": 1, "cover": int(keep.get("cover", 0)), "pos": keep.get("pos")}
-	GameAudio.sfx("ui_move", -6.0, 0.05, 0.1)
+	GameAudio.sfx("plant", -4.0, 0.08)
 	SaveManager.request_checkpoint("plant")
 
 ## The seed you're holding, or the first one you own.
@@ -1131,7 +1142,7 @@ func harvest(i: int) -> void:
 		return
 	learn("strain", plant_name(genes))
 	plots[i] = {"genes": [], "stage": 0, "grow": 0.0, "soil": 1, "cover": int(pl.get("cover", 0)), "pos": pl.get("pos")}
-	GameAudio.sfx("repair_done", -6.0)
+	GameAudio.sfx("harvest", -4.0, 0.06)
 	SaveManager.request_checkpoint("harvest")
 
 ## Daylight seconds per growth stage. Normal crops ripen ~1 minute before sunset if planted at dawn.
@@ -1847,7 +1858,7 @@ class Pickup extends Node2D:
 			return
 		var e := {"kind": "seeds", "data": genes} if not genes.is_empty() else {"kind": "item", "id": id}
 		if Field._commit([], [e]):
-			GameAudio.sfx("ui_select", -8.0)
+			GameAudio.sfx("pickup", -5.0, 0.06)
 			Field._say("PICKED UP " + ((Field.plant_name(genes) + " SEED") if not genes.is_empty() else id).to_upper(), "", "good")
 			get_viewport().set_input_as_handled()
 			queue_free()

@@ -15,13 +15,13 @@ var _msg := ""
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_setup_kit()
-	GameAudio.sfx("ui_select", -10.0)
+	GameAudio.sfx("bag_open", -6.0)
 
 func _process(_d: float) -> void:
 	queue_redraw()
 
 func _close() -> void:
-	GameAudio.sfx("ui_move", -10.0)
+	GameAudio.sfx("bag_close", -6.0)
 	closed.emit()
 	queue_free()
 
@@ -39,7 +39,7 @@ func _click(h: Array) -> void:
 				Field.unstow(h[2])
 		"close": return _close()
 	_msg = Field.last_msg.split(" - ")[0]
-	GameAudio.sfx("ui_move", -8.0)
+	GameAudio.sfx("bag_move", -4.0)
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:

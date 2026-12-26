@@ -15,6 +15,10 @@ OUT = os.path.join(os.path.dirname(__file__), '..', '..', 'sounds', 'sfx', 'gen'
 rng = np.random.default_rng(7)
 
 
+def hash_name(s):
+    return sum(ord(c) * (i + 1) * 31 for i, c in enumerate(s))
+
+
 def t_(dur):
     return np.arange(int(SR * dur)) / SR
 
@@ -402,6 +406,314 @@ def glass_shatter():   # helmet visor cracks: hard crack, burst, then shards tin
     return verb(mixdown(crack, burst, thump, *shards), 0.35, 0.25)
 
 
+# ---------------------------------------------------------------- hands-on things: tools, garden, benches, items
+def thud(f=90, dur=0.2, vol=1.0):
+    """short dull knock, no ring"""
+    tt = t_(dur)
+    return (sine(f * (0.55 + 0.45 * np.exp(-tt * 30)), dur) * np.exp(-tt * 22) + lp(noise(dur), 0.12) * np.exp(-tt * 45)) * vol
+
+
+def grit(dur, lo=0.08, hi=0.45, rate=26.0, seed=5, vol=1.0):
+    """loose dirt: filtered noise broken into grains"""
+    tt = t_(dur)
+    r = np.random.default_rng(seed)
+    g = np.repeat(r.random(int(dur * rate * 4) + 2), int(SR / (rate * 4)) + 1)[:len(tt)]
+    return bp(noise(dur), lo, hi) * lp(g ** 2, 0.02) * vol
+
+
+def blip(n, dur=0.09, duty=0.5, soft=0.3, vol=1.0):
+    return lp(sq(note(n), dur, duty), soft) * env(int(dur * SR), a=0.003, d=dur * 0.9) * vol
+
+
+def bubble(f0, dur=0.07, up=1.9, vol=1.0):
+    tt = t_(dur)
+    return sine(f0 * (1 + (up - 1) * (tt / dur) ** 1.5), dur) * np.sin(np.pi * tt / dur) ** 0.7 * vol
+
+
+def shape(x, a, d):
+    n = len(x)
+    return x * env(n, a=a, d=d)
+
+
+def tool_out():
+    return verb(mixdown(shape(bp(noise(0.16), 0.05, 0.3), 0.04, 0.1) * 0.8, at(metal(310, 0.16, 0.5), 0.09)), 0.12, 0.15)
+
+
+def tool_away():
+    return verb(mixdown(shape(bp(noise(0.18), 0.03, 0.2), 0.01, 0.16) * 0.9, at(thud(120, 0.12, 0.7), 0.1)), 0.12, 0.15)
+
+
+def till():   # blade bites, dirt turns over
+    return mixdown(thud(78, 0.16, 0.9), metal(520, 0.05, 0.12), at(shape(grit(0.24, seed=9), 0.01, 0.22) * 2.2, 0.03))
+
+
+def till_done():
+    return verb(mixdown(thud(70, 0.22, 0.9), at(thud(62, 0.22, 0.8), 0.13), shape(grit(0.45, 0.05, 0.35, 20, 12), 0.02, 0.42) * 2.4), 0.15, 0.15)
+
+
+def plant():   # a poke in the soil, a pat
+    return mixdown(shape(grit(0.12, 0.05, 0.3, 30, 3), 0.005, 0.11) * 2.0, at(thud(105, 0.13, 0.7), 0.13), at(blip(69, 0.08, 0.5, 0.18, 0.18), 0.2), at(blip(76, 0.1, 0.5, 0.18, 0.18), 0.27))
+
+
+def harvest():   # stem snaps, leaves rustle, two soft notes
+    snap = hp(noise(0.025), 0.5) * np.exp(-t_(0.025) * 160) * 1.6
+    return verb(mixdown(snap, at(snap * 0.6, 0.05), at(shape(bp(noise(0.24), 0.25, 0.7), 0.03, 0.2) * 0.5, 0.04),
+                        at(blip(72, 0.1, 0.5, 0.2, 0.3), 0.14), at(blip(79, 0.16, 0.5, 0.2, 0.3), 0.23)), 0.15, 0.2)
+
+
+def eat():   # three wet crunches
+    r = np.random.default_rng(8)
+    parts = []
+    for i in range(3):
+        d = 0.09
+        c = bp(noise(d), 0.12, 0.6) * np.repeat(r.random(30), int(SR * d / 30) + 1)[:int(SR * d)] * np.exp(-t_(d) * 26)
+        parts.append(at(c * (1.5 - i * 0.3), i * 0.16))
+    return mixdown(*parts, at(thud(140, 0.1, 0.35), 0.48))
+
+
+def drink():   # cork, then three gulps
+    parts = [bubble(420, 0.05, 2.2, 0.9)]
+    for i in range(3):
+        parts.append(at(mixdown(bubble(170 + i * 18, 0.12, 1.7, 0.9), shape(lp(noise(0.1), 0.1), 0.01, 0.08) * 0.5), 0.16 + i * 0.17))
+    return verb(mixdown(*parts), 0.1, 0.12)
+
+
+def heal():   # zip of the kit, warm rise
+    rise = mixdown(*[at(blip(n, 0.2, 0.5, 0.14, 0.4), 0.14 + i * 0.08) for i, n in enumerate((60, 64, 67, 72))])
+    return verb(mixdown(shape(bp(noise(0.16), 0.2, 0.7), 0.05, 0.1) * 0.5, rise), 0.25, 0.25)
+
+
+def use_item():
+    return verb(mixdown(thud(150, 0.09, 0.6), at(blip(64, 0.07, 0.25, 0.25, 0.4), 0.04), at(blip(71, 0.1, 0.25, 0.25, 0.4), 0.1)), 0.12, 0.18)
+
+
+def use_air():   # valve, long breath out
+    return verb(mixdown(metal(700, 0.06, 0.3), at(shape(bp(noise(0.7), 0.15, 0.6), 0.03, 0.62), 0.03)), 0.2, 0.2)
+
+
+def use_inject():   # click, hiss, heart kicks in
+    return mixdown(metal(900, 0.04, 0.4), at(shape(hp(noise(0.14), 0.4), 0.005, 0.13) * 0.7, 0.05), at(thud(58, 0.18, 1.0), 0.28), at(thud(52, 0.2, 0.8), 0.44))
+
+
+def use_wrap():   # cloth over the shoulders
+    return mixdown(shape(bp(noise(0.3), 0.04, 0.25), 0.08, 0.2), at(shape(bp(noise(0.26), 0.03, 0.2), 0.05, 0.2) * 0.9, 0.24))
+
+
+def use_scan():   # sonar ping twice
+    p = sine(1180, 0.3) * np.exp(-t_(0.3) * 14)
+    return verb(mixdown(p, at(p * 0.7, 0.24)), 0.4, 0.4) * 0.8
+
+
+def use_fit():   # clamp and bolt onto a machine
+    return verb(mixdown(ratchet(), at(metal(230, 0.25, 0.8), 0.2), at(thud(110, 0.12, 0.6), 0.2)), 0.18, 0.2)
+
+
+def use_soil():   # shaken out of a bag onto dirt
+    return mixdown(shape(grit(0.4, 0.15, 0.7, 34, 14), 0.03, 0.36) * 2.4, at(thud(120, 0.1, 0.35), 0.02))
+
+
+def use_flare():   # pop, then it climbs away
+    tt = t_(1.1)
+    climb = sine(300 + 900 * (1 - np.exp(-tt * 2.2)), 1.1) * np.exp(-tt * 3.0) * 0.35
+    return verb(mixdown(boom(0.35, 160, 50, 1.0), climb, shape(hp(noise(1.1), 0.35), 0.01, 1.05) * 0.45), 0.4, 0.3)
+
+
+def craft():   # hammer, hammer, ratchet, done
+    return verb(mixdown(metal(260, 0.18, 0.7), thud(120, 0.12, 0.6), at(metal(275, 0.18, 0.7), 0.17), at(thud(120, 0.12, 0.6), 0.17),
+                        at(ratchet() * 0.9, 0.34), at(metal(390, 0.4, 0.5), 0.58), at(blip(67, 0.1, 0.5, 0.2, 0.25), 0.58), at(blip(74, 0.18, 0.5, 0.2, 0.25), 0.66)), 0.2, 0.22)
+
+
+def brew():   # it boils up, foams, then a glass clink
+    r = np.random.default_rng(17)
+    parts = []
+    for i in range(22):
+        t0 = 0.95 * (i / 22.0) ** 0.8
+        parts.append(at(bubble(180 + 420 * r.random() + 200 * t0, 0.04 + r.random() * 0.05, 1.6 + r.random(), 0.35 + 0.5 * r.random()), t0))
+    foam = shape(hp(noise(0.8), 0.3), 0.4, 0.4) * 0.18
+    clink = sum(sine(f, 0.4) * a for f, a in ((2100, .5), (3370, .3), (5200, .15))) * np.exp(-t_(0.4) * 14)
+    return verb(mixdown(*parts, at(foam, 0.3), at(clink, 1.08)), 0.2, 0.2)
+
+
+def table_put():
+    return mixdown(thud(170, 0.08, 0.8), metal(480, 0.05, 0.12))
+
+
+def table_take():
+    return mixdown(shape(bp(noise(0.08), 0.1, 0.5), 0.02, 0.05) * 0.8, at(thud(230, 0.05, 0.4), 0.03))
+
+
+def pickup():   # a scoop and two quick notes up
+    return mixdown(shape(bp(noise(0.08), 0.06, 0.4), 0.02, 0.05) * 0.8, at(blip(67, 0.06, 0.25, 0.3, 0.45), 0.05), at(blip(74, 0.11, 0.25, 0.3, 0.45), 0.11))
+
+
+def drop():
+    return mixdown(shape(bp(noise(0.1), 0.05, 0.3), 0.03, 0.06) * 0.6, at(blip(62, 0.06, 0.25, 0.25, 0.3), 0.03), at(thud(95, 0.18, 0.9), 0.11))
+
+
+def bag_open():   # zip up in pitch
+    tt = t_(0.24)
+    z = bp(noise(0.24), 0.1 + 0.8 * tt, 0.45 + 1.4 * tt) * (0.4 + 0.6 * ((tt * 95) % 1.0 < 0.5))
+    return mixdown(shape(z, 0.02, 0.21), at(thud(160, 0.07, 0.3), 0.2))
+
+
+def bag_close():
+    return mixdown(bag_open()[::-1][int(0.03 * SR):], at(thud(130, 0.08, 0.5), 0.2))
+
+
+def bag_move():
+    return mixdown(shape(bp(noise(0.06), 0.08, 0.4), 0.01, 0.05), at(thud(200, 0.05, 0.4), 0.02))
+
+
+def chest_open():   # latch, heavy lid
+    tt = t_(0.35)
+    creak = lp(sq(150 + 60 * tt / 0.35 + 6 * np.sin(2 * np.pi * 23 * tt), 0.35, 0.3), 0.1) * env(len(tt), a=0.08, d=0.25) * 0.4
+    return verb(mixdown(metal(420, 0.08, 0.6), at(creak, 0.06), at(thud(80, 0.2, 0.7), 0.36)), 0.2, 0.2)
+
+
+def chest_close():
+    return verb(mixdown(shape(bp(noise(0.1), 0.03, 0.15), 0.05, 0.05), at(thud(68, 0.25, 1.1), 0.09), at(metal(360, 0.1, 0.45), 0.12)), 0.2, 0.2)
+
+
+def hammer_hit():
+    return verb(mixdown(metal(205, 0.28, 0.9), thud(100, 0.12, 0.9), metal(1300, 0.03, 0.2)), 0.18, 0.2)
+
+
+def tear_down():   # it comes loose and drops in a heap
+    return verb(mixdown(metal(150, 0.4, 0.7), at(rattle(8, 31) * 1.2, 0.05), at(boom(0.5, 85, 34, 0.9), 0.28), at(metal(110, 0.4, 0.4), 0.3)), 0.3, 0.25)
+
+
+def cable_pop():
+    return mixdown(bubble(260, 0.045, 2.4, 0.9), hp(noise(0.02), 0.4) * 0.8, at(shape(hp(noise(0.1), 0.5), 0.002, 0.09) * 0.35, 0.03), at(thud(120, 0.1, 0.5), 0.1))
+
+
+# ---------------------------------------------------------------- getting hurt
+def hurt():   # knock on the suit, a short falling grunt of a square wave
+    tt = t_(0.18)
+    g = lp(sq(210 * np.exp(-tt * 6) + 60, 0.18, 0.4), 0.22) * np.exp(-tt * 14)
+    return mixdown(thud(95, 0.18, 1.1), g * 0.7, hp(noise(0.02), 0.35) * 0.8)
+
+
+def hurt_big():
+    tt = t_(0.42)
+    g = lp(sq(240 * np.exp(-tt * 5) + 42, 0.42, 0.4), 0.2) * np.exp(-tt * 7)
+    return verb(mixdown(boom(0.5, 130, 34, 1.3), g * 0.8, hp(noise(0.05), 0.3) * 1.4, metal(140, 0.3, 0.45)), 0.25, 0.22)
+
+
+def hurt_tick():
+    return mixdown(thud(120, 0.09, 0.9), blip(48, 0.06, 0.4, 0.2, 0.35))
+
+
+def heartbeat():
+    return mixdown(thud(54, 0.2, 1.0), at(thud(46, 0.24, 0.75), 0.2))
+
+
+# ---------------------------------------------------------------- disasters
+def quake():   # 7 s of ground moving
+    d = 7.0
+    tt = t_(d)
+    x = lp(noise(d), 0.03) * (0.7 + 0.3 * np.sin(2 * np.pi * 5.3 * tt)) * 3.0 + sine(33 + 4 * np.sin(2 * np.pi * 0.9 * tt), d) * 0.7
+    return mixdown(x * np.minimum(tt / 0.8, 1) * np.clip((d - tt) / 1.6, 0, 1), at(rattle(12, 41) * 0.5, 1.1), at(rattle(12, 42) * 0.5, 3.7))
+
+
+def quake_hit():
+    return verb(mixdown(boom(1.4, 85, 20, 1.5), at(rattle(14, 43) * 1.1, 0.04), metal(75, 0.8, 0.5)), 0.45, 0.3)
+
+
+def frost():   # wind falls cold, ice creaks and ticks
+    tt = t_(2.6)
+    wind = bp(noise(2.6), 0.02, 0.1 + 0.05 * np.sin(2 * np.pi * 0.6 * tt)) * env(len(tt), a=0.5, d=2.0) * 2.4
+    r = np.random.default_rng(23)
+    ticks = [at(sum(sine(f * k, 0.12) * a for k, a in ((1, .6), (1.51, .3))) * np.exp(-t_(0.12) * 40) * 0.4, 0.3 + r.random() * 1.9)
+             for f in r.uniform(1700, 4200, 16)]
+    return verb(mixdown(wind, *ticks), 0.4, 0.3)
+
+
+def haze():   # thick, sour swell
+    tt = t_(2.4)
+    x = lp(noise(2.4), 0.05) * 2.0 + 0.35 * lp(sq(note(37) * (1 + 0.012 * np.sin(2 * np.pi * 3 * tt)), 2.4, 0.3), 0.06) + 0.3 * lp(sq(note(38), 2.4, 0.3), 0.06)
+    return verb(x * env(len(tt), a=0.7, d=1.6), 0.4, 0.35)
+
+
+def surge_build():   # five seconds, climbing; ends where surge_hit starts
+    d = 5.0
+    tt = t_(d)
+    k = tt / d
+    f = 55 * 2 ** (k * 2.6)
+    buzz = lp(sq(f, d, 0.35), 0.1 + 0.25 * k) * (0.6 + 0.4 * (np.sin(2 * np.pi * np.cumsum(3 + 16 * k ** 2) / SR) > 0))
+    r = np.random.default_rng(29)
+    zaps = [at(hp(noise(0.05), 0.5) * np.exp(-t_(0.05) * 60) * (0.4 + t0 / 6), t0) for t0 in 4.9 * r.random(34) ** 0.55]
+    return mixdown(buzz * (0.15 + 0.85 * k ** 1.6), *zaps)
+
+
+def surge_hit():
+    tt = t_(1.3)
+    arc = hp(noise(1.3), 0.35) * (np.random.default_rng(33).random(len(tt)) > 0.4) * np.exp(-tt * 4.5) * 1.3
+    fall = lp(sq(420 * np.exp(-tt * 4) + 26, 1.3, 0.4), 0.25) * np.exp(-tt * 2.8)
+    return verb(mixdown(boom(1.3, 150, 24, 1.6), arc, fall * 0.8), 0.45, 0.28)
+
+
+def zap():
+    tt = t_(0.22)
+    b = sq(95 + 40 * np.sin(2 * np.pi * 47 * tt), 0.22, 0.4) * (np.random.default_rng(37).random(len(tt)) > 0.3)
+    return mixdown(lp(b, 0.45) * np.exp(-tt * 14), hp(noise(0.12), 0.5) * np.exp(-t_(0.12) * 30))
+
+
+def ion_crack():   # one discharge: snap and a little rolling tail
+    return verb(mixdown(hp(noise(0.03), 0.4) * np.exp(-t_(0.03) * 90) * 2.2, at(bp(noise(0.35), 0.05, 0.4) * np.exp(-t_(0.35) * 12), 0.01)), 0.3, 0.3)
+
+
+def breach_open():   # hull tears, then everything rushes out
+    tt = t_(1.8)
+    tear = lp(sq(130 + 90 * np.sin(2 * np.pi * 17 * t_(0.4)) * np.exp(-t_(0.4) * 5), 0.4, 0.3), 0.3) * np.exp(-t_(0.4) * 6)
+    rush = bp(noise(1.8), 0.1, 0.6) * env(len(tt), a=0.12, d=1.6) * 1.3
+    return verb(mixdown(boom(0.8, 120, 30, 1.4), metal(120, 0.7, 0.9), tear, at(rush, 0.08)), 0.35, 0.25)
+
+
+def air_leak():   # 2 s loop
+    d = 2.0
+    tt = t_(d)
+    x = bp(noise(d), 0.18, 0.7) * (0.85 + 0.15 * np.sin(2 * np.pi * 2.5 * tt)) + 0.12 * sine(1460, d) * (0.6 + 0.4 * np.sin(2 * np.pi * 3 * tt))
+    fade = int(SR * 0.2)
+    x[-fade:] = x[-fade:] * np.linspace(1, 0, fade) + x[:fade] * np.linspace(0, 1, fade)
+    return x[fade:]
+
+
+def weld_done():   # last hiss, the plate rings, silence
+    return verb(mixdown(shape(hp(noise(0.2), 0.4), 0.005, 0.18) * 0.6, at(metal(190, 0.6, 1.0), 0.12), at(thud(80, 0.2, 0.8), 0.12)), 0.3, 0.28)
+
+
+def geyser_warn():
+    d = 1.6
+    tt = t_(d)
+    r = np.random.default_rng(47)
+    gur = [at(bubble(80 + 70 * r.random(), 0.1, 1.7, 0.5), t0) for t0 in np.sort(r.random(14)) * 1.45]
+    return mixdown(lp(noise(d), 0.035) * (tt / d) ** 1.4 * 3.2, *gur)
+
+
+def geyser():
+    d = 1.5
+    tt = t_(d)
+    jet = bp(noise(d), 0.06, 0.55) * env(len(tt), a=0.04, d=0.9, s=0.5, r=0.45, sus_t=0.05) * 1.6
+    return verb(mixdown(boom(0.6, 110, 32, 1.3), jet, at(rattle(9, 51) * 0.4, 0.5)), 0.3, 0.2)
+
+
+def sinkhole():   # the crust gives, sand pours after it
+    return verb(mixdown(thud(60, 0.3, 1.2), boom(0.9, 75, 24, 1.1), at(shape(grit(1.0, 0.05, 0.4, 24, 53), 0.05, 0.9) * 2.6, 0.08)), 0.35, 0.22)
+
+
+def devil_lunge():
+    tt = t_(0.9)
+    return bp(noise(0.9), 0.03 + 0.12 * np.sin(np.pi * tt / 0.9), 0.15 + 0.35 * np.sin(np.pi * tt / 0.9)) * env(len(tt), a=0.35, d=0.5)
+
+
+NEW = {n: 0.7 for n in """tool_out tool_away till till_done plant harvest eat drink heal use_item use_air use_inject use_wrap use_scan
+    use_fit use_soil use_flare craft brew table_put table_take pickup drop bag_open bag_close bag_move chest_open chest_close
+    hammer_hit tear_down cable_pop hurt hurt_big hurt_tick heartbeat quake quake_hit frost haze surge_build
+    surge_hit zap ion_crack breach_open air_leak weld_done geyser_warn geyser sinkhole devil_lunge""".split()}
+NEW.update(bag_move=0.4, table_take=0.45, table_put=0.55, tool_out=0.5, tool_away=0.5, use_scan=0.45, air_leak=0.5, hurt_big=0.85,
+           surge_hit=0.9, quake_hit=0.9, breach_open=0.85, bag_open=0.45, bag_close=0.45)
+
+
 if __name__ == '__main__':
     peaks = dict(weld=0.4, ratchet=0.45, ui_move=0.35, ui_select=0.5, ui_back=0.45, ui_slide=0.45, rover_hum=0.5, fire_loop=0.55, scribble=0.4, burn=0.6)
     for name in ('door_close door_open sting_dawn sting_clear sting_rescue sting_fail scratch banner_hit klaxon card_out '
@@ -410,4 +722,7 @@ if __name__ == '__main__':
                  'meteor_fall meteor_impact meteor_alarm fire_loop burn outage breaker_flip breaker_zap reboot '
                  'scribble journal_note secret glass_shatter').split():
         save(name, globals()[name](), peaks.get(name, 0.7))
+    for name, peak in NEW.items():
+        rng = np.random.default_rng(abs(hash_name(name)))   # each sound has its own noise, so adding one never changes the others
+        save(name, globals()[name](), peak)
     print('ok')

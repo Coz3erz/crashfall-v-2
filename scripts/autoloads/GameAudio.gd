@@ -118,7 +118,7 @@ var _sfx_last: Dictionary = {}
 
 ## One-shot generated SFX (res://sounds/sfx/gen/<name>.wav) on the SFX bus, throttled per name.
 func sfx(name: String, db: float = -6.0, pitch_jitter: float = 0.05, min_gap: float = 0.05) -> void:
-	if name.begins_with("ui_") and not GameSettings.ui_sounds():
+	if (name.begins_with("ui_") or name.begins_with("bag_")) and not GameSettings.ui_sounds():
 		return
 	var now := Time.get_ticks_msec() / 1000.0
 	if now - float(_sfx_last.get(name, -10.0)) < min_gap:

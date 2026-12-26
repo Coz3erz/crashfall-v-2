@@ -171,7 +171,7 @@ class ResNode extends Node2D:
 			_hold = 0.0
 			return
 		Field.gathered[id] = true
-		GameAudio.sfx("ui_select", -6.0, 0.1, 0.0)
+		GameAudio.sfx("pickup", -5.0, 0.06)
 		Field._say("GATHERED %s x%d" % [item.to_upper(), n], "", "good")
 		queue_free()
 
@@ -374,7 +374,7 @@ class Devil extends Node2D:
 				if _lunge <= 0.0 and to_p.length() < 900.0:
 					_lunge = randf_range(4.0, 6.0)
 					vel = to_p.normalized() * 380.0
-					GameAudio.sfx("ui_slide", -6.0, 0.3, 0.0)
+					GameAudio.sfx("devil_lunge", -3.0, 0.15, 0.0)
 				max_v = 240.0
 		if _storm():
 			max_v *= 1.35
@@ -427,6 +427,7 @@ class Devil extends Node2D:
 
 	## Stolen things land somewhere out on the plain.
 	func _fling(id: String) -> void:
+		GameAudio.sfx("drop", -3.0, 0.1)
 		Field.spawn_pickup(id, global_position + Vector2.from_angle(randf() * TAU) * randf_range(500.0, 900.0), get_parent())
 		Field._say("IT TOOK MY " + id.to_upper(), "", "danger")
 

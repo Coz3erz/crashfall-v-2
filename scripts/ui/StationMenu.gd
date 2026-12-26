@@ -93,7 +93,7 @@ func _add(e: Dictionary) -> void:
 func _take(i: int) -> void:
 	if i >= 0 and i < st.slots.size():
 		st.slots.remove_at(i)
-		GameAudio.sfx("ui_move", -10.0)
+		GameAudio.sfx("table_take", -5.0, 0.08)
 
 func _work() -> void:
 	var before: int = st.slots.size()

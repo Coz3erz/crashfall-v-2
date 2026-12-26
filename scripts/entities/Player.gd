@@ -736,7 +736,7 @@ func _tick_tear_down(delta: float) -> void:
 	if _hit_cd <= 0.0:
 		_hit_cd = 0.42
 		var f := tear_target.get_footprint()
-		GameAudio.sfx("place", -7.0, 0.2, 0.1)
+		GameAudio.sfx("hammer_hit", -5.0, 0.1, 0.1)
 		Fx.burst(get_parent(), global_position.clamp(f.position, f.end), Color(1.6, 1.1, 0.5, 1.0), 10, 80.0, 240.0, 0.4, 0.04, 0.09, true, Vector2(0, 420))
 		_pop(0.1)
 		shake(0.14)
@@ -765,7 +765,7 @@ func tear_down(m: BaseModule) -> void:
 	BaseManager.end_batch()
 	if not TestMode.infinite_on():
 		GameManager.add_to_inventory(id)
-	GameAudio.sfx("crate_land", -4.0)
+	GameAudio.sfx("tear_down", -3.0)
 	Fx.burst(get_parent(), at, Color(0.75, 0.78, 0.85, 0.55), 24, 40.0, 170.0, 0.9, 0.3, 0.7)
 	shake(0.4)
 	_flash_hint("%s taken down" % machine_title(id), C_GREEN)
