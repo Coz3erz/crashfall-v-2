@@ -606,6 +606,9 @@ func use_hoe() -> void:
 		_flash_hint("Nothing to dig in here. Go outside.", C_RED)
 		_pop(0.08)
 		return
+	if is_instance_valid(current_wire) and not current_wire.is_plugged:
+		current_wire.drop(global_position)
+	current_wire = null
 	hoe_mode = true
 	_hold_armed = false
 	_dig = 0.0
